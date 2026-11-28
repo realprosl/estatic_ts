@@ -3,6 +3,7 @@ export function cppType(name:string):string {
 if(name=="number")return "double";
 if(name=="string")return "std::string";
 if(name=="symbol")return "ets::Symbol";
+if(name=="bigint")return "ets::BigInt";
 if(name=="never")return "ets::Never";
 if(name=="boolean")return "bool";
 if(name=="void")return "void";

@@ -1799,6 +1799,12 @@ export class Parser {
       this.edge(result, EdgeRole.Args, pattern); this.edge(result, EdgeRole.Args, flags); return result;
     }
     if (token.kind == "template-error") { this.reportAt(token, token.lexeme); return this.add(NodeKind.ErrorNode, token, token); }
+    // #237: 123n → literal bigint con el valor sin la n ni los _.
+    if (token.kind == "number" && token.lexeme.endsWith("n")) {
+      const result: number = this.add(NodeKind.LiteralExpression, token, token); this.attr(result, AttributeKind.LiteralType, "bigint");
+      let digits: string = ""; for (let at: number = 0; at < token.lexeme.length - 1; at = at + 1) if (token.lexeme.charAt(at) != "_") digits = digits + token.lexeme.charAt(at);
+      this.attr(result, AttributeKind.Value, digits); return result;
+    }
     if (token.kind == "number" || token.kind == "string" || token.kind == "true" || token.kind == "false") {
       const result: number = this.add(NodeKind.LiteralExpression, token, token);
       const annotation: string = token.kind == "number" ? "number" : token.kind == "string" ? "string" : "boolean";

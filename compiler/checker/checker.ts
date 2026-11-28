@@ -1323,7 +1323,7 @@ export class NativeChecker {
     if (["all","race","promiseAll","promiseRace"].includes(name)) return "!tasks:" + name;
     if (name == "spawn") return "(Promise<void>)=>void";
     if (name == "move" || name == "ref" || name == "constRef") return "!" + name;
-    if (["Math","JSON","Date","String","Array","Object","Promise","Symbol"].includes(name)) return "!" + name;
+    if (["Math","JSON","Date","String","Array","Object","Promise","Symbol","BigInt"].includes(name)) return "!" + name;
     if (name == "console") return "Console";
     if (nativeBuiltinSignatures(name).length > 0) return "!builtin:"+name;
 
@@ -1562,6 +1562,7 @@ export class NativeChecker {
     if (valueType == "!Symbol" && name == "keyFor") return "(symbol)=>Optional<string>";
     if (valueType == "symbol" && name == "description") return "Optional<string>";
     if (valueType == "symbol" && name == "toString") return "()=>string";
+    if (valueType == "bigint" && name == "toString") return "()=>string";
     if (valueType == "!Array" && ["isArray","from","of"].includes(name)) return "!arrayStatic." + name;
     if (valueType == "!Object" && ["keys","values","entries"].includes(name)) return "!objectStatic." + name;
     if (valueType == "!Promise" && ["all","race","any","allSettled","resolve"].includes(name)) return "!promiseStatic." + name;
@@ -2200,6 +2201,13 @@ export class NativeChecker {
       this.result.files[module].signatures[id] = "(" + actual.join(",") + ")=>void"; return "void";
     }
     if (callable == "!error") return callable;
+    if (callable == "!BigInt") {
+      // #237: BigInt(x) desde un number entero, un string o otro bigint.
+      if (args.length != 1) { this.report(module,id,"BigInt recibe un argumento"); return "!error"; }
+      const input: string = memoryValue(actual[0]);
+      if (input != "string" && input != "bigint" && !numericType(input)) { this.report(module,args[0],"BigInt(x) acepta number, string o bigint, no '" + this.displayType(input) + "'"); return "!error"; }
+      this.result.files[module].signatures[id] = "(" + (numericType(input) ? "number" : input) + ")=>bigint"; return "bigint";
+    }
     if (callable == "!Symbol") {
       // Symbol() / Symbol(descripción): un valor único en cada llamada (#221).
       if (args.length > 1) { this.report(module,id,"Symbol acepta como mucho una descripción"); return "!error"; }
@@ -2578,6 +2586,13 @@ export class NativeChecker {
         if (genericBase(other) != "Optional" && other != "!error") this.report(module,id,"Solo un T | undefined se puede comparar con undefined: '" + this.displayType(other) + "' siempre tiene valor");
         return "boolean";
       }
+      // #237: bigint solo opera con bigint (como en TypeScript); se concatena a un string.
+      if ((left == "bigint" || right == "bigint") && left != "!error" && right != "!error") {
+        if (left != right) { this.report(module,id,"No se mezclan bigint y " + this.displayType(left == "bigint" ? right : left) + "\nayuda: convierte con BigInt(x) o con Number(b.toString())"); return "!error"; }
+        if (["==","!=","===","!==","<",">","<=",">="].includes(op)) return "boolean";
+        if (["+","-","*","/","%","**"].includes(op)) return "bigint";
+        this.report(module,id,"El operador '" + op + "' todavía no está soportado sobre bigint"); return "!error";
+      }
       if (["==","!=","===","!==","<",">","<=",">="].includes(op)) {
         if ((left == "symbol" || right == "symbol") && ["<",">","<=",">="].includes(op)) { this.report(module,id,"Los symbols solo se comparan con == y !="); return "boolean"; }
         if (numericType(left) && numericType(right)) {
@@ -2604,6 +2619,8 @@ export class NativeChecker {
       }
       const operand: string = memoryValue(this.expression(module,bindingChild(n,EdgeRole.Operand),"")); const op: string = n.get(AttributeKind.Operator);
       if ((op == "-" || op == "!") && this.operatorMethod(operand,op)) return this.operatorCall(module,id,op,bindingChild(n,EdgeRole.Operand),[],expected);
+      if (operand == "bigint" && op == "-") return "bigint";
+      if (operand == "bigint" && op == "+") { this.report(module,id,"+x no se aplica a un bigint (en JavaScript lanza TypeError)"); return "!error"; }
       if (op == "typeof") return "string";
       if (op == "!") {
         if (!this.compatible(operand,"boolean")) this.report(module,id,"El operador '!' requiere un operando boolean, pero recibió '" + this.displayType(operand) + "'. Compara el valor explícitamente (por ejemplo, texto.length == 0).");

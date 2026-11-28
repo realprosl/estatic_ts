@@ -569,6 +569,12 @@ for(const [name,source,pattern] of [
  ['valor','const x: never = 1;',/E3001|incompatible|no encaja|Tipo/],
 ] as const)test(`checker: never (#236) rechaza ${name}`,()=>error(source,pattern));
 for(const [name,source,pattern] of [
+ ['mezcla','const x = 1n + 2;',/No se mezclan bigint y number/],
+ ['bitwise','const x = 1n & 2n;',/no está soportado sobre bigint/],
+ ['masUnario','const x = +1n;',/no se aplica a un bigint/],
+ ['argumento','const x = BigInt(true);',/acepta number, string o bigint/],
+] as const)test(`checker: bigint (#237) rechaza ${name}`,()=>error(source,pattern));
+for(const [name,source,pattern] of [
  ['push','function f(xs: readonly number[]): void { xs.push(1); }',/E4300: destino readonly/],
  ['indice','function f(xs: ReadonlyArray<number>): void { xs[0] = 1; }',/E4300: destino readonly/],
  ['mapSet','function f(m: ReadonlyMap<string, number>): void { m.set("a", 1); }',/E4300: destino readonly/],
