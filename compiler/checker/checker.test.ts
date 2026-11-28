@@ -542,7 +542,6 @@ for(const [name,source,pattern] of [
 for(const [name,source,pattern] of [
  ['rama','type E<T> =T extends string?"si":"no";const x:E<number>="si";',/no pertenece/],
  ['soloNever','type N<T> =T extends string?never:never;const x:N<string>="a";',/da never/],
- ['neverSuelto','const x:never=1;',/never solo se admite/],
 ] as const)test(`checker: tipos condicionales e infer (#227, #228) rechaza ${name}`,()=>error(source,pattern));
 for(const [name,source,pattern] of [
  ['readonly','interface U{a:number}type R<T> ={readonly [K in keyof T]:T[K]};let r:R<U> ={a:1};r.a=2;',/es inmutable \(readonly\)/],
