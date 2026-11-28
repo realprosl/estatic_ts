@@ -1041,6 +1041,8 @@ export class Parser {
     this.skipNewlines(); let names: string[] = [];
     if (this.check(">")) this.report("La lista de parámetros de tipo no puede estar vacía");
     while (!this.check(">") && !this.check("eof")) {
+      // #235: <const T>: el argumento se deduce con su tipo exacto (como con `as const`).
+      const exact: boolean = this.check("const") && this.peek(1).kind == "identifier"; if (exact) this.take();
       const start: ParserToken = this.peek(0); const variadic: boolean = this.accept("...");
       if (variadic && !packs) this.reportAt(start, "Los packs de tipos no están soportados en esta declaración");
       if (!this.check("identifier")) {
@@ -1049,7 +1051,7 @@ export class Parser {
         if (this.accept(",")) { this.skipNewlines(); continue; } break;
       }
       const name: ParserToken = this.take(); const param: number = this.add(NodeKind.TypeParameter, start, name); let end: ParserToken = name;
-      this.attr(param, AttributeKind.Name, name.lexeme);
+      this.attr(param, AttributeKind.Name, name.lexeme); if (exact) this.attr(param, AttributeKind.Readonly, "true");
       if (names.includes(name.lexeme)) this.reportAt(name, "Parámetro de tipo duplicado '" + name.lexeme + "'");
       names.push(name.lexeme);
       if (variadic) { this.attr(param, AttributeKind.Variadic, "true"); this.attr(owner, AttributeKind.VariadicTypeParameter, name.lexeme); }
@@ -1432,9 +1434,17 @@ export class Parser {
       this.expect(")"); this.expect("=>"); return "(" + params.join(",") + ")=>" + this.typeName();
     }
     if (this.accept("[")) {
+      // #233: elementos con nombre ([x: number]), opcionales ([number?]) y
+      // expandidos ([...A, ...B]; los resuelve el checker).
       let parts: string[] = [];
-      while (!this.check("]") && !this.check("eof")) { parts.push(this.typeName()); if (!this.accept(",")) break; }
-      this.expect("]"); return this.typeSuffix("[" + parts.join(",") + "]");
+      while (!this.check("]") && !this.check("eof")) {
+        this.skipNewlines();
+        if (this.check("identifier") && (this.peek(1).kind == ":" || (this.peek(1).kind == "?" && this.peek(2).kind == ":"))) { this.take(); const named: boolean = this.accept("?"); this.expect(":"); const element: string = this.typeName(); parts.push(named ? "Optional<" + element + ">" : element); }
+        else if (this.accept("...")) parts.push("..." + this.typeName());
+        else { const element: string = this.typeName(); parts.push(this.accept("?") ? "Optional<" + element + ">" : element); }
+        this.skipNewlines(); if (!this.accept(",")) break;
+      }
+      this.skipNewlines(); this.expect("]"); return this.typeSuffix("[" + parts.join(",") + "]");
     }
     let result: string = "";
     const literal: string = this.literalType();
@@ -1451,6 +1461,10 @@ export class Parser {
       // Record<"a" | "b", V> es un struct con esos campos; Record<K, V> con K abierto, un Map ordenado.
       else if (result == "Record" && args.length == 2 && args[0].startsWith("$lit:string=")) result = this.derivedType("Record", args[1], this.literalKeys(args[0]), this.previous());
       else if (result == "Record" && args.length == 2) result = "Map<" + args[0] + "," + args[1] + ">";
+      // #238: ReadonlyArray/ReadonlyMap/ReadonlySet son el readonly<…> de la colección.
+      else if (result == "ReadonlyArray" && args.length == 1) result = "readonly<" + args[0] + "[]>";
+      else if (result == "ReadonlyMap" && args.length == 2) result = "readonly<Map<" + args[0] + "," + args[1] + ">>";
+      else if (result == "ReadonlySet" && args.length == 1) result = "readonly<Set<" + args[0] + ">>";
       else if ((result == "Pick" || result == "Omit") && args.length == 2) result = this.derivedType(result, args[0], this.literalKeys(args[1]), this.previous());
       else result = result + "<" + args.join(",") + ">";
     }

@@ -29,6 +29,7 @@ const PRIMITIVE_CPP: Record<string, string> = {
   number: "double",
   string: "std::string",
   symbol: "ets::Symbol",
+  never: "ets::Never",
   boolean: "bool",
   void: "void",
   i8: "int8_t",

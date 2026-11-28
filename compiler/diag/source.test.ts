@@ -38,7 +38,9 @@ before(async () => {
 after(() => rmSync(directory,{recursive:true,force:true}));
 
 function nativeMany(inputs: [string,string][]): NativeResult[] {
-  const output=execFileSync(binary,inputs.flat(),{encoding:"utf8",timeout:20000,maxBuffer:64*1024*1024});
+  // Un argumento de argv tiene como mucho 128 KiB: los fuentes largos van en trozos.
+  const args=inputs.flatMap(([source,file]) => { if (source.length <= 30000) return [source,file]; const chunks: string[]=[]; for (let at=0; at<source.length; at+=30000) chunks.push(source.slice(at,at+30000)); return [`@chunks:${chunks.length}`,...chunks,file]; });
+  const output=execFileSync(binary,args,{encoding:"utf8",timeout:20000,maxBuffer:64*1024*1024});
   return output.trim().split("\n").map(line => {const result=JSON.parse(line);result.diagnostics.forEach(assertDiagnostic);return result;});
 }
 function native(source:string,file="test.ets"): NativeResult { return nativeMany([[source,file]])[0]; }

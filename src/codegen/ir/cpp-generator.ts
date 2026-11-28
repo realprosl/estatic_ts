@@ -121,6 +121,7 @@ export class IrCppGenerator {
     return `static_cast<${this.type(id)}>(${cppRaw})`;
   }
   convert(value:string,from:number,to:number):string {
+    if(this.project.types[to]==="never")return "ets::Never{}";
     if(from===to)return value;
     const a=this.shape(from), b=this.shape(to), T=this.type(to);
     // Un literal de tipo se materializa como su primitivo: el valor concreto
@@ -429,7 +430,7 @@ export class IrCppGenerator {
     if(p.format!=="ets-ir-2"||p.success!==true||!Array.isArray(p.diagnostics)||p.diagnostics.length)this.fail("Se requiere ets-ir-2 verificado con success:true");
     if(!Array.isArray(p.types)||!Array.isArray(p.typeDefinitions)||p.types.length!==p.typeDefinitions.length)this.fail("Tablas de tipos incompletas");
     const type=(id:number)=>Number.isSafeInteger(id)&&id>=0&&id<p.types.length;
-    const scalar=new Set(["number","string","boolean","void","symbol","i8","u8","i16","u16","i32","u32","i64","u64","f32","f64"]);
+    const scalar=new Set(["number","string","boolean","void","symbol","never","i8","u8","i16","u16","i32","u32","i64","u64","f32","f64"]);
     for(let id=0;id<p.types.length;id++) {
       const s=this.shape(id);if(s.kind==="scalar"&&!scalar.has(p.types[id]))this.fail("Tipo escalar inválido");
       if(![...s.arguments,...s.fields,...s.variants].every(type))this.fail("Referencia de tipo inexistente");
