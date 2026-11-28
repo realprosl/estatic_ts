@@ -11,6 +11,12 @@
 #include <cmath>
 #include <cstdlib>
 
+namespace ets {
+// #236: never como tipo de un valor (un parámetro x: never). No hay valores
+// reales: solo se construye en código que el checker ha visto inalcanzable.
+struct Never {};
+}  // namespace ets
+
 namespace ets::ir {
 // Deep-copying indirection preserves value semantics and allows recursive
 // interface containers without recursive by-value C++ layouts.

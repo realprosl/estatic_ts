@@ -3,6 +3,8 @@ import { numericType, primitiveType, splitTypes } from "../checker/index";
 export function irAssignable(project: constRef<IrProject>, from: number, to: number, depth: number): boolean {
   if (from < 0 || to < 0 || from >= project.types.length || to >= project.types.length || depth > 64) return false;
   if (from == to) return true;
+  // #236: a never solo se llega en código inalcanzable (lo comprobó el checker).
+  if (project.types[to] == "never" || project.types[from] == "never") return true;
   const a = project.typeDefinitions[from]; const b = project.typeDefinitions[to];
   // Borrow widening preserves the exact pointee; it must never erase constness.
   if (["ref","constRef"].includes(b.kind)) return a.kind == "ref" && b.kind == "constRef" && a.arguments.length == 1 && b.arguments.length == 1 && a.arguments[0] == b.arguments[0];

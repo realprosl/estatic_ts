@@ -254,6 +254,7 @@ this.headers.add(_cppLoop51Result?"runtime/ets_http_drogon.hpp":"runtime/ets_htt
   }
 
   convert(value:string,from:number,to:number):string {
+    if(this.project.types[to]=="never")return "ets::Never{}";
     if(from==to)return value;
     const a=this.shape(from);const  b=this.shape(to);const  T=this.cppTypeId(to);
     // Un literal de tipo se materializa como su primitivo: el valor concreto
@@ -946,7 +947,7 @@ const text=`struct ${this.typeName(id)}{std::variant<${_cppLoop65Result.join(","
     if(p.success!=true||p.diagnostics.length!=0)this.fail("Se requiere ets-ir-2 verificado con success:true");
     if(p.types.length!=p.typeDefinitions.length)this.fail("Tablas de tipos incompletas");
     
-    const scalar=["number","string","boolean","void","symbol","i8","u8","i16","u16","i32","u32","i64","u64","f32","f64"];
+    const scalar=["number","string","boolean","void","symbol","never","i8","u8","i16","u16","i32","u32","i64","u64","f32","f64"];
     for(let id=0;id<p.types.length;id=id+1) {
       const s=this.shape(id);if(s.kind=="scalar"&&!scalar.includes(p.types[id]))this.fail("Tipo escalar inválido");
       {

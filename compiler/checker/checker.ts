@@ -253,7 +253,9 @@ export class NativeChecker {
     return "";
   }
   compatibleInner(actual: string, expected: string): boolean {
-    if (actual == "!never") return true;
+    // #236: never encaja en cualquier tipo y en never solo encaja never.
+    if (actual == "!never" || actual == "never") return true;
+    if (expected == "never") return false;
     // T | undefined (Optional<T>) admite undefined y cualquier T, como en TypeScript.
     if (genericBase(expected) == "Optional" && actual == "undefined") return true;
     if (genericBase(expected) == "Optional" && genericBase(actual) != "Optional" && this.compatible(actual,genericArguments(expected)[0])) return true;
@@ -519,8 +521,18 @@ export class NativeChecker {
   alwaysReturns(module: number, id: number): boolean {
     if (id < 0) return false; const n: AstNode = this.node(module,id);
     if (n.kind == NodeKind.ReturnStatement) return true;
+    // #236: una llamada que devuelve never o un while (true) sin break no terminan.
+    if (n.kind == NodeKind.ExpressionStatement) { const expression: number = bindingChild(n,EdgeRole.Expression); return expression >= 0 && this.result.files[module].types[expression] == "never"; }
+    if (n.kind == NodeKind.WhileStatement) { const condition: number = bindingChild(n,EdgeRole.Condition); return condition >= 0 && this.kindOf(module,condition) == NodeKind.LiteralExpression && this.node(module,condition).get(AttributeKind.Value) == "true" && !this.containsBreak(module,bindingChild(n,EdgeRole.Body)); }
     if (n.kind == NodeKind.BlockStatement) { for (const edge of n.edges) if (edge.role == EdgeRole.Statements && this.alwaysReturns(module,edge.node)) return true; }
     if (n.kind == NodeKind.IfStatement) return this.alwaysReturns(module,bindingChild(n,EdgeRole.ThenBranch)) && this.alwaysReturns(module,bindingChild(n,EdgeRole.ElseBranch));
+    return false;
+  }
+  containsBreak(module: number, id: number): boolean {
+    if (id < 0) return false; const n: AstNode = this.node(module,id);
+    if (n.kind == NodeKind.BreakStatement) return true;
+    if (isCallableNodeKind(n.kind) || n.kind == NodeKind.WhileStatement || n.kind == NodeKind.ForStatement || n.kind == NodeKind.ForOfStatement || n.kind == NodeKind.ForInStatement || n.kind == NodeKind.SwitchStatement) return false;
+    for (const edge of n.edges) if (this.containsBreak(module,edge.node)) return true;
     return false;
   }
   affectsFacts(module: number, id: number): boolean {
@@ -939,7 +951,7 @@ export class NativeChecker {
     if ((genericBase(text) == "$pred" || genericBase(text) == "$assert") && genericArguments(text).length == 2) { const target: string = this.annotation(module,id,genericArguments(text)[1]); return target.startsWith("!") ? target : genericBase(text) == "$pred" ? "boolean" : "void"; }
     if (["Uppercase","Lowercase","Capitalize","Uncapitalize"].includes(genericBase(text))) return this.casedType(module,id,genericBase(text),genericArguments(text));
     if ((genericBase(text) == "$cond" || genericBase(text) == "$dcond") && genericArguments(text).length == 4) return this.conditionalType(module,id,genericBase(text) == "$dcond",genericArguments(text));
-    if (text == "never") { this.report(module,id,"never solo se admite como rama de un tipo condicional (por ahora)"); return "!error"; }
+    if (text == "never") return "never";
     // #226: el cuerpo de un alias genérico con mapped type; cada uso lo expande antes de enlazar.
     if (genericBase(text) == "$mapped") return text;
     if (text.endsWith("]") && text.lastIndexOf("[") > 0) {
@@ -2850,12 +2862,14 @@ export class NativeChecker {
       if (body >= 0) {
         if (this.kindOf(module,body) == NodeKind.BlockStatement) {
           this.statement(module,body,bodyReturns,0);
+          if (bodyReturns == "never" && !this.alwaysReturns(module,body)) this.report(module,id,"Una función que devuelve never no puede terminar\nayuda: acaba con un bucle infinito (while (true)) o llamando a otra función never, como process.exit");
 
         } else this.requireType(module,body,this.expression(module,body,bodyReturns),bodyReturns);
       } this.switches = outerSwitches; this.narrowedSymbols = symbols; this.narrowedTypes = types; return;
     }
     if (kind == NodeKind.ReturnStatement) {
       if (returns == "") this.report(module,id,"return fuera de una función");
+      if (returns == "never") { this.report(module,id,"Una función que devuelve never no puede hacer return"); return; }
       const value: number = bindingChild(n,EdgeRole.Value); this.requireType(module,value < 0 ? id : value,this.expression(module,value,returns),returns); return;
     }
     if (kind == NodeKind.DeleteStatement) {

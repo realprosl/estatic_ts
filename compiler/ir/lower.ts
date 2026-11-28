@@ -39,7 +39,7 @@ export class IrLowering {
   contextFrom: string[]; contextTo: string[];
   graph: ModuleGraph; binding: BindingResult; checked: CheckResult; result: IrProject; resourceIndex: ResourceFields; typeIndex: Map<string,number>;
   module: number; currentFunction: number; block: number; symbols: number[]; breakTargets: number[]; continueTargets: number[];
-  overrideNodes: number[]; overridePlaces: number[]; optionalActive: number[];
+  overrideNodes: number[]; overridePlaces: number[]; optionalActive: number[]; neverFunctions: number[];
   // #254: place del receptor de la última llamada que lo modifica (m.set, s.add, xs.push).
   mutatedPlace: number;
   // #273: texto y posición del JSON.parse constante que se construye al compilar.
@@ -57,7 +57,7 @@ export class IrLowering {
     this.graph = graph; this.binding = binding; this.checked = checked; this.result = new IrProject(); this.resourceIndex = new ResourceFields(); this.typeIndex = new Map<string,number>(); this.jsonText = ""; this.jsonAt = 0; this.jsonEscapes = false;
     this.valueOffsets = []; this.lastValueTargets = []; this.readonlyReceivers = new Map<string,boolean>();
     this.module = 0; this.currentFunction = -1; this.block = 0; this.symbols = []; this.breakTargets = []; this.continueTargets = [];
-    this.overrideNodes = []; this.overridePlaces = []; this.optionalActive = []; this.mutatedPlace = -1;
+    this.overrideNodes = []; this.overridePlaces = []; this.neverFunctions = []; this.optionalActive = []; this.mutatedPlace = -1;
     this.cleanupScopes = []; this.breakDepths = []; this.continueDepths = [];
     this.receiverOverride = -1; this.preparedArguments = []; this.preparedCall = -1;
     this.argumentSymbols = []; this.argumentValues = [];
@@ -90,6 +90,8 @@ export class IrLowering {
   }
   typeId(input: string, id: number): number {
     let text: string = this.resolved(input);
+    // #236: el never estrechado (!never) es el mismo never.
+    if (text == "!never") text = "never";
     while (genericBase(text) == "pack" && genericArguments(text).length == 1 && genericBase(genericArguments(text)[0]) == "pack") text = genericArguments(text)[0];
     // Índice de tipos: antes una búsqueda lineal por cada consulta (#344).
     const known: Optional<number> = this.typeIndex.get(text); if (known.isPresent()) return known.value();
@@ -570,7 +572,8 @@ export class IrLowering {
     const exact: string = this.checked.files[this.module].exactIntegers[id];
     const converted: string = this.checked.files[this.module].conversions[id];
     const valueType: string = exact != "" && (converted == "i64" || converted == "u64") ? converted : this.checked.files[this.module].types[id];
-    const typeId: number = this.typeId(valueType,id);
+    // #236: una llamada que devuelve never no da valor (en C++ la función es void).
+    const typeId: number = this.typeId(valueType == "never" && (kind == NodeKind.CallExpression || kind == NodeKind.MemberCallExpression) ? "void" : valueType,id);
     // Signed minimums and exact u64 values must never pass through a double
     // or through an out-of-range positive signed intermediate.
     if (exact != "" && (kind == NodeKind.LiteralExpression || kind == NodeKind.UnaryExpression)) return this.emit("constant",typeId,[],-1,-1,exact,id);
@@ -720,7 +723,9 @@ export class IrLowering {
     let f = new IrFunction(n.get(AttributeKind.Name),symbol >= 0 ? this.checked.symbolIds[symbol] : this.checked.moduleRecords[owner].id+":closure:"+numberToString(id),-1,this.source(id));
     f.signature = signature; f.substitutionFrom = from; f.substitutionTo = to;
     const index: number = this.result.functions.length; this.result.functions.push(f); this.functionModules.push(owner); this.functionNodes.push(id); this.currentFunction = index;
-    this.result.functions[index].returns = this.typeId(functionReturn(signature),id); this.result.functions[index].bodyReturns = this.result.functions[index].returns;
+    // #236: una función que devuelve never es void en el IR; el final de su cuerpo es unreachable.
+    if (functionReturn(signature) == "never") this.neverFunctions.push(index);
+    this.result.functions[index].returns = this.typeId(functionReturn(signature) == "never" ? "void" : functionReturn(signature),id); this.result.functions[index].bodyReturns = this.result.functions[index].returns;
     this.result.functions[index].asynchronous = n.get(AttributeKind.Async) == "true" || n.get(AttributeKind.IsAsync) == "true";
     if (this.result.functions[index].asynchronous && genericBase(functionReturn(signature)) == "Promise") this.result.functions[index].bodyReturns = this.typeId(genericArguments(functionReturn(signature))[0],id);
     for (let p: number = 0; p < functionParams(signature).length; p = p+1) { let parameter: string = functionParams(signature)[p]; if (parameter.startsWith("...")) parameter = parameter.slice(3,parameter.length); { const pendingPush = this.typeId(parameter,id); this.result.functions[index].parameterTypes.push(pendingPush); } }
@@ -1242,6 +1247,8 @@ export class IrLowering {
     if (kind == NodeKind.ExpressionStatement && this.chainCall(bindingChild(n,EdgeRole.Expression))) { this.chainedPlace(bindingChild(n,EdgeRole.Expression)); return; }
     if (kind == NodeKind.ExpressionStatement) { const value: number = this.expression(bindingChild(n,EdgeRole.Expression)); if (value >= 0 && this.result.typeDefinitions[this.valueType(value)].resource && ![NodeKind.AssignmentExpression,NodeKind.CompoundAssignmentExpression].includes(this.kindOf(bindingChild(n,EdgeRole.Expression)))) this.emit("dropValue",-1,[value],-1,-1,"",id); return; }
     if (kind == NodeKind.ReturnStatement) {
+      // #236: return f() con f de tipo never: la llamada no vuelve, así que no hay valor que devolver.
+      if (bindingChild(n,EdgeRole.Value) >= 0 && this.checked.files[this.module].types[bindingChild(n,EdgeRole.Value)] == "never") { this.expression(bindingChild(n,EdgeRole.Value)); this.terminate("unreachable",-1,[],id); return; }
       const value: number = this.expression(bindingChild(n,EdgeRole.Value));
       const converted: number = this.convert(value,this.result.functions[this.currentFunction].bodyReturns,id); this.cleanup(0,id); this.terminate("return",converted,[],id); return;
     }
@@ -1443,7 +1450,7 @@ export class IrLowering {
         }
       } else this.statement(id);
       if (this.open()) {
-        if (this.result.types[this.result.functions[f].bodyReturns] == "void") { this.cleanup(0,id); this.terminate("return",-1,[],id); }
+        if (this.result.types[this.result.functions[f].bodyReturns] == "void" && !this.neverFunctions.includes(f)) { this.cleanup(0,id); this.terminate("return",-1,[],id); }
         else this.terminate("unreachable",-1,[],id);
       }
       let changed: boolean = true;

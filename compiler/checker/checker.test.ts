@@ -563,6 +563,12 @@ for(const [name,source,pattern] of [
  ['readonly','const cfg={modo:"dev"} as const;cfg.modo="dev";',/es inmutable \(readonly\)/],
  ['literal','const cfg={modo:"dev"} as const;const m:"prod"=cfg.modo;',/no pertenece|E3001|incompatible/],
 ] as const)test(`checker: as const (#234) rechaza ${name}`,()=>error(source,pattern));
+for(const [name,source,pattern] of [
+ ['termina','function f(): never { print(1); }',/no puede terminar/],
+ ['retorno','function f(): never { return; }',/no puede hacer return/],
+ ['noExhaustivo','function c(x: never): never { while (true) {} } function f(v: number | string): number { if (typeof v == "number") return v; return c(v); }',/Ninguna firma compatible/],
+ ['valor','const x: never = 1;',/E3001|incompatible|no encaja|Tipo/],
+] as const)test(`checker: never (#236) rechaza ${name}`,()=>error(source,pattern));
 test('native exact64 arithmetic and mixed comparisons preserve types',()=>{
  const g=check('let a:i64=9007199254740993;let b:u64=2;const x=a+b;const y=1+a;const z=a<9007199254740994;');
  assert.deepEqual(types(g,'BinaryExpression'),['u64','i64','boolean']);
