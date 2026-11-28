@@ -78,7 +78,7 @@ export function verifyShapeInstruction(project: constRef<IrProject>, f: constRef
   if (i.op == "typeTag") return i.operands.length == 0 && i.result >= 0 && project.types[i.typeId] == "string" && i.signature >= 0 && (i.signature) < project.types.length ? "" : "Typeof incompatible";
   if (["isPresent","unwrap","typeTest"].includes(i.op)) {
     if (i.operands.length != 1 || i.operands[0] < 0 || i.operands[0] >= f.values.length) return "Operando de inspección inválido";
-    let input: number = f.values[i.operands[0]]; if (["ref","constRef"].includes(project.typeDefinitions[input].kind)) input = project.typeDefinitions[input].arguments[0];
+    let input: number = f.values[i.operands[0]]; while (["ref","constRef","readonly"].includes(project.typeDefinitions[input].kind) && project.typeDefinitions[input].arguments.length == 1) input = project.typeDefinitions[input].arguments[0];
     if (i.op == "typeTag") return project.types[i.typeId] == "string" ? "" : "Typeof incompatible";
     if (i.op == "typeTest") return project.types[i.typeId] == "boolean" && i.signature >= 0 && (i.signature) < project.types.length ? "" : "Test de tipo incompatible";
     if (project.typeDefinitions[input].kind != "Optional") return "Inspección requiere Optional";
@@ -119,11 +119,11 @@ export function verifyShapeInstruction(project: constRef<IrProject>, f: constRef
   }
   if (i.op == "property") {
     if (i.operands.length != 1 || i.operands[0] < 0 || i.operands[0] >= f.values.length || (i.result) < 0) return "Receptor de propiedad inválido";
-    let input: number = f.values[i.operands[0]]; if (["ref","constRef"].includes(project.typeDefinitions[input].kind)) input = project.typeDefinitions[input].arguments[0]; const container = project.typeDefinitions[input];
+    let input: number = f.values[i.operands[0]]; while (["ref","constRef","readonly"].includes(project.typeDefinitions[input].kind) && project.typeDefinitions[input].arguments.length == 1) input = project.typeDefinitions[input].arguments[0]; const container = project.typeDefinitions[input];
     if (["length","size"].includes(i.text) && project.types[i.typeId] == "number" && (["array","fixedArray","tuple","Map","Set"].includes(container.kind) || project.types[input] == "string")) return "";
     if (i.text == "kind" && project.types[i.typeId] == "string" && ["Result","Optional"].includes(container.kind)) return "";
     if (i.text == "ok" && project.types[i.typeId] == "boolean" && container.kind == "Result") return "";
-    return "Propriété sin contrato";
+    return "Propiedad sin contrato";
   }
   if (i.op == "extractIndex") {
     if (i.operands.length != 2 || i.operands[0] < 0 || i.operands[0] >= f.values.length || i.operands[1] < 0 || i.operands[1] >= f.values.length || (i.result) < 0) return "Extracción inválida";

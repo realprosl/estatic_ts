@@ -256,6 +256,12 @@ export class NativeChecker {
     // #236: never encaja en cualquier tipo y en never solo encaja never.
     if (actual == "!never" || actual == "never") return true;
     if (expected == "never") return false;
+    // #235/#238: una tupla encaja en un readonly T[] si todos sus elementos son T.
+    if (semanticTuple(memoryValue(actual)) && memoryMode(expected) == "readonly" && memoryValue(expected).endsWith("[]")) {
+      const element: string = semanticElement(memoryValue(expected)); const value: string = memoryValue(actual);
+      for (const part of splitTypes(value.slice(1,value.length-1),",")) if (!this.compatible(part.trim(),element)) return false;
+      return true;
+    }
     // T | undefined (Optional<T>) admite undefined y cualquier T, como en TypeScript.
     if (genericBase(expected) == "Optional" && actual == "undefined") return true;
     if (genericBase(expected) == "Optional" && genericBase(actual) != "Optional" && this.compatible(actual,genericArguments(expected)[0])) return true;
@@ -1743,7 +1749,7 @@ export class NativeChecker {
     if (through && [NodeKind.NewExpression,NodeKind.CallExpression,NodeKind.MemberCallExpression].includes(n.kind)) return;
     let sid: number = this.reference(module,id);
     if (n.get(AttributeKind.Optional) == "true") this.report(module,id,"El acceso opcional no es un destino asignable");
-    if (readonlyType(this.result.files[module].types[id])) this.report(module,id,"E4300: destino readonly");
+    if (readonlyType(this.result.files[module].types[id])) this.report(module,id,"E4300: destino readonly: no se puede modificar un readonly T[], ReadonlyMap o ReadonlySet\nayuda: haz una copia si necesitas cambiarlo");
     if (n.kind == NodeKind.MemberExpression) {
       sid = this.result.files[module].members[id];
       const object: number = bindingChild(n,EdgeRole.Object);

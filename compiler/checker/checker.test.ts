@@ -569,6 +569,13 @@ for(const [name,source,pattern] of [
  ['noExhaustivo','function c(x: never): never { while (true) {} } function f(v: number | string): number { if (typeof v == "number") return v; return c(v); }',/Ninguna firma compatible/],
  ['valor','const x: never = 1;',/E3001|incompatible|no encaja|Tipo/],
 ] as const)test(`checker: never (#236) rechaza ${name}`,()=>error(source,pattern));
+for(const [name,source,pattern] of [
+ ['push','function f(xs: readonly number[]): void { xs.push(1); }',/E4300: destino readonly/],
+ ['indice','function f(xs: ReadonlyArray<number>): void { xs[0] = 1; }',/E4300: destino readonly/],
+ ['mapSet','function f(m: ReadonlyMap<string, number>): void { m.set("a", 1); }',/E4300: destino readonly/],
+ ['setAdd','function f(s: ReadonlySet<number>): void { s.add(1); }',/E4300: destino readonly/],
+ ['aMutable','const a: readonly number[] = [1]; const b: number[] = a;',/Tipos incompatibles/],
+] as const)test(`checker: colecciones readonly (#238) rechaza ${name}`,()=>error(source,pattern));
 test('native exact64 arithmetic and mixed comparisons preserve types',()=>{
  const g=check('let a:i64=9007199254740993;let b:u64=2;const x=a+b;const y=1+a;const z=a<9007199254740994;');
  assert.deepEqual(types(g,'BinaryExpression'),['u64','i64','boolean']);

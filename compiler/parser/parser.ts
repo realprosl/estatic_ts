@@ -1453,6 +1453,10 @@ export class Parser {
       // Record<"a" | "b", V> es un struct con esos campos; Record<K, V> con K abierto, un Map ordenado.
       else if (result == "Record" && args.length == 2 && args[0].startsWith("$lit:string=")) result = this.derivedType("Record", args[1], this.literalKeys(args[0]), this.previous());
       else if (result == "Record" && args.length == 2) result = "Map<" + args[0] + "," + args[1] + ">";
+      // #238: ReadonlyArray/ReadonlyMap/ReadonlySet son el readonly<…> de la colección.
+      else if (result == "ReadonlyArray" && args.length == 1) result = "readonly<" + args[0] + "[]>";
+      else if (result == "ReadonlyMap" && args.length == 2) result = "readonly<Map<" + args[0] + "," + args[1] + ">>";
+      else if (result == "ReadonlySet" && args.length == 1) result = "readonly<Set<" + args[0] + ">>";
       else if ((result == "Pick" || result == "Omit") && args.length == 2) result = this.derivedType(result, args[0], this.literalKeys(args[1]), this.previous());
       else result = result + "<" + args.join(",") + ">";
     }
