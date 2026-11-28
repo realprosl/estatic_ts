@@ -555,6 +555,29 @@ export class NativeChecker {
     if (n.kind != NodeKind.IdentifierExpression || n.get(AttributeKind.Name) != "undefined") return false;
     const sid: number = this.reference(module,id); return sid >= 0 && (this.binding.symbols[sid].module) < 0;
   }
+  // #235: "@sid" de un parámetro de tipo declarado <const T> (Readonly en su nodo).
+  constTypeParameter(text: string): boolean {
+    const sid: number = parameterToken(text,this.binding.symbols.length); if (sid < 0) return false;
+    const s: BindingSymbol = this.binding.symbols[sid];
+    return s.node >= 0 && s.kind == "TypeParameter" && this.node(s.module,s.node).get(AttributeKind.Readonly) == "true";
+  }
+  // El tipo exacto de un literal: "a", 1, true o una tupla de ellos ("" si no lo es).
+  exactLiteralType(module: number, id: number): string {
+    const n: AstNode = this.node(module,id);
+    if (n.kind == NodeKind.LiteralExpression) {
+      const kind: string = n.get(AttributeKind.LiteralType);
+      if (kind == "string") return literalTypeText("string",n.get(AttributeKind.Value));
+      if (kind == "boolean") return literalTypeText("boolean",n.get(AttributeKind.Value));
+      if (kind == "number" && nativeIntegerText(n.get(AttributeKind.Raw)) != "") return literalTypeText("number",n.get(AttributeKind.Raw));
+      return "";
+    }
+    if (n.kind == NodeKind.ArrayLiteralExpression) {
+      let parts: string[] = [];
+      for (const edge of n.edges) if (edge.role == EdgeRole.Elements) { const part: string = this.exactLiteralType(module,edge.node); if (part == "") return ""; parts.push(part); }
+      return parts.length == 0 ? "" : "[" + parts.join(",") + "]";
+    }
+    return "";
+  }
   // #231: f(v) con `function f(x: …): x is T` estrecha v a T (o a lo que no es T en la rama falsa).
   narrowPredicate(module: number, id: number, truth: boolean, assertion: boolean = false): void {
     const n: AstNode = this.node(module,id);
@@ -2111,6 +2134,8 @@ export class NativeChecker {
       else if (argument.kind == NodeKind.NamedArgumentExpression) this.report(module,edge.node,"Un argumento nombrado requiere una declaración con nombres de parámetros");
       if (sid < 0 || (this.binding.symbols[sid].module) < 0 || !callableBinding(this.binding.symbols[sid].kind)) { const rest: number = restPosition(callable); if (rest >= 0 && position >= rest) position = rest; }
       let context: string = position >= 0 && position < contexts.length && contexts[position].indexOf("@",0) < 0 ? contexts[position] : "";
+      // #235: un parámetro de tipo <const T> deduce el literal exacto del argumento.
+      if (position >= 0 && position < contexts.length && this.constTypeParameter(contexts[position])) { const exact: string = this.exactLiteralType(module,edge.node); if (exact != "") context = exact; }
       context = argumentType(context,argument.kind == NodeKind.SpreadElement);
       if (sid >= 0 && this.binding.symbols[sid].module >= 0 && callableBinding(this.binding.symbols[sid].kind) && genericBase(context) == "Optional") {
         const source = this.binding.symbols[sid]; let allOptional: boolean = true; for (const declaration of source.declarations) if (!this.optionalParameter(source.module,declaration,position)) allOptional = false;
