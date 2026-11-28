@@ -722,7 +722,7 @@ export class NativeChecker {
       // #227: un alias con un tipo condicional se evalúa con los argumentos ya puestos.
       const raw: string = this.node(s.module,s.node).get(AttributeKind.Type);
       if (raw.startsWith("$mapped<")) { this.report(module,id,"Este uso del mapped type '" + s.name + "' no se pudo expandir: el argumento tiene que ser un tipo con nombre"); return "!error"; }
-      if (raw.indexOf("$cond<",0) >= 0 || raw.indexOf("$dcond<",0) >= 0 || raw.indexOf("$tpl<",0) >= 0 || raw.indexOf("Uppercase<",0) >= 0 || raw.indexOf("Lowercase<",0) >= 0 || raw.indexOf("Capitalize<",0) >= 0 || raw.indexOf("Uncapitalize<",0) >= 0) {
+      if (raw.indexOf("$cond<",0) >= 0 || raw.indexOf("$dcond<",0) >= 0 || raw.indexOf("$tpl<",0) >= 0 || raw.indexOf("Uppercase<",0) >= 0 || raw.indexOf("Lowercase<",0) >= 0 || raw.indexOf("Capitalize<",0) >= 0 || raw.indexOf("Uncapitalize<",0) >= 0 || raw.indexOf("...",0) >= 0) {
         const mark: number = this.conditionFrom.length;
         for (let i: number = 0; i < parameters.length; i = i + 1) { this.conditionFrom.push("@" + numberToString(this.binding.files[s.module].declarations[parameters[i]])); this.conditionTo.push(values[i]); }
         let evaluated: string = this.annotation(s.module,s.node,raw);
@@ -970,7 +970,17 @@ export class NativeChecker {
     }
     if (text.endsWith("[]")) return semanticArray(this.annotation(module,id,semanticElement(text)));
     if (semanticTuple(text)) {
-      let parts: string[] = []; for (const p of splitTypes(text.slice(1,text.length-1),",")) parts.push(this.annotation(module,id,p)); return "[" + parts.join(",") + "]";
+      let parts: string[] = [];
+      for (const p of splitTypes(text.slice(1,text.length-1),",")) {
+        const element: string = p.trim();
+        if (!element.startsWith("...")) { parts.push(this.annotation(module,id,element)); continue; }
+        // #233: [...A, ...B] con A y B tuplas: sus elementos, en orden.
+        const spread: string = this.bound(this.annotation(module,id,element.slice(3,element.length))); if (spread.startsWith("!")) return spread;
+        if (this.unboundParameter(spread)) { parts.push("..." + spread); continue; }
+        if (!semanticTuple(memoryValue(spread))) { this.report(module,id,"Una tupla solo puede expandir otra tupla (...[A, B]); el resto ...T[] todavía no está soportado"); return "!error"; }
+        const inner: string = memoryValue(spread); for (const item of splitTypes(inner.slice(1,inner.length-1),",")) parts.push(item.trim());
+      }
+      return "[" + parts.join(",") + "]";
     }
     if (text.startsWith("Array<") && text.endsWith(">")) return semanticArray(this.annotation(module,id,text.slice(6,text.length-1)));
     if (genericBase(text) == "keyof" && genericArguments(text).length == 1) return this.keyofType(module,id,this.annotation(module,id,genericArguments(text)[0]));
@@ -2653,7 +2663,11 @@ export class NativeChecker {
         }
       }
       if (element != "") { if (fixed >= 0 && (!knownLength || fixed != length)) this.report(module,id,"Tamaño de array fijo incorrecto o no demostrable"); return expected; }
-      if (tuple.length > 0) { if (!knownLength || tuple.length != length) this.report(module,id,"Tamaño de tupla incorrecto"); return expected; }
+      if (tuple.length > 0) {
+        // #233: pueden faltar los elementos opcionales del final ([string, number?]).
+        let required: number = tuple.length; while (required > 0 && genericBase(tuple[required-1].trim()) == "Optional") required = required - 1;
+        if (!knownLength || length > tuple.length || length < required) this.report(module,id,"Tamaño de tupla incorrecto"); return expected;
+      }
       if (items.length == 0) { this.report(module,id,"Un array vacío requiere anotación"); return "!error"; }
       let same: boolean = true; for (const item of items) if (item != items[0]) same = false;
       if (same) return semanticArray(items[0]);

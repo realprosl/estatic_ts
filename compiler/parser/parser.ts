@@ -1434,9 +1434,17 @@ export class Parser {
       this.expect(")"); this.expect("=>"); return "(" + params.join(",") + ")=>" + this.typeName();
     }
     if (this.accept("[")) {
+      // #233: elementos con nombre ([x: number]), opcionales ([number?]) y
+      // expandidos ([...A, ...B]; los resuelve el checker).
       let parts: string[] = [];
-      while (!this.check("]") && !this.check("eof")) { parts.push(this.typeName()); if (!this.accept(",")) break; }
-      this.expect("]"); return this.typeSuffix("[" + parts.join(",") + "]");
+      while (!this.check("]") && !this.check("eof")) {
+        this.skipNewlines();
+        if (this.check("identifier") && (this.peek(1).kind == ":" || (this.peek(1).kind == "?" && this.peek(2).kind == ":"))) { this.take(); const named: boolean = this.accept("?"); this.expect(":"); const element: string = this.typeName(); parts.push(named ? "Optional<" + element + ">" : element); }
+        else if (this.accept("...")) parts.push("..." + this.typeName());
+        else { const element: string = this.typeName(); parts.push(this.accept("?") ? "Optional<" + element + ">" : element); }
+        this.skipNewlines(); if (!this.accept(",")) break;
+      }
+      this.skipNewlines(); this.expect("]"); return this.typeSuffix("[" + parts.join(",") + "]");
     }
     let result: string = "";
     const literal: string = this.literalType();

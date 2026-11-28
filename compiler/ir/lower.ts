@@ -259,6 +259,8 @@ export class IrLowering {
     if (n.kind == NodeKind.ArrayLiteralExpression) {
       let position: number = 0;
       for (const e of n.edges) if (e.role == EdgeRole.Elements) { const spread: boolean = this.kindOf(e.node) == NodeKind.SpreadElement; let value: number = this.expression(e.node); const shape = this.result.typeDefinitions[typeId]; if (!spread && shape.arguments.length > 0) value = this.convert(value,shape.arguments[["tuple","pack"].includes(shape.kind) ? position : 0],e.node); values.push(value); names.push(spread ? "spread" : "value"); position = position+1; }
+      // #233: los elementos opcionales que faltan al final de una tupla quedan vacíos.
+      if (this.result.typeDefinitions[typeId].kind == "tuple") for (let at: number = position; at < this.result.typeDefinitions[typeId].arguments.length; at = at+1) { values.push(this.emit("none",this.result.typeDefinitions[typeId].arguments[at],[],-1,-1,"",id)); names.push("value"); }
       const result: number = this.emit("aggregate",typeId,values,-1,-1,"",id); this.setNames(names); return result;
     }
     for (const e of n.edges) if (e.role == EdgeRole.Properties) { const name: string = this.attributeOf(e.node,AttributeKind.Key); names.push(name); let value: number = this.expression(this.childOf(e.node,EdgeRole.Value)); for (let field: number = 0; field < this.result.typeDefinitions[typeId].names.length; field = field+1) if (this.result.typeDefinitions[typeId].names[field] == name) value = this.convert(value,this.result.typeDefinitions[typeId].fields[field],e.node); values.push(value); }
