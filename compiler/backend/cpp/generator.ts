@@ -47,7 +47,7 @@ export class HeaderSet {
 }
 const recordKinds:string[]=["record","interface","intersection","variant"];
 const sumKinds:string[]=["sum","union"];
-const ops:string[]=["constant","load","store","address","move","borrow","dropRemaining","aggregate","record","property","extractIndex","emptyRecord","collection","isPresent","unwrap","typeTag","typeTest","iterator","iterHasNext","iterNext","some","result","variant","convert","unary","binary","dropFrame","resume","endBorrow","own","dropValue","none","closure","callIndirect","call","taskCreate","runtimeCall","interfaceCall","intrinsic","backendEscape"];
+const ops:string[]=["yield","constant","load","store","address","move","borrow","dropRemaining","aggregate","record","property","extractIndex","emptyRecord","collection","isPresent","unwrap","typeTag","typeTest","iterator","iterHasNext","iterNext","some","result","variant","convert","unary","binary","dropFrame","resume","endBorrow","own","dropValue","none","closure","callIndirect","call","taskCreate","runtimeCall","interfaceCall","intrinsic","backendEscape"];
 
 /** A pure consumer of verified ets-ir-2. It never consults or reconstructs ASTs. */
 export class IrCppGenerator {
@@ -158,6 +158,7 @@ return `std::function<${this.cppTypeId(a[a.length-1])}(${_cppLoop62Result.join("
         return this.project.types[a[1]] == "string" ? `ets::Result<${this.cppTypeId(a[0])}>` : `ets::Result<${this.cppTypeId(a[0])},${this.cppTypeId(a[1])}>`;
       }
       case "Promise": this.headers.add("runtime/ets_async.hpp");this.backends.libuv=true;return `ets::Task<${this.cppTypeId(a[0])}>`;
+      case "Generator": this.headers.add("runtime/ets_generator.hpp");return `ets::Generator<${this.cppTypeId(a[0])}>`;
       case "Map": case "Set": {
 let _cppLoop76Result:string[]=[];
 const _cppLoop76Input:number[]=a;
@@ -667,9 +668,11 @@ value=`${i.text}(${_cppLoop31Result.join(",")})`;}}break;
       }
       case "resume": value=`await${i.continuation}.take()`;if(this.project.types[i.typeId]=="void")return "// resumed void task";break;
       case "iterator": value="std::size_t{0}";break;
+      case "yield": return `co_yield ${this.operand(f,i,0)};`;
       case "iterHasNext": case "iterNext": {
         const cursor=i.operands[0];const  definition=this.findDefinition(f,cursor);const place=f.places[definition.place];const  base=this.deref(`${this.place(f,definition.place)}.get()`,place.typeId);const  shape=this.shape(this.inner(place.typeId));
-        if(i.op=="iterHasNext")value=`v${cursor}.get()<(${base}).size()`;
+        if(shape.kind=="Generator")value=i.op=="iterHasNext"?`(${base}).advance()`:`(${base}).value()`;
+        else if(i.op=="iterHasNext")value=`v${cursor}.get()<(${base}).size()`;
         else if(["Map","Set"].includes(shape.kind)) {
           const position=`v${cursor}.get()++`;const  map=shape.kind=="Map";
           value=`([&](){const auto& it=(${base}).entryAt(${position});return ${definition.text=="keys"?(map?"it.first":"it"):map?"std::make_tuple(it.first,it.second)":"it"};}())`;
@@ -875,7 +878,7 @@ if(i.op=="load"&&i.result>=0&&uses[i.result]==1&&i.place>=0&&f.places[i.place].k
 }
 _cppLoop58Result.push(this.instruction(f,i,k));continue;
 }
-let lines=_cppLoop58Result;const ret=f.asynchronous?"co_return":"return";
+let lines=_cppLoop58Result;const ret=f.asynchronous||f.generator?"co_return":"return";
       switch(b.terminator) {
         case "jump":lines.push(`goto b${b.targets[0]};`);break;
         case "branch":lines.push(`if(v${b.value}.get())goto b${b.targets[0]};else goto b${b.targets[1]};`);break;

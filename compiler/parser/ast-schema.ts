@@ -234,9 +234,10 @@ export function parseEdgeRole(text: string): EdgeRole {
   return EdgeRole.Invalid;
 }
 
-export enum AttributeKind { Invalid, Access, Alias, Anonymous, Async, Await, Callee, ClassName, Constraint, DeclaredType, Default, Exported, Field, Form, GeneratedColumn, GeneratedDefinition, GeneratedEndOffset, GeneratedExternal, GeneratedLine, GeneratedOffset, GeneratedOriginalName, GeneratedSource, Imported, IsAsync, IsStatic, Key, LiteralType, Local, Member, Method, Mutable, Name, Namespace, Operator, Optional, ParameterProperty, Pattern, Payload, Property, Raw, Readonly, ReturnType, SideEffect, Source, TargetType, Type, TypeArgument, TypeOnly, Underlying, Value, Variadic, VariadicTypeParameter, Prefix }
+export enum AttributeKind { Invalid, Access, Alias, Anonymous, Async, Await, Callee, ClassName, Constraint, DeclaredType, Default, Exported, Field, Form, GeneratedColumn, GeneratedDefinition, GeneratedEndOffset, GeneratedExternal, GeneratedLine, GeneratedOffset, GeneratedOriginalName, GeneratedSource, Imported, IsAsync, IsStatic, Key, LiteralType, Local, Member, Method, Mutable, Name, Namespace, Operator, Optional, ParameterProperty, Pattern, Payload, Property, Raw, Readonly, ReturnType, SideEffect, Source, TargetType, Type, TypeArgument, TypeOnly, Underlying, Value, Variadic, VariadicTypeParameter, Prefix, Generator }
 export function attributeKindName(value: AttributeKind): string {
   if (value == AttributeKind.Prefix) return "prefix";
+  if (value == AttributeKind.Generator) return "generator";
   if (value == AttributeKind.Access) return "access";
   if (value == AttributeKind.Alias) return "alias";
   if (value == AttributeKind.Anonymous) return "anonymous";
@@ -292,6 +293,7 @@ export function attributeKindName(value: AttributeKind): string {
 }
 export function parseAttributeKind(text: string): AttributeKind {
   if (text == "prefix") return AttributeKind.Prefix;
+  if (text == "generator") return AttributeKind.Generator;
   if (text == "access") return AttributeKind.Access;
   if (text == "alias") return AttributeKind.Alias;
   if (text == "anonymous") return AttributeKind.Anonymous;

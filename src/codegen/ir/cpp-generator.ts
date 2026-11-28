@@ -6,7 +6,7 @@ import type { RuntimeBackends } from "../../modules/runtime-backends.ts";
 export interface IrCppResult { cpp: string; headers: string[]; runtimeBackends: RuntimeBackends; capabilities: string[]; links?: string[] }
 const recordKinds = new Set(["record","interface","intersection","variant"]);
 const sumKinds = new Set(["sum","union"]);
-const ops = new Set(["constant","load","store","address","move","borrow","dropRemaining","aggregate","record","property","extractIndex","emptyRecord","collection","isPresent","unwrap","typeTag","typeTest","iterator","iterHasNext","iterNext","some","result","variant","convert","unary","binary","dropFrame","resume","endBorrow","own","dropValue","none","closure","callIndirect","call","taskCreate","runtimeCall","interfaceCall","intrinsic"]);
+const ops = new Set(["yield","constant","load","store","address","move","borrow","dropRemaining","aggregate","record","property","extractIndex","emptyRecord","collection","isPresent","unwrap","typeTag","typeTest","iterator","iterHasNext","iterNext","some","result","variant","convert","unary","binary","dropFrame","resume","endBorrow","own","dropValue","none","closure","callIndirect","call","taskCreate","runtimeCall","interfaceCall","intrinsic"]);
 
 /** A pure consumer of verified ets-ir-2. It never consults or reconstructs ASTs. */
 export class IrCppGenerator {
@@ -45,6 +45,7 @@ export class IrCppGenerator {
         return this.project.types[a[1]] === "string" ? `ets::Result<${t(a[0])}>` : `ets::Result<${t(a[0])},${t(a[1])}>`;
       }
       case "Promise": this.headers.add("runtime/ets_async.hpp");this.backends.libuv=true;return `ets::Task<${t(a[0])}>`;
+      case "Generator": this.headers.add("runtime/ets_generator.hpp");return `ets::Generator<${t(a[0])}>`;
       case "Map": case "Set": return `ets::${s.kind}<${a.map(t).join(",")}>`;
       case "iterator": return `std::size_t`;
       case "parameter": return "std::monostate"; // unused generic metadata, rejected when an executable slot needs it
@@ -330,9 +331,11 @@ export class IrCppGenerator {
       }
       case "resume": value=`await${i.continuation}.take()`;if(this.project.types[i.typeId]==="void")return "// resumed void task";break;
       case "iterator": value="std::size_t{0}";break;
+      case "yield": return `co_yield ${a(0)};`;
       case "iterHasNext": case "iterNext": {
         const cursor=i.operands[0], definition=this.findDefinition(f,cursor);const place=f.places[definition.place], base=this.deref(`${this.place(f,definition.place)}.get()`,place.typeId), shape=s(this.inner(place.typeId));
-        if(i.op==="iterHasNext")value=`v${cursor}.get()<(${base}).size()`;
+        if(shape.kind==="Generator")value=i.op==="iterHasNext"?`(${base}).advance()`:`(${base}).value()`;
+        else if(i.op==="iterHasNext")value=`v${cursor}.get()<(${base}).size()`;
         else if(["Map","Set"].includes(shape.kind)) {
           const position=`v${cursor}.get()++`, map=shape.kind==="Map";
           value=`([&](){auto it=(${base}).data().begin();std::advance(it,${position});return ${definition.text==="keys"?(map?"it->first":"*it"):map?"std::make_tuple(it->first,it->second)":"*it"};}())`;
@@ -395,7 +398,7 @@ export class IrCppGenerator {
       return [borrowed?`p${k}.set(std::addressof(a${parameter++}));`:`p${k}.set(std::move(a${parameter++}));`];
     });
     const blocks=f.blocks.map((b,k)=>{
-      const lines=b.instructions.map(i=>this.instruction(f,i,k));const ret=f.asynchronous?"co_return":"return";
+      const lines=b.instructions.map(i=>this.instruction(f,i,k));const ret=f.asynchronous||f.generator?"co_return":"return";
       switch(b.terminator) {
         case "jump":lines.push(`goto b${b.targets[0]};`);break;
         case "branch":lines.push(`if(v${b.value}.get())goto b${b.targets[0]};else goto b${b.targets[1]};`);break;
