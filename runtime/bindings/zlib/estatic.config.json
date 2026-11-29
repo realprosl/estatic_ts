@@ -1,0 +1,9 @@
+{
+  "name": "zlib",
+  "native": {
+    "sources": ["native/*.c"],
+    "includeDirs": ["native"],
+    "cflags": ["-O2"],
+    "linkLibraries": ["z"]
+  }
+}

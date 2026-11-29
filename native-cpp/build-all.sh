@@ -50,12 +50,13 @@ platform="$os-$arch"
 prebuilt="$seed/prebuilt/$platform"
 
 # Huella de TODO lo que entra en el binario. Cambia si cambia cualquiera.
+# runtime/bindings/ no entra en el compilador (#215).
 sha256() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$@"; else shasum -a 256 "$@"; fi; }
 seed_inputs() {
   # Los scripts de construccion tambien entran: si cambia la receta (por
   # ejemplo la identidad del compilador), el precompilado se rehace.
   (cd "$root" && find native-cpp/compiler/unity.cpp compiler/modules runtime \
-      -type f \( -name '*.cpp' -o -name '*.hpp' -o -name '*.h' -o -name '*.c' \) \
+      -path runtime/bindings -prune -o -path '*/.estatic-build' -prune -o -type f \( -name '*.cpp' -o -name '*.hpp' -o -name '*.h' -o -name '*.c' \) -print \
       | LC_ALL=C sort | while IFS= read -r f; do sha256 "$f"; done
    sha256 native-cpp/build-all.sh native-cpp/build-compiler.sh) | sha256 | cut -d' ' -f1
 }

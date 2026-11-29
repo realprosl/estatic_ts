@@ -77,7 +77,13 @@ export function resolveRequest(file: string, specifier: string, options: LoaderO
   if (specifier == "") return "";
   if (specifier.startsWith(".") || specifier.startsWith("/")) return resolveSourceFile(requestedPath(pathDirectory(file), specifier));
   // Librerías del runtime escritas en Estatic: import Math from "estatic:math".
-  if (specifier.startsWith("estatic:")) return options.library == "" ? "" : resolveSourceFile(requestedPath(options.library, specifier.slice(8, specifier.length)));
+  // Si no está en runtime/lib, una binding de la distribución: runtime/bindings/<nombre>/<nombre>.ts (#215).
+  if (specifier.startsWith("estatic:")) {
+    if (options.library == "") return "";
+    const name: string = specifier.slice(8, specifier.length);
+    const library: string = resolveSourceFile(requestedPath(options.library, name)); if (library != "" || name.includes("/")) return library;
+    return resolveSourceFile(requestedPath(pathDirectory(options.library), "bindings/" + name + "/" + name));
+  }
   let selected: number = -1; let longest: number = -1;
   for (let i: number = 0; i < options.aliases.length; i = i + 1) {
     const name: string = options.aliases[i].name; const scope: string = options.aliases[i].scope;
