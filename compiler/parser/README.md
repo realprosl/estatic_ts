@@ -95,6 +95,53 @@ La profundidad recursiva se limita a 128 y el almacenamiento de diagnósticos a
 100 entradas; no son garantías de tiempo o memoria constante para cualquier
 tamaño de entrada.
 
+## Recorrido con oyentes (`walker.ts`, #157)
+
+`walker.ts` recorre el AST sin depender de nada más que del parser, para que el
+LSP del dialecto (`estatic-lsp-proxy`) monte peticiones de sintaxis sin binder
+ni checker. No se exporta desde `index.ts` porque stage 0 no admite `interface`
+(las demás capas no lo usan); se importa directamente:
+
+```ts
+import { astSteps, walkSteps, AstVisit } from "compiler/parser/walker";
+import { DocumentSymbols } from "compiler/parser/listeners/document-symbols";
+import { FoldingRanges } from "compiler/parser/listeners/folding-ranges";
+
+class Funciones {
+  nombres: string[];
+  constructor() { this.nombres = []; }
+  enter(visit: AstVisit): boolean { if (visit.kind == NodeKind.FunctionDeclaration) this.nombres.push(visit.name); return true; }
+  leave(visit: AstVisit): void {}
+}
+const pasos = astSteps(ast);                         // un recorrido, reutilizable
+const funciones = walkSteps(pasos, new Funciones()); // el oyente vuelve con su estado
+const esquema = walkSteps(pasos, new DocumentSymbols()).json(); // textDocument/documentSymbol
+const plegado = walkSteps(pasos, new FoldingRanges()).json();   // textDocument/foldingRange
+```
+
+- `astSteps(ast)` recorre en preorden y en orden de fuente, con una pila
+  explícita (un fichero grande no desborda la pila), y devuelve los pasos de
+  entrada y salida de cada nodo. Como el parser recupera errores, también sirve
+  con ficheros a medio escribir.
+- `walkSteps(pasos, oyente)` entrega los pasos a cualquier clase con
+  `enter(visit): boolean` y `leave(visit): void` (`AstListener`). Si `enter`
+  devuelve `false` no se baja a los hijos; `leave` llega igualmente. El oyente
+  entra por valor y se devuelve: así no hay préstamos vivos del AST mientras
+  corre su código (el checker de memoria no admite llamadas opacas con un
+  préstamo activo).
+- `AstVisit` trae el nodo, su padre, el rol de la arista, la profundidad, la
+  clase, el nombre (`nodeName`) y el rango (`nodeRange`) ya en formato LSP:
+  líneas y caracteres desde 0, en UTF-16. `childrenWithRole(ast, nodo, rol)`
+  queda para oyentes que necesiten el AST.
+- `listeners/document-symbols.ts` y `listeners/folding-ranges.ts` son los
+  oyentes de ejemplo, con la salida en JSON de LSP. `listeners/demo.ts`
+  los ejecuta sobre un fichero:
+  `{"symbols":[…],"folding":[…],"trace":[…],"diagnostics":N}`.
+
+Lo que necesita tipos o nombres resueltos (hover, ir a la definición, errores de
+tipos) sale de `etsc check --format json` (#155). Cuando el parser se separe a
+su propio repositorio (#160), el walker y sus oyentes van con él.
+
 ## Cobertura comprobada
 
 - Literales, identificadores, arrays y objetos con shorthand, spread y `new`.
