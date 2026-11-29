@@ -383,6 +383,19 @@ else
   sed 's/^/    /' "$work/warm.log" >&2 || true
 fi
 
+# --- Bindings de la distribucion (#215) ----------------------------------------
+# runtime/bindings/<nombre>/ trae codigo C/C++ propio (seccion "native" de su
+# estatic.config.json). Su .a se compila aqui una vez, dentro de la distribucion;
+# un programa solo lo enlaza si importa la binding (estatic:<nombre>).
+if [ -d "$current/runtime/bindings" ]; then
+  if ESTC_ROOT="$current" "$destination" --prepare-bindings >"$work/bindings.log" 2>&1; then
+    echo "    bindings precompiladas: $(grep -c '^binding ' "$work/bindings.log" | tr -d ' ')"
+  else
+    echo "    aviso: no se pudieron precompilar las bindings; se compilaran al primer uso." >&2
+    sed 's/^/    /' "$work/bindings.log" >&2 || true
+  fi
+fi
+
 etsc_info "✓ Instalado: $destination"
 echo "    etsc init proyecto"
 echo "    cd proyecto"

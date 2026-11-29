@@ -100,3 +100,31 @@ compiladores. Una versión publicada no cambia, así que los builds siguientes l
 reutilizan.
 
 Orden de enlazado: objetos del programa → `.a` de las librerías → `-l` del sistema.
+
+## Bindings de la distribución: `runtime/bindings/` (#215)
+
+Las bindings que vienen con el compilador viven en `runtime/bindings/<nombre>/`
+y tienen la misma forma que una librería con código nativo:
+`estatic.config.json` con su sección `native` y el módulo `<nombre>.ts`, que
+declara la frontera con `@include` + `@cpp_native`. Se importan como las
+librerías del runtime:
+
+```ts
+import { crc32, deflate, inflate } from "estatic:zlib";
+```
+
+`estatic:<nombre>` se busca primero en `runtime/lib/` y, si no está, en
+`runtime/bindings/<nombre>/<nombre>.ts`. Si un módulo de la binding entra en
+el programa, el driver añade sus `includeDirs`, su `.a` y sus `-l` (en el
+mismo orden que las dependencias). Si no entra, no se compila ni se enlaza nada.
+
+`install.sh` deja los `.a` hechos con `etsc --prepare-bindings`, dentro de
+`<binding>/.estatic-build/<hash>/` en la distribución. Si faltan, por ejemplo con
+`ESTC_ROOT` apuntando a un clon, el primer build que los necesita los compila una vez.
+
+`runtime/bindings/` no entra en la huella de la semilla
+(`native-cpp/build-all.sh`) ni en la del compilador precompilado
+(`native-cpp/prebuilt-inputs.sh`): una binding no forma parte del compilador.
+
+La primera es `zlib` (`crc32`, `adler32`, `version`, `deflate`, `inflate`):
+su código C (`native/ets_zlib.c`) se compila a `libzlib.a` y se enlaza con `-lz`.

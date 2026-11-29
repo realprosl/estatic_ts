@@ -89,57 +89,95 @@ function archive(name: string, target: string, sources: string[], cflags: string
   return result;
 }
 
+// Prepara el código nativo de una librería (carpeta target con su estatic.config.json).
+// Devuelve false (tras informar) si algo falla.
+export function nativeLibrary(name: string, target: string, cc: string, cxx: string, result: ref<NativeBuild>): boolean {
+  const library: JsonValue = parseConfig(readText(target + "/estatic.config.json"));
+  const native: JsonValue = jsonObjectGet(library, "native");
+  if (!jsonIsObject(native)) return true;
+  let includes: string[] = [];
+  for (const dir of configStrings(jsonObjectGet(native, "includeDirs"))) includes.push("-I" + joinPath(target, dir));
+  const packages: string[] = configStrings(jsonObjectGet(native, "pkgConfig"));
+  let packageLibs: string[] = [];
+  if (packages.length > 0) {
+    if (!directories(target + "/.estatic-build")) { printError(hostError()); return false; }
+    const packageFlags: string[] = pkgConfig(packages, "--cflags", target + "/.estatic-build");
+    packageLibs = pkgConfig(packages, "--libs", target + "/.estatic-build");
+    if (packageFlags.includes("!") || packageLibs.includes("!")) return false;
+    for (const flag of packageFlags) includes.push(flag);
+  }
+  for (const flag of includes) if (!result.includeFlags.includes(flag)) result.includeFlags.push(flag);
+  let sources: string[] = [];
+  for (const pattern of configStrings(jsonObjectGet(native, "sources"))) for (const source of expandSources(target, pattern)) {
+    if (!exists(source)) { printError("Fuente nativa inexistente en " + name + ": " + source); return false; }
+    if (!sources.includes(source)) sources.push(source);
+  }
+  if (sources.length > 0) {
+    const built: string = archive(name, target, sources, configStrings(jsonObjectGet(native, "cflags")), configStrings(jsonObjectGet(native, "cxxflags")), includes, cc, cxx);
+    if (built == "") return false;
+    result.archives.push(built);
+  }
+  const build: JsonValue = jsonObjectGet(native, "build");
+  if (jsonIsObject(build)) {
+    const outputs: string[] = configStrings(jsonObjectGet(build, "outputs"));
+    let missing: boolean = false;
+    for (const output of outputs) if (!exists(joinPath(target, output))) missing = true;
+    const command: string = jsonAsString(jsonObjectGet(build, "command"));
+    if (missing && command != "") {
+      if (!directories(target + "/.estatic-build")) { printError(hostError()); return false; }
+      if (run(["sh", "-c", "cd '" + target.replaceAll("'", "'\\''") + "' && " + command], "", target + "/.estatic-build/command.err") != 0) { printError("Falló el build nativo de " + name + " (" + command + "):\n" + readText(target + "/.estatic-build/command.err").trim()); return false; }
+    }
+    for (const output of outputs) {
+      const path: string = joinPath(target, output);
+      if (!exists(path)) { printError("El build nativo de " + name + " no creó " + output); return false; }
+      result.archives.push(path);
+    }
+  }
+  for (const flag of packageLibs) if (!result.linkFlags.includes(flag)) result.linkFlags.push(flag);
+  for (const library of configStrings(jsonObjectGet(native, "linkLibraries"))) if (!result.linkFlags.includes("-l" + library)) result.linkFlags.push("-l" + library);
+  return true;
+}
+
+function compilerC(): string { return environment("CC") != "" ? environment("CC") : "cc"; }
+
 // Prepara el código nativo de las dependencias. Si algo falla, lo informa y marca failed.
 export function nativeDependencies(config: JsonValue, base: string, cxx: string): NativeBuild {
   let result = new NativeBuild();
-  const cc: string = environment("CC") != "" ? environment("CC") : "cc";
   const dependencies: JsonValue = jsonObjectGet(config, "dependencies");
   for (const name of objectKeys(dependencies)) {
     const target: string = dependencyTarget(config, base, name);
     if (target == "" || !exists(target + "/estatic.config.json")) continue;
-    const library: JsonValue = parseConfig(readText(target + "/estatic.config.json"));
-    const native: JsonValue = jsonObjectGet(library, "native");
-    if (!jsonIsObject(native)) continue;
-    let includes: string[] = [];
-    for (const dir of configStrings(jsonObjectGet(native, "includeDirs"))) includes.push("-I" + joinPath(target, dir));
-    const packages: string[] = configStrings(jsonObjectGet(native, "pkgConfig"));
-    let packageLibs: string[] = [];
-    if (packages.length > 0) {
-      if (!directories(target + "/.estatic-build")) { printError(hostError()); result.failed = true; return result; }
-      const packageFlags: string[] = pkgConfig(packages, "--cflags", target + "/.estatic-build");
-      packageLibs = pkgConfig(packages, "--libs", target + "/.estatic-build");
-      if (packageFlags.includes("!") || packageLibs.includes("!")) { result.failed = true; return result; }
-      for (const flag of packageFlags) includes.push(flag);
-    }
-    for (const flag of includes) if (!result.includeFlags.includes(flag)) result.includeFlags.push(flag);
-    let sources: string[] = [];
-    for (const pattern of configStrings(jsonObjectGet(native, "sources"))) for (const source of expandSources(target, pattern)) {
-      if (!exists(source)) { printError("Fuente nativa inexistente en " + name + ": " + source); result.failed = true; return result; }
-      if (!sources.includes(source)) sources.push(source);
-    }
-    if (sources.length > 0) {
-      const built: string = archive(name, target, sources, configStrings(jsonObjectGet(native, "cflags")), configStrings(jsonObjectGet(native, "cxxflags")), includes, cc, cxx);
-      if (built == "") { result.failed = true; return result; }
-      result.archives.push(built);
-    }
-    const build: JsonValue = jsonObjectGet(native, "build");
-    if (jsonIsObject(build)) {
-      const outputs: string[] = configStrings(jsonObjectGet(build, "outputs"));
-      let missing: boolean = false;
-      for (const output of outputs) if (!exists(joinPath(target, output))) missing = true;
-      const command: string = jsonAsString(jsonObjectGet(build, "command"));
-      if (missing && command != "") {
-        if (!directories(target + "/.estatic-build")) { printError(hostError()); result.failed = true; return result; }
-        if (run(["sh", "-c", "cd '" + target.replaceAll("'", "'\\''") + "' && " + command], "", target + "/.estatic-build/command.err") != 0) { printError("Falló el build nativo de " + name + " (" + command + "):\n" + readText(target + "/.estatic-build/command.err").trim()); result.failed = true; return result; }
-      }
-      for (const output of outputs) {
-        const path: string = joinPath(target, output);
-        if (!exists(path)) { printError("El build nativo de " + name + " no creó " + output); result.failed = true; return result; }
-        result.archives.push(path);
-      }
-    }
-    for (const flag of packageLibs) if (!result.linkFlags.includes(flag)) result.linkFlags.push(flag);
-    for (const library of configStrings(jsonObjectGet(native, "linkLibraries"))) if (!result.linkFlags.includes("-l" + library)) result.linkFlags.push("-l" + library);
+    if (!nativeLibrary(name, target, compilerC(), cxx, result)) { result.failed = true; return result; }
   }
   return result;
+}
+
+// Bindings de la distribución (#215 tanda 4): runtime/bindings/<nombre>/ de los
+// módulos que entran en el programa. install.sh deja sus .a hechos; si faltan
+// (ESTC_ROOT de un clon), se compilan aquí una vez.
+export function bindingName(root: string, file: string): string {
+  const prefix: string = normalizePath(root + "/runtime/bindings") + "/";
+  if (!file.startsWith(prefix)) return "";
+  const rest: string = file.slice(prefix.length, file.length); const slash: number = rest.indexOf("/");
+  return slash <= 0 ? "" : rest.slice(0, slash);
+}
+export function nativeBindings(root: string, moduleFiles: string[], cxx: string): NativeBuild {
+  let result = new NativeBuild(); let seen: string[] = [];
+  for (const file of moduleFiles) {
+    const name: string = bindingName(root, normalizePath(file));
+    if (name == "" || seen.includes(name)) continue; seen.push(name);
+    const target: string = normalizePath(root + "/runtime/bindings/" + name);
+    if (!exists(target + "/estatic.config.json")) continue;
+    if (!nativeLibrary(name, target, compilerC(), cxx, result)) { result.failed = true; return result; }
+  }
+  return result;
+}
+// etsc --prepare-bindings: compila los .a de todas las bindings (lo usa install.sh).
+export function prepareBindings(root: string, cxx: string): boolean {
+  const base: string = normalizePath(root + "/runtime/bindings");
+  let names: string[] = [];
+  for (const file of files(base)) { const parts: string[] = file.split("/"); if (parts.length == 2 && parts[1] == "estatic.config.json") names.push(parts[0]); }
+  names.sort();
+  for (const name of names) { let result = new NativeBuild(); if (!nativeLibrary(name, base + "/" + name, compilerC(), cxx, result)) return false; print("binding " + name + ": " + result.archives.join(" ")); }
+  return true;
 }

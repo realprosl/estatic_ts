@@ -20,10 +20,16 @@
 // Salida: exit 0 si pasa; exit 1 + el motivo si el `.d.ts` está desfasado.
 
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 
 const ROOT = process.cwd();
 const LIB_DIR = "runtime/lib";
+const BINDINGS_DIR = "runtime/bindings";
+// Cada binding tiene su módulo en runtime/bindings/<nombre>/<nombre>.ts.
+function bindingFiles(): string[] {
+  if (!existsSync(join(ROOT, BINDINGS_DIR))) return [];
+  return readdirSync(join(ROOT, BINDINGS_DIR), { withFileTypes: true }).filter((e) => e.isDirectory() && existsSync(join(ROOT, BINDINGS_DIR, e.name, e.name + ".ts"))).map((e) => join(BINDINGS_DIR, e.name, e.name + ".ts")).sort();
+}
 const DTS = "types/estatic-modules.d.ts";
 // El fichero es un SCRIPT (sin import/export en la raiz): asi sus bloques
 // `declare module "estatic:*"` son declaraciones ambientales de verdad. En un
@@ -181,6 +187,8 @@ function libFiles(directory: string): string[] {
 
 // El nombre del módulo `estatic:*` de un fichero de `runtime/lib`.
 function moduleOf(file: string): string {
+  // Binding de la distribución (#215): runtime/bindings/<nombre>/<nombre>.ts → estatic:<nombre>.
+  if (relative(BINDINGS_DIR, file).split(/[\\/]/).length == 2) return "estatic:" + basename(file).replace(/\.ts$/, "");
   return "estatic:" + relative(LIB_DIR, file).replace(/\.ts$/, "").replace(/\\/g, "/");
 }
 
@@ -259,10 +267,14 @@ function readLib(file: string): Lib {
         if (source[scan] == "(") depth = depth + 1;
         if (source[scan] == ")") { depth = depth - 1; if (depth == 0) { close = scan; break; } }
       }
-      const bodyOpen = source.indexOf("{", close);
+      // Una firma sin cuerpo (`@cpp_native(...)` + `export function f(): T;`)
+      // acaba en su `;`: el siguiente `{` es de otra declaración.
+      const semicolon = source.indexOf(";", close);
+      const brace = source.indexOf("{", close);
+      const bodyOpen = semicolon >= 0 && (brace < 0 || semicolon < brace) ? -1 : brace;
       const head = source.slice(at, open).trim().replace(/\basync\s+/, "");
       // El tipo de retorno va despues de `)`: se incluye hasta el cuerpo.
-      const signatureEnd = bodyOpen >= 0 ? bodyOpen : source.indexOf("\n", close);
+      const signatureEnd = bodyOpen >= 0 ? bodyOpen : semicolon >= 0 ? semicolon : source.indexOf("\n", close);
       const params = ambientParams(source.slice(open + 1, close));
       const rest = source.slice(close + 1, signatureEnd < 0 ? close + 1 : signatureEnd);
       const colon = rest.indexOf(":");
@@ -274,7 +286,7 @@ function readLib(file: string): Lib {
       const text = "  export " + (functionLine[1] ? "default " : "") + "function " + name + generic + "(" + params + ")" + result + ";";
       entities.push({ name, text, isDefault: functionLine[1] == "default " });
       if (bodyOpen >= 0) at = matchBrace(source, bodyOpen) + 1;
-      else at = close + 1;
+      else at = (semicolon >= 0 ? semicolon : close) + 1;
       continue;
     }
 
@@ -360,7 +372,7 @@ function generate(libs: Lib[]): string {
   return header.join("\n") + "\n" + blocks.join("\n").trimEnd() + "\n";
 }
 
-const libs = libFiles(LIB_DIR).map((file) => readLib(file));
+const libs = [...libFiles(LIB_DIR), ...bindingFiles()].map((file) => readLib(file));
 const region = generate(libs);
 // La copia de las plantillas de la semilla: `etsc init` (con `--seed`, que
 // publica el driver de la semilla) copia de ahi, asi que tiene que ir al dia.

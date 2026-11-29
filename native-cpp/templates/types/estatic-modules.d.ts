@@ -549,3 +549,11 @@ declare module "estatic:tls" {
   static createServer(options: TlsOptions): Result<TlsServer, Error>;
   }
 }
+
+declare module "estatic:zlib" {
+  export function crc32(data: string): number;
+  export function adler32(data: string): number;
+  export function version(): string;
+  export function deflate(data: string, level: number): string;
+  export function inflate(data: string, size: number): string;
+}
