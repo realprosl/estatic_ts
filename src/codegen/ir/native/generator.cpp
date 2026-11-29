@@ -22,7 +22,7 @@ public:
  S types(const V<int>& ids){V<S> out;for(int t:ids)out.push_back(type(t));return join(out);}
  S type(int id){const auto& s=shape(id);const auto& a=s.arguments;const S& k=s.kind;
   if(record(id)||sum(id))return "ir_t"+n(id);
-  if(k=="scalar"){if(p.types.at(id)=="symbol")result.headers.insert("runtime/ets_symbol.hpp");auto it=nativeTypes.find(p.types.at(id));if(it==nativeTypes.end())return fail("Tipo escalar inválido");return it->second;}
+  if(k=="scalar"){if(p.types.at(id)=="symbol")result.headers.insert("runtime/ets_symbol.hpp");if(p.types.at(id)=="bigint")result.headers.insert("runtime/ets_bigint.hpp");auto it=nativeTypes.find(p.types.at(id));if(it==nativeTypes.end())return fail("Tipo escalar inválido");return it->second;}
   // Un literal de tipo se materializa como su primitivo: en C++ el valor
   // concreto ya lo garantiza el checker.
   if(k=="literal")return type(s.discriminatorType);
@@ -45,6 +45,7 @@ public:
   if(k=="parameter")return "std::monostate";
   if(k=="runtime"){
    const S& name=p.types.at(id);
+   if(in(name,{"ArrayBuffer","DataView","Int8Array","Uint8Array","Int16Array","Uint16Array","Int32Array","Uint32Array","Float32Array","Float64Array"})){result.headers.insert("runtime/ets_bytes.hpp");return nativeTypes.at(name);}
    if(name=="Server"){httpServer();return "ets::Server";}
    if(name=="Request"||name=="Response"){httpServer();return name=="Request"?"const ets::HttpRequest*":"ets::HttpResponse*";}
    if(name=="HttpClientResponse"){result.headers.insert("runtime/ets_http_curl_async.hpp");result.libuv=result.curl=true;return "ets::HttpClientResponse";}
@@ -64,6 +65,7 @@ public:
   if(s.kind=="literal")return literal(text,s.discriminatorType);
   const auto& name=p.types.at(id);
   if(name=="string")return "std::string("+quote(text)+","+std::to_string(text.size())+")";
+  if(name=="bigint")return "ets::BigInt("+quote(text)+")";
   if(name=="boolean"){if(!in(text,{"true","false"}))return fail("Constante boolean inválida");return text;}
   text.erase(std::remove(text.begin(),text.end(),'_'),text.end());
   static const std::regex number("^-?(0[xX][0-9a-fA-F]+|0[bB][01]+|0[oO][0-7]+|[0-9]+(\\.[0-9]+)?([eE][+-]?[0-9]+)?)$");if(!std::regex_match(text,number))return fail("Constante numérica inválida");
@@ -86,6 +88,7 @@ public:
   if(b.kind=="readonly")return convert(value,from,b.arguments.at(0));
   if(numeric(from)&&numeric(to))return "ets::ir::cast<"+T+">("+value+")";
   if(a.kind=="enum")return convert(value,a.arguments.at(0),to);if(b.kind=="enum")return convert(value,from,b.arguments.at(0));
+  if(p.types.at(to)=="string"&&p.types.at(from)=="bigint")return "ets::bigint_toString("+value+")";
   if(p.types.at(to)=="string")return (a.numericKind=="integer"?S("std::to_string("):S("ets::concat("))+value+")";
   if(b.kind=="Optional"&&a.kind!="Optional")return T+"::some("+convert(value,from,b.arguments.at(0))+")";
   if(in(a.kind,{"Optional","Result"})&&a.kind==b.kind){S read=shape(a.arguments.at(0)).resource?"std::move(input).value()":"input.value()";return "([&](){auto input="+value+";if(input."+(a.kind=="Optional"?"isPresent":"isOk")+"())return "+T+"::"+(a.kind=="Optional"?"some":"success")+"("+convert(read,a.arguments.at(0),b.arguments.at(0))+");return "+T+"::"+(a.kind=="Optional"?"none()":"failure(input.error())")+";}())";}
@@ -157,7 +160,7 @@ S Generator::instruction(const Function& f,const Instruction& i,int block){
  else if(op=="own")v="std::make_unique<"+type(shape(i.typeId).arguments.at(0))+">("+a(0)+")";
  else if(op=="convert")v=convert(a(0),f.values.at(i.operands.at(0)),i.typeId);
  else if(op=="unary"){const auto& s=shape(i.typeId);v=i.text=="-"&&s.numericKind=="integer"?"ets::ir::sub<"+T+">(0,"+a(0)+")":i.text=="~"?"static_cast<"+T+">(~static_cast<"+(s.numericKind=="float"?"std::int64_t":T)+">("+a(0)+"))":"("+i.text+a(0)+")";}
- else if(op=="binary"){static const std::map<S,S> helpers{{"+","add"},{"-","sub"},{"*","mul"},{"/","divide"},{"%","remainder"},{"**","power"},{"<<","shiftLeft"},{">>","shiftRight"}};if(helpers.contains(i.text)&&numeric(i.typeId))v="ets::ir::"+helpers.at(i.text)+"<"+T+">("+a(0)+","+a(1)+")";else if(in(i.text,{"&","|","^"}))v="static_cast<"+T+">(static_cast<std::int64_t>("+a(0)+")"+i.text+"static_cast<std::int64_t>("+a(1)+"))";else v="("+a(0)+" "+i.text+" "+a(1)+")";}
+ else if(op=="binary"){static const std::map<S,S> helpers{{"+","add"},{"-","sub"},{"*","mul"},{"/","divide"},{"%","remainder"},{"**","power"},{"<<","shiftLeft"},{">>","shiftRight"}};if(i.text=="**"&&p.types.at(i.typeId)=="bigint")v="ets::bigint_pow("+a(0)+","+a(1)+")";else if(helpers.contains(i.text)&&numeric(i.typeId))v="ets::ir::"+helpers.at(i.text)+"<"+T+">("+a(0)+","+a(1)+")";else if(in(i.text,{"&","|","^"}))v="static_cast<"+T+">(static_cast<std::int64_t>("+a(0)+")"+i.text+"static_cast<std::int64_t>("+a(1)+"))";else v="("+a(0)+" "+i.text+" "+a(1)+")";}
  else if(op=="aggregate"){
   const auto& s=shape(i.typeId);V<S> pieces;
   if(in(s.kind,{"tuple","pack"})){for(int k=0;k<int(i.operands.size());k++)pieces.push_back(i.names.at(k)=="spread"?a(k):"std::make_tuple("+a(k)+")");v="std::tuple_cat("+join(pieces)+")";}
@@ -179,7 +182,7 @@ S Generator::instruction(const Function& f,const Instruction& i,int block){
  else if(op=="unwrap")v="("+deref(a(0),f.values.at(i.operands.at(0)))+").value()";
  else if(op=="property"){int id=inner(f.values.at(i.operands.at(0)));S input=deref(a(0,false),f.values.at(i.operands.at(0)));const auto& s=shape(id);if(in(i.text,{"length","size"}))v=in(s.kind,{"tuple","pack"})?"double("+n(s.arguments.size())+")":"double(("+input+").size())";else if(i.text=="ok")v="("+input+").isOk()";else if(i.text=="kind")v=s.kind=="Optional"?"std::string(("+input+").isPresent()?\"Some\":\"None\")":"std::string(("+input+").isOk()?\"Ok\":\"Err\")";}
  else if(op=="extractIndex")v=in(shape(f.values.at(i.operands.at(0))).kind,{"tuple","pack"})?"std::get<"+n(constantIndex(f,i.operands.at(1)))+">("+a(0)+")":"("+a(0)+").at(static_cast<std::size_t>("+a(1)+"))";
- else if(op=="typeTag"){int id=inner(i.signature);S name=p.types.at(id);v=literal(numeric(id)?"number":in(name,{"string","boolean","symbol"})?name:name=="void"?"undefined":"object",i.typeId);}
+ else if(op=="typeTag"){int id=inner(i.signature);S name=p.types.at(id);v=literal(numeric(id)?"number":in(name,{"string","boolean","symbol","bigint"})?name:name=="void"?"undefined":"object",i.typeId);}
  else if(op=="typeTest"){int id=inner(f.values.at(i.operands.at(0)));v=sum(id)?"("+deref(a(0,false),f.values.at(i.operands.at(0)))+".data.index()=="+n(index(choices(id),i.signature))+")":id==i.signature?"true":"false";}
  else if(op=="closure"){const auto& target=p.functions.at(i.callee);V<S> args,captures,params;for(int k=0;k<int(target.parameterTypes.size());k++){args.push_back(parameterType(target.parameterTypes[k])+" x"+n(k));const bool borrowed=in(shape(target.parameterTypes[k]).kind,{"ref","constRef"});params.push_back(borrowed?"x"+n(k):"std::move(x"+n(k)+")");}for(int k=0;k<int(i.operands.size());k++)captures.push_back("c"+n(k)+"="+a(k));V<S> call;for(int k=0;k<int(target.captureTypes.size());k++)call.push_back("c"+n(k));call.insert(call.end(),params.begin(),params.end());v="["+join(captures)+"]("+join(args)+")mutable->"+type(target.returns)+"{"+(p.types.at(target.returns)=="void"?S{}:S("return "))+"ir_f"+n(i.callee)+"("+join(call)+");}";}
  else if(op=="call"||op=="taskCreate"){const auto& target=p.functions.at(i.callee);V<S> args;for(int k=0;k<int(i.operands.size());k++)args.push_back(borrowArgument(f,i,k,k<int(target.parameterTypes.size())?target.parameterTypes[k]:-1));v="ir_f"+n(i.callee)+"("+join(args)+")";}
@@ -236,7 +239,8 @@ S Generator::body(const Function& f,int id){
   for(size_t at=0;at<b.instructions.size();at++){
    const auto& i=b.instructions[at];consuming.clear();
    if(i.op=="call"||i.op=="taskCreate")for(int value:i.operands)if(uses.at(value)==1&&definitionBlocks.at(value)==k&&definitionPositions.at(value)<int(at))consuming.insert(value);
-   if(i.op=="store"&&i.operands.size()==1&&uses.at(i.operands[0])==1&&at>0&&b.instructions[at-1].result==i.operands[0]){out.push_back(place(f,i.place)+".set(v"+n(i.operands[0])+".take());");continue;}
+   int previous=int(at)-1;while(previous>=0&&b.instructions[previous].op=="endBorrow")previous--;
+   if(i.op=="store"&&i.operands.size()==1&&uses.at(i.operands[0])==1&&previous>=0&&b.instructions[previous].result==i.operands[0]){out.push_back(place(f,i.place)+".set(v"+n(i.operands[0])+".take());");continue;}
    if(i.op=="load"&&i.result>=0&&uses.at(i.result)==1&&i.place>=0&&f.places.at(i.place).kind!="index"&&at+1<b.instructions.size()){
     const auto& next=b.instructions[at+1];const auto& kind=shape(i.typeId).kind;
     if(next.op=="property"&&in(next.text,{"length","size"})&&next.operands.size()==1&&next.operands[0]==i.result&&(in(kind,{"array","fixedArray"})||p.types.at(i.typeId)=="string")){
@@ -267,6 +271,7 @@ S Generator::declarations(){std::set<int> done,active;V<S> out;std::function<voi
 }
 S Generator::runtimeCall(const Function& f,const Instruction& i){const auto& c=p.contracts.at(i.contract);if(c.capability.empty()||c.effects.empty())return fail("Contrato runtime ausente",i.source);
  auto a=[&](int k,bool consume=true){return operand(f,i,k,consume);};auto args=[&](int start=0){V<S> out;for(int k=start;k<int(i.operands.size());k++){S value=a(k);if(in(shape(f.values.at(i.operands[k])).kind,{"ref","constRef"}))value="(*("+value+"))";out.push_back(value);}return join(out);};S T=type(i.typeId);
+ if(c.name.starts_with("bytes.")){result.headers.insert("runtime/ets_bytes.hpp");return "ets::bytes::"+c.name.substr(6)+"<"+T+">("+args()+")";}
  if(c.name.starts_with("builtin.")){
   S name=c.name.substr(8);result.libuv=result.libuv||backend_libuv.contains(name);result.tls=result.tls||backend_tls.contains(name);result.curl=result.curl||backend_curl.contains(name);result.ioUring=result.ioUring||backend_ioUring.contains(name);
   for(auto* table:{&fileCalls,&netCalls,&networkCalls})if(table->contains(name)){result.headers.insert("runtime/ets_runtime_full.hpp");result.libuv=true;if(result.tls)result.headers.insert("runtime/ets_tls.hpp");return table->at(name)+"("+args()+")";}
@@ -286,6 +291,7 @@ S Generator::runtimeCall(const Function& f,const Instruction& i){const auto& c=p
   if(name=="optionalValueOr")return "("+a(0)+").valueOr("+a(1)+")";
   if(name=="String")return "ets::stringify_any("+a(0)+")";
   if(name=="Symbol"){result.headers.insert("runtime/ets_symbol.hpp");return "ets::symbol_create("+args()+")";}
+  if(name=="BigInt"){result.headers.insert("runtime/ets_bigint.hpp");return "ets::bigint_from("+args()+")";}
   if(name=="booleanToString")return "std::string("+a(0)+"?\"true\":\"false\")";
   if(name=="optionalOrElse")return "("+a(0)+").orElse("+a(1)+")";
   if(name=="resultIsOk")return "("+a(0)+").isOk()";
@@ -311,6 +317,7 @@ S Generator::runtimeCall(const Function& f,const Instruction& i){const auto& c=p
   if(method=="allSettled")return "ets::task_all_settled<"+type(shape(shape(i.typeId).arguments.at(0)).arguments.at(0))+">("+a(0)+")";
   return S("ets::")+(method=="all"?"task_all":"task_race")+"("+a(0)+")";
  }
+ if(base=="bigint"&&method=="toString"){result.headers.insert("runtime/ets_bigint.hpp");return "ets::bigint_toString("+args()+")";}
  if((base=="!Symbol"&&in(method,{"for","keyFor"}))||(base=="symbol"&&in(method,{"description","toString"}))){result.headers.insert("runtime/ets_symbol.hpp");return "ets::symbol_"+method+"("+args()+")";}
  if(base=="!Object"&&in(method,{"keys","values","entries"})){result.headers.insert("runtime/ets_object.hpp");return "ets::object_"+method+"<"+type(i.typeId)+">("+a(0)+")";}
  if(base=="!Array"&&in(method,{"isArray","of","from"})){S R=type(i.typeId);
@@ -421,7 +428,7 @@ S Generator::cppEscape(const Function& f,const Instruction& i){
 }
 void Generator::validate(){
  if(p.types.size()!=p.shapes.size())throw Error("Tablas de tipos incompletas");auto valid=[&](int t){return t>=0&&t<int(p.types.size());};
- for(int id=0;id<int(p.shapes.size());id++){auto& s=shape(id);if(s.names.size()!=s.fields.size()||s.methods.size()!=s.methodTypes.size())throw Error("Tabla de campos/métodos incompatible");for(auto& list:{s.arguments,s.fields,s.variants,s.methodTypes})for(int t:list)if(!valid(t))throw Error("Referencia de tipo inexistente");for(int t:s.methodTypes)if(shape(t).kind!="function")throw Error("Tabla de métodos incompatible");if(s.kind=="scalar"&&!in(p.types[id],{"number","string","boolean","void","symbol","never","i8","u8","i16","u16","i32","u32","i64","u64","f32","f64"}))throw Error("Tipo escalar inválido");}
+ for(int id=0;id<int(p.shapes.size());id++){auto& s=shape(id);if(s.names.size()!=s.fields.size()||s.methods.size()!=s.methodTypes.size())throw Error("Tabla de campos/métodos incompatible");for(auto& list:{s.arguments,s.fields,s.variants,s.methodTypes})for(int t:list)if(!valid(t))throw Error("Referencia de tipo inexistente");for(int t:s.methodTypes)if(shape(t).kind!="function")throw Error("Tabla de métodos incompatible");if(s.kind=="scalar"&&!in(p.types[id],{"number","string","boolean","void","symbol","bigint","never","i8","u8","i16","u16","i32","u32","i64","u64","f32","f64"}))throw Error("Tipo escalar inválido");}
  std::set<S> dispatchKeys;for(auto& d:p.dispatches){S key=n(d.interfaceType)+":"+n(d.concreteType)+":"+d.name+":"+n(d.signature);if(!valid(d.interfaceType)||!valid(d.concreteType)||!valid(d.signature)||d.callee<0||d.callee>=int(p.functions.size())||!interface(d.interfaceType)||!has(shape(d.interfaceType).variants,d.concreteType)||shape(d.signature).kind!="function"||dispatchKeys.contains(key))throw Error("Contrato de dispatch de interfaz inválido");const auto& target=p.functions[d.callee];if(target.parameterTypes.size()!=shape(d.signature).arguments.size()||target.parameterTypes.empty()||shape(target.parameterTypes[0]).kind!="ref"||shape(target.parameterTypes[0]).arguments.at(0)!=d.concreteType)throw Error("Contrato de dispatch de interfaz inválido");dispatchKeys.insert(key);}
  for(const auto& f:p.functions){V<int> ids=f.parameterTypes;ids.insert(ids.end(),f.values.begin(),f.values.end());ids.push_back(f.returns);ids.push_back(f.bodyReturns);for(auto& place:f.places)ids.push_back(place.typeId);for(int id:ids){if(!valid(id))throw Error("Tipo de función/place/valor inexistente",f.source);if(shape(id).kind=="parameter")throw Error("Parámetro genérico sin especializar",f.source);}
  }

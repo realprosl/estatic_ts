@@ -3,6 +3,17 @@ export function cppType(name:string):string {
 if(name=="number")return "double";
 if(name=="string")return "std::string";
 if(name=="symbol")return "ets::Symbol";
+if(name=="bigint")return "ets::BigInt";
+if(name=="ArrayBuffer")return "ets::ArrayBuffer";
+if(name=="DataView")return "ets::DataView";
+if(name=="Int8Array")return "ets::TypedArray<int8_t>";
+if(name=="Uint8Array")return "ets::TypedArray<uint8_t>";
+if(name=="Int16Array")return "ets::TypedArray<int16_t>";
+if(name=="Uint16Array")return "ets::TypedArray<uint16_t>";
+if(name=="Int32Array")return "ets::TypedArray<int32_t>";
+if(name=="Uint32Array")return "ets::TypedArray<uint32_t>";
+if(name=="Float32Array")return "ets::TypedArray<float>";
+if(name=="Float64Array")return "ets::TypedArray<double>";
 if(name=="never")return "ets::Never";
 if(name=="boolean")return "bool";
 if(name=="void")return "void";

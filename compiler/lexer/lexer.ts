@@ -164,6 +164,12 @@ export class Lexer {
         while (this.digit(this.peek(0)) || this.peek(0) == "_") this.advance();
       }
     }
+    // #237: 123n es un literal bigint (solo enteros, sin punto ni exponente).
+    if (this.peek(0) == "n" && this.source.slice(start, this.byteOffset).indexOf(".", 0) < 0 && !this.identifierPart(this.peek(1))) {
+      const text: string = this.source.slice(start, this.byteOffset); let exponent: boolean = false;
+      if (!(text.startsWith("0x") || text.startsWith("0X"))) for (let at: number = 0; at < text.length; at = at + 1) if (text.charAt(at) == "e" || text.charAt(at) == "E") exponent = true;
+      if (!exponent) this.advance();
+    }
     this.emit("number", this.source.slice(start, this.byteOffset), offset, line, column);
   }
   // #RegExp: "/" abre un literal /patrón/flags donde no puede haber una división:

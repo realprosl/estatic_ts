@@ -119,7 +119,7 @@ export class IrCppGenerator {
     const s=this.shape(id);const  a=s.arguments;
     if(recordKinds.includes(s.kind)||sumKinds.includes(s.kind))return `${this.typeName(id)}`;
     switch(s.kind) {
-      case "scalar": if(this.project.types[id]=="symbol")this.headers.add("runtime/ets_symbol.hpp");return cppType(this.project.types[id]);
+      case "scalar": if(this.project.types[id]=="symbol")this.headers.add("runtime/ets_symbol.hpp");if(this.project.types[id]=="bigint")this.headers.add("runtime/ets_bigint.hpp");return cppType(this.project.types[id]);
       // Un literal de tipo se materializa como su primitivo: en C++ el valor
       // concreto ya lo garantiza el checker.
       case "literal": return this.cppTypeId(s.discriminatorType);
@@ -171,6 +171,7 @@ return `ets::${s.kind}<${_cppLoop76Result.join(",")}>`;}
       case "parameter": return "std::monostate"; // unused generic metadata, rejected when an executable slot needs it
       case "runtime": {
         const name=this.project.types[id];
+        if(["ArrayBuffer","DataView","Int8Array","Uint8Array","Int16Array","Uint16Array","Int32Array","Uint32Array","Float32Array","Float64Array"].includes(name)){this.headers.add("runtime/ets_bytes.hpp");return cppType(name);}
         if(name=="Server"){this.httpServer();return "ets::Server";}
         if(name=="Request"||name=="Response"){this.httpServer();return name=="Request"?"const ets::HttpRequest*":"ets::HttpResponse*";}
         if(name=="HttpClientResponse"){this.headers.add("runtime/ets_http_curl_async.hpp");this.backends.libuv=true;this.backends.curl=true;return "ets::HttpClientResponse";}
@@ -240,6 +241,7 @@ this.headers.add(_cppLoop51Result?"runtime/ets_http_drogon.hpp":"runtime/ets_htt
     const s=this.shape(id);if(s.kind=="enum")return this.literal(text,s.arguments[0]);
     const name=this.project.types[id];
     if(name=="string")return `std::string(${quoteCpp(text)},${text.length})`;
+    if(name=="bigint")return `ets::BigInt(${quoteCpp(text)})`;
     if(name=="boolean"){if(!["true","false"].includes(text))this.fail("Constante boolean inválida");return text;}
     const raw=text.replaceAll("_","");
     if(!validNumber(raw))this.fail("Constante numérica inválida");
@@ -267,6 +269,7 @@ this.headers.add(_cppLoop51Result?"runtime/ets_http_drogon.hpp":"runtime/ets_htt
     if(this.numeric(from)&&this.numeric(to))return `ets::ir::cast<${T}>(${value})`;
     if(a.kind=="enum")return this.convert(value,a.arguments[0],to);
     if(b.kind=="enum")return this.convert(value,from,b.arguments[0]);
+    if(this.project.types[to]=="string"&&this.project.types[from]=="bigint")return `ets::bigint_toString(${value})`;
     if(this.project.types[to]=="string")return a.numericKind=="integer"?`std::to_string(${value})`:`ets::concat(${value})`;
     if(b.kind=="Optional"&&a.kind!="Optional")return `${T}::some(${this.convert(value,from,b.arguments[0])})`;
     if(a.kind=="Optional"&&b.kind=="Optional")return `([&](){auto input=${value};if(input.isPresent())return ${T}::some(${this.convert(this.shape(a.arguments[0]).resource?"std::move(input).value()":"input.value()",a.arguments[0],b.arguments[0])});return ${T}::none();}())`;
@@ -463,7 +466,8 @@ return [..._cppLoop67Result,..._cppLoop28Result].join("\n");}}
       case "unary": value=(i.text=="-"&&this.shape(i.typeId).numericKind=="integer"?`ets::ir::sub<${T}>(0,${this.operand(f,i,0)})`:i.text=="~"?`static_cast<${T}>(~static_cast<${this.shape(i.typeId).numericKind=="float"?"std::int64_t":T}>(${this.operand(f,i,0)}))`:`(${i.text}${this.operand(f,i,0)})`);break;
       case "binary": {
         
-        if(binaryHelper(i.text)!=""&&this.numeric(i.typeId))value=`ets::ir::${binaryHelper(i.text)}<${T}>(${this.operand(f,i,0)},${this.operand(f,i,1)})`;
+        if(i.text=="**"&&this.project.types[i.typeId]=="bigint")value=`ets::bigint_pow(${this.operand(f,i,0)},${this.operand(f,i,1)})`;
+        else if(binaryHelper(i.text)!=""&&this.numeric(i.typeId))value=`ets::ir::${binaryHelper(i.text)}<${T}>(${this.operand(f,i,0)},${this.operand(f,i,1)})`;
         else if(["&","|","^"].includes(i.text))value=`static_cast<${T}>(static_cast<std::int64_t>(${this.operand(f,i,0)})${i.text}static_cast<std::int64_t>(${this.operand(f,i,1)}))`;
         else value=`(${this.operand(f,i,0)} ${i.text} ${this.operand(f,i,1)})`;break;
       }
@@ -542,7 +546,7 @@ let  fields=_cppLoop30Result;
         break;
       }
       case "extractIndex": value=(["tuple","pack"].includes(this.shape(f.values[i.operands[0]]).kind)?`std::get<${this.constantIndex(f,i.operands[1])}>(${this.operand(f,i,0)})`:`(${this.operand(f,i,0)}).at(static_cast<std::size_t>(${this.operand(f,i,1)}))`);break;
-      case "typeTag": {const id=this.inner(i.signature);const  name=this.project.types[id];value=this.literal(this.numeric(id)?"number":["string","boolean","symbol"].includes(name)?name:name=="void"?"undefined":"object",i.typeId);break;}
+      case "typeTag": {const id=this.inner(i.signature);const  name=this.project.types[id];value=this.literal(this.numeric(id)?"number":["string","boolean","symbol","bigint"].includes(name)?name:name=="void"?"undefined":"object",i.typeId);break;}
       case "typeTest": {const id=this.inner(f.values[i.operands[0]]);value=(sumKinds.includes(this.shape(id).kind)?`(${this.deref(this.operand(f,i,0,false),f.values[i.operands[0]])}.data.index()==${arrayIndex(this.choices(id),i.signature)})`:id==i.signature?"true":"false");break;}
       case "closure": {
         const target=this.project.functions[i.callee];
@@ -865,7 +869,9 @@ this.consuming=[];
 // formals still use get(), so references keep their original referents.
 if(i.op=="call"||i.op=="taskCreate")for(const value of i.operands)if(uses[value]==1&&definitionBlocks[value]==k&&definitionPositions[value]<_cppLoop58Index)this.consuming.push(value);
 // Adjacent initialization has no opportunity to expose the temporary itself.
-if(i.op=="store"&&i.operands.length==1&&uses[i.operands[0]]==1&&_cppLoop58Index>0&&_cppLoop58Input[_cppLoop58Index-1].result==i.operands[0]){
+// Los endBorrow intermedios solo cierran préstamos: no exponen el temporal (#241).
+let previous:number=_cppLoop58Index-1;while(previous>=0&&_cppLoop58Input[previous].op=="endBorrow")previous=previous-1;
+if(i.op=="store"&&i.operands.length==1&&uses[i.operands[0]]==1&&previous>=0&&_cppLoop58Input[previous].result==i.operands[0]){
  _cppLoop58Result.push(this.place(f,i.place)+".set(v"+numberToString(i.operands[0])+".take());");continue;
 }
 if(i.op=="load"&&i.result>=0&&uses[i.result]==1&&i.place>=0&&f.places[i.place].kind!="index"&&_cppLoop58Index+1<_cppLoop58Input.length){
@@ -950,7 +956,7 @@ const text=`struct ${this.typeName(id)}{std::variant<${_cppLoop65Result.join(","
     if(p.success!=true||p.diagnostics.length!=0)this.fail("Se requiere ets-ir-2 verificado con success:true");
     if(p.types.length!=p.typeDefinitions.length)this.fail("Tablas de tipos incompletas");
     
-    const scalar=["number","string","boolean","void","symbol","never","i8","u8","i16","u16","i32","u32","i64","u64","f32","f64"];
+    const scalar=["number","string","boolean","void","symbol","bigint","never","i8","u8","i16","u16","i32","u32","i64","u64","f32","f64"];
     for(let id=0;id<p.types.length;id=id+1) {
       const s=this.shape(id);if(s.kind=="scalar"&&!scalar.includes(p.types[id]))this.fail("Tipo escalar inválido");
       {
@@ -1037,6 +1043,8 @@ const _:number=_cppLoop66Input[k];
 _cppLoop66Result.push(this.runtimeArgument(f,i,k));continue;
 }
 let  T=this.cppTypeId(i.typeId);
+  // #241: ets::bytes::NOMBRE<R>(argumentos), con R el tipo del resultado.
+  if(c.name.startsWith("bytes.")){this.headers.add("runtime/ets_bytes.hpp");return `ets::bytes::${c.name.slice(6,c.name.length)}<${T}>(${this.runtimeArguments(f,i)})`;}
   if(c.name.startsWith("builtin.")) {
     const name=c.name.slice(8,c.name.length);
     if(regexCallee(name)!=""){this.headers.add("runtime/ets_regex.hpp");return `${regexCallee(name)}(${this.runtimeArguments(f,i)})`;}
@@ -1054,6 +1062,7 @@ let  T=this.cppTypeId(i.typeId);
     if(name=="optionalValueOr")return `(${this.operand(f,i,0)}).valueOr(${this.operand(f,i,1)})`;
     if(name=="String")return `ets::stringify_any(${this.operand(f,i,0)})`;
     if(name=="Symbol"){this.headers.add("runtime/ets_symbol.hpp");return `ets::symbol_create(${this.runtimeArguments(f,i)})`;}
+    if(name=="BigInt"){this.headers.add("runtime/ets_bigint.hpp");return `ets::bigint_from(${this.runtimeArguments(f,i)})`;}
     if(name=="booleanToString")return `std::string(${this.operand(f,i,0)}?"true":"false")`;
     if(name=="optionalOrElse")return `(${this.operand(f,i,0)}).orElse(${this.operand(f,i,1)})`;
     if(name=="resultIsOk")return `(${this.operand(f,i,0)}).isOk()`;
@@ -1151,6 +1160,7 @@ return `(${this.deref(this.operand(f,i,0,false),f.values[i.operands[0]])}).${met
     return i.operands.length>1?`ets_array_from<${R}>(${this.operand(f,i,0)},${this.callback(f,i,1)})`:`ets_array_from<${R}>(${this.operand(f,i,0)})`;
   }
   // #221: Symbol.for/keyFor y s.description/s.toString().
+  if(base=="bigint"&&method=="toString"){this.headers.add("runtime/ets_bigint.hpp");return `ets::bigint_toString(${this.runtimeArguments(f,i)})`;}
   if((base=="!Symbol"&&["for","keyFor"].includes(method))||(base=="symbol"&&["description","toString"].includes(method))){this.headers.add("runtime/ets_symbol.hpp");return `ets::symbol_${method}(${this.runtimeArguments(f,i)})`;}
   if(objectMethod(base,method)) {
     if(["!path","!process"].includes(base)){this.headers.add("runtime/ets_runtime_full.hpp");this.backends.libuv=true;}

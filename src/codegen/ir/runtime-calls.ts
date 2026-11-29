@@ -22,6 +22,8 @@ export function emitRuntimeCall(g:IrCppGenerator,f:IrFunction,i:IrInstruction):s
   const a=(n:number,consume=true)=>g.operand(f,i,n,consume);
   const runtimeArg=(k:number)=>["ref","constRef"].includes(g.shape(f.values[i.operands[k]]).kind)?`(*(${a(k)}))`:a(k);
   const args=()=>i.operands.map((_,k)=>runtimeArg(k)).join(","), T=g.type(i.typeId);
+  // #241: ets::bytes::NOMBRE<R>(argumentos), con R el tipo del resultado.
+  if(c.name.startsWith("bytes.")){g.headers.add("runtime/ets_bytes.hpp");return `ets::bytes::${c.name.slice(6)}<${T}>(${args()})`;}
   if(c.name.startsWith("builtin.")) {
     const name=c.name.slice(8);
     const backend=runtimeBackendsForCalls([name]);
@@ -48,6 +50,7 @@ export function emitRuntimeCall(g:IrCppGenerator,f:IrFunction,i:IrInstruction):s
     if(name==="optionalValueOr")return `(${a(0)}).valueOr(${a(1)})`;
     if(name==="String")return `ets::stringify_any(${a(0)})`;
     if(name==="Symbol"){g.headers.add("runtime/ets_symbol.hpp");return `ets::symbol_create(${args()})`;}
+    if(name==="BigInt"){g.headers.add("runtime/ets_bigint.hpp");return `ets::bigint_from(${args()})`;}
     if(name==="booleanToString")return `std::string(${a(0)}?"true":"false")`;
     if(name==="optionalOrElse")return `(${a(0)}).orElse(${a(1)})`;
     if(name==="resultIsOk")return `(${a(0)}).isOk()`;
@@ -101,6 +104,7 @@ export function emitRuntimeCall(g:IrCppGenerator,f:IrFunction,i:IrInstruction):s
     if(method==="of")return `ets_array_of<${R}>(${args()})`;
     return i.operands.length>1?`ets_array_from<${R}>(${a(0)},${g.callback(f,i,1)})`:`ets_array_from<${R}>(${a(0)})`;
   }
+  if(base==="bigint"&&method==="toString"){g.headers.add("runtime/ets_bigint.hpp");return `ets::bigint_toString(${args()})`;}
   if((base==="!Symbol"&&["for","keyFor"].includes(method))||(base==="symbol"&&["description","toString"].includes(method))){g.headers.add("runtime/ets_symbol.hpp");return `ets::symbol_${method}(${args()})`;}
   if(objectMethods[base]?.has(method)) {
     if(["!fs","!path","!process"].includes(base)){g.headers.add("runtime/ets_runtime_full.hpp");g.backends.libuv=true;}

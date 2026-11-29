@@ -20,7 +20,7 @@ export class IrCppGenerator {
     const s=this.shape(id), a=s.arguments, t=(n:number)=>this.type(n);
     if(recordKinds.has(s.kind)||sumKinds.has(s.kind))return `ir_t${id}`;
     switch(s.kind) {
-      case "scalar": if(this.project.types[id]==="symbol")this.headers.add("runtime/ets_symbol.hpp");return cppType(this.project.types[id]);
+      case "scalar": if(this.project.types[id]==="symbol")this.headers.add("runtime/ets_symbol.hpp");if(this.project.types[id]==="bigint")this.headers.add("runtime/ets_bigint.hpp");return cppType(this.project.types[id]);
       // Un literal de tipo se materializa como su primitivo: en C++ el valor
       // concreto ya lo garantiza el checker.
       case "literal": return this.type(s.discriminatorType);
@@ -51,6 +51,7 @@ export class IrCppGenerator {
       case "parameter": return "std::monostate"; // unused generic metadata, rejected when an executable slot needs it
       case "runtime": {
         const name=this.project.types[id];
+        if(["ArrayBuffer","DataView","Int8Array","Uint8Array","Int16Array","Uint16Array","Int32Array","Uint32Array","Float32Array","Float64Array"].includes(name)){this.headers.add("runtime/ets_bytes.hpp");return cppType(name);}
         if(name==="Server"){this.httpServer();return "ets::Server";}
         if(name==="Request"||name==="Response"){this.httpServer();return name==="Request"?"const ets::HttpRequest*":"ets::HttpResponse*";}
         if(name==="HttpClientResponse"){this.headers.add("runtime/ets_http_curl_async.hpp");this.backends.libuv=true;this.backends.curl=true;return "ets::HttpClientResponse";}
@@ -108,6 +109,7 @@ export class IrCppGenerator {
     if(s.kind==="literal")return this.literal(text,s.discriminatorType);
     const name=this.project.types[id];
     if(name==="string")return `std::string(${JSON.stringify(text)},${Buffer.byteLength(text,"utf8")})`;
+    if(name==="bigint")return `ets::BigInt(${JSON.stringify(text)})`;
     if(name==="boolean"){if(!["true","false"].includes(text))this.fail("Constante boolean inválida");return text;}
     const raw=text.replaceAll("_","");
     if(!/^-?(?:0[xX][\da-fA-F]+|0[bB][01]+|0[oO][0-7]+|\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)$/.test(raw))this.fail("Constante numérica inválida");
@@ -134,6 +136,7 @@ export class IrCppGenerator {
     if(this.numeric(from)&&this.numeric(to))return `ets::ir::cast<${T}>(${value})`;
     if(a.kind==="enum")return this.convert(value,a.arguments[0],to);
     if(b.kind==="enum")return this.convert(value,from,b.arguments[0]);
+    if(this.project.types[to]==="string"&&this.project.types[from]==="bigint")return `ets::bigint_toString(${value})`;
     if(this.project.types[to]==="string")return a.numericKind==="integer"?`std::to_string(${value})`:`ets::concat(${value})`;
     if(b.kind==="Optional"&&a.kind!=="Optional")return `${T}::some(${this.convert(value,from,b.arguments[0])})`;
     if(a.kind==="Optional"&&b.kind==="Optional")return `([&](){auto input=${value};if(input.isPresent())return ${T}::some(${this.convert(this.shape(a.arguments[0]).resource?"std::move(input).value()":"input.value()",a.arguments[0],b.arguments[0])});return ${T}::none();}())`;
@@ -232,7 +235,8 @@ export class IrCppGenerator {
       case "unary": value=i.text==="-"&&s(i.typeId).numericKind==="integer"?`ets::ir::sub<${T}>(0,${a(0)})`:i.text==="~"?`static_cast<${T}>(~static_cast<${s(i.typeId).numericKind==="float"?"std::int64_t":T}>(${a(0)}))`:`(${i.text}${a(0)})`;break;
       case "binary": {
         const helpers:Record<string,string>={"+":"add","-":"sub","*":"mul","/":"divide","%":"remainder","**":"power","<<":"shiftLeft",">>":"shiftRight"};
-        if(helpers[i.text]&&this.numeric(i.typeId))value=`ets::ir::${helpers[i.text]}<${T}>(${a(0)},${a(1)})`;
+        if(i.text==="**"&&this.project.types[i.typeId]==="bigint")value=`ets::bigint_pow(${a(0)},${a(1)})`;
+        else if(helpers[i.text]&&this.numeric(i.typeId))value=`ets::ir::${helpers[i.text]}<${T}>(${a(0)},${a(1)})`;
         else if(["&","|","^"].includes(i.text))value=`static_cast<${T}>(static_cast<std::int64_t>(${a(0)})${i.text}static_cast<std::int64_t>(${a(1)}))`;
         else value=`(${a(0)} ${i.text} ${a(1)})`;break;
       }
@@ -283,7 +287,7 @@ export class IrCppGenerator {
         break;
       }
       case "extractIndex": value=["tuple","pack"].includes(s(f.values[i.operands[0]]).kind)?`std::get<${this.constantIndex(f,i.operands[1])}>(${a(0)})`:`(${a(0)}).at(static_cast<std::size_t>(${a(1)}))`;break;
-      case "typeTag": {const id=this.inner(i.signature), name=this.project.types[id];value=this.literal(this.numeric(id)?"number":["string","boolean","symbol"].includes(name)?name:name==="void"?"undefined":"object",i.typeId);break;}
+      case "typeTag": {const id=this.inner(i.signature), name=this.project.types[id];value=this.literal(this.numeric(id)?"number":["string","boolean","symbol","bigint"].includes(name)?name:name==="void"?"undefined":"object",i.typeId);break;}
       case "typeTest": {const id=this.inner(f.values[i.operands[0]]);value=sumKinds.has(s(id).kind)?`(${this.deref(a(0,false),f.values[i.operands[0]])}.data.index()==${this.choices(id).indexOf(i.signature)})`:id===i.signature?"true":"false";break;}
       case "closure": {
         const target=this.project.functions[i.callee];const args=target.parameterTypes.map((t,k)=>`${this.parameterType(t)} x${k}`).join(",");
@@ -398,7 +402,10 @@ export class IrCppGenerator {
       return [borrowed?`p${k}.set(std::addressof(a${parameter++}));`:`p${k}.set(std::move(a${parameter++}));`];
     });
     const blocks=f.blocks.map((b,k)=>{
-      const lines=b.instructions.map(i=>this.instruction(f,i,k));const ret=f.asynchronous||f.generator?"co_return":"return";
+      // Una inicialización contigua de un temporal de un solo uso lo mueve (como los otros dos generadores).
+      const uses=new Map<number,number>();for(const bb of f.blocks){for(const x of bb.instructions)for(const v of x.operands)uses.set(v,(uses.get(v)??0)+1);if(bb.value>=0)uses.set(bb.value,(uses.get(bb.value)??0)+1);}
+      const previous=(at:number)=>{let k=at-1;while(k>=0&&b.instructions[k].op==="endBorrow")k--;return k;};
+      const lines=b.instructions.map((i,at)=>i.op==="store"&&i.operands.length===1&&uses.get(i.operands[0])===1&&previous(at)>=0&&b.instructions[previous(at)].result===i.operands[0]&&["ArrayBuffer","DataView","Int8Array","Uint8Array","Int16Array","Uint16Array","Int32Array","Uint32Array","Float32Array","Float64Array"].includes(this.project.types[f.values[i.operands[0]]])?`${this.place(f,i.place)}.set(v${i.operands[0]}.take());`:this.instruction(f,i,k));const ret=f.asynchronous||f.generator?"co_return":"return";
       switch(b.terminator) {
         case "jump":lines.push(`goto b${b.targets[0]};`);break;
         case "branch":lines.push(`if(v${b.value}.get())goto b${b.targets[0]};else goto b${b.targets[1]};`);break;
@@ -433,7 +440,7 @@ export class IrCppGenerator {
     if(p.format!=="ets-ir-2"||p.success!==true||!Array.isArray(p.diagnostics)||p.diagnostics.length)this.fail("Se requiere ets-ir-2 verificado con success:true");
     if(!Array.isArray(p.types)||!Array.isArray(p.typeDefinitions)||p.types.length!==p.typeDefinitions.length)this.fail("Tablas de tipos incompletas");
     const type=(id:number)=>Number.isSafeInteger(id)&&id>=0&&id<p.types.length;
-    const scalar=new Set(["number","string","boolean","void","symbol","never","i8","u8","i16","u16","i32","u32","i64","u64","f32","f64"]);
+    const scalar=new Set(["number","string","boolean","void","symbol","bigint","never","i8","u8","i16","u16","i32","u32","i64","u64","f32","f64"]);
     for(let id=0;id<p.types.length;id++) {
       const s=this.shape(id);if(s.kind==="scalar"&&!scalar.has(p.types[id]))this.fail("Tipo escalar inválido");
       if(![...s.arguments,...s.fields,...s.variants].every(type))this.fail("Referencia de tipo inexistente");
