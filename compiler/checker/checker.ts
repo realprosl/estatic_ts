@@ -2758,6 +2758,8 @@ export class NativeChecker {
       if (!numericType(left) && left != "!error") this.report(module,id,"Operador numérico sobre '" + left + "'");
       if (!numericType(right) && right != "!error") this.report(module,id,"Operador numérico sobre '" + right + "'");
       if (op == "??" || op == "instanceof") return this.unsupported(module,id,op);
+      // #412: a >>> b es ToUint32(a) desplazado sin signo; el resultado es un number (0..2^32-1).
+      if (op == ">>>") return "number";
       if (["&","|","^","<<",">>"].includes(op) && (["f32","f64"].includes(left) || ["f32","f64"].includes(right))) this.report(module,id,"Los operadores bitwise requieren operandos enteros");
       return nativeBinaryPromotion(left,right,op);
     }

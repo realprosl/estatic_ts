@@ -1571,9 +1571,10 @@ export class Parser {
     this.edge(result, EdgeRole.Body, body); this.setEnd(result, this.node(body).end); return result;
   }
   assignment(): number {
-    const left: number = this.binary(1); const op: ParserToken = this.peek(0);
+    const left: number = this.binary(1); let op: ParserToken = this.peek(0);
     const operators: string[] = ["=", "+=", "-=", "*=", "/=", "%=", "**=", "&=", "|=", "^=", "<<=", ">>="];
-    if (!operators.includes(op.kind)) return left;
+    if (this.binaryKind() == ">>>=") { const first: ParserToken = this.take(); const second: ParserToken = this.peek(0); op = new ParserToken(">>>=", ">>>=", first.offset, first.line, first.column, second.endOffset, second.endLine, second.endColumn); }
+    else if (!operators.includes(op.kind)) return left;
     this.take();
     if (!this.enter()) return left;
     // El lado derecho es una expresión completa: x = c ? a : b, f = (): void => {}.
@@ -1586,6 +1587,9 @@ export class Parser {
   }
   binaryKind(): string {
     const first: ParserToken = this.peek(0); const second: ParserToken = this.peek(1);
+    // #412: >>> son tres > contiguos (los genéricos siguen cerrando con >); > seguido de >>= es >>>=.
+    if (first.kind == ">" && second.kind == ">>=" && first.endOffset == second.offset) return ">>>=";
+    if (first.kind == ">" && second.kind == ">" && first.endOffset == second.offset && this.peek(2).kind == ">" && second.endOffset == this.peek(2).offset) return ">>>";
     if ((first.kind == "<" || first.kind == ">" || first.kind == "*") && second.kind == first.kind && first.endOffset == second.offset) return first.kind + second.kind;
     return first.kind;
   }
@@ -1599,7 +1603,7 @@ export class Parser {
     if (kind == "|") return 6;
     if (kind == "^") return 7;
     if (kind == "&") return 8;
-    if (kind == "<<" || kind == ">>") return 9;
+    if (kind == "<<" || kind == ">>" || kind == ">>>") return 9;
     if (kind == "+" || kind == "-") return 10;
     if (kind == "*" || kind == "/" || kind == "%") return 11;
     if (kind == "**") return 12;
@@ -1608,7 +1612,7 @@ export class Parser {
   binary(minimum: number): number {
     let left: number = this.unary();
     while (this.precedence(this.binaryKind()) >= minimum) {
-      const kind: string = this.binaryKind(); const before: ParserToken = this.previous(); const op: ParserToken = this.take(); if (kind != op.kind) this.take();
+      const kind: string = this.binaryKind(); const before: ParserToken = this.previous(); const op: ParserToken = this.take(); for (let extra: number = op.kind.length; extra < kind.length; extra = extra + 1) this.take();
       if (!this.enter()) return left;
       let right: number = -1;
       if (kind == "instanceof") { const annotation: string = this.typeName(); right = this.add(NodeKind.IdentifierExpression, op, op); this.attr(right, AttributeKind.Name, annotation); }

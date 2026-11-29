@@ -374,6 +374,12 @@ test("bootstrap parser: index signatures (#232)", () => {
   assert.deepEqual(mixed.nodes.filter(n => n.kind === "InterfaceField").map(n => [n.attributes.find(a => a.name === "name")?.value, n.attributes.find(a => a.name === "type")?.value]), [["a","number"],["#resto","Map<string,number>"]]);
   assert.ok(native("interface C { [k: boolean]: number }").diagnostics.some((d: any) => d.message.includes("tiene que ser string o number")));
 });
+test("bootstrap parser: >>> y >>>= (#412)", () => {
+  const result = native("let a = b >>> 2; a >>>= 1; const m: Map<string, Array<number>> = c;");
+  assert.deepEqual(result.diagnostics, []);
+  assert.ok(result.nodes.some(n => n.kind === "BinaryExpression" && n.attributes.some(a => a.name === "operator" && a.value === ">>>")));
+  assert.ok(result.nodes.some(n => n.kind === "CompoundAssignmentExpression" && n.attributes.some(a => a.name === "operator" && a.value === ">>>=")));
+});
 test("bootstrap parser: object spread (#409)", () => {
   const result = native("const q: P = { ...p, y: 3, ...otro };");
   assert.deepEqual(result.diagnostics, []);

@@ -24,6 +24,7 @@ export function emitRuntimeCall(g:IrCppGenerator,f:IrFunction,i:IrInstruction):s
   const args=()=>i.operands.map((_,k)=>runtimeArg(k)).join(","), T=g.type(i.typeId);
   // #241: ets::bytes::NOMBRE<R>(argumentos), con R el tipo del resultado.
   // #244: w.deref(): el rc si el objeto sigue vivo.
+  if(c.name==="numeric.unsignedShiftRight")return `ets::unsignedShiftRight(${args()})`;
   if(c.name==="AsyncGenerator.step"){g.headers.add("runtime/ets_async_generator.hpp");return `ets::async_generator_next(${args()})`;}
   // #240: g.next(v?) y r.done / r.value.
   if(c.name==="AsyncGenerator.next"){g.headers.add("runtime/ets_async_generator.hpp");return `ets::async_generator_result(${args()})`;}

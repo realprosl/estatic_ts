@@ -458,7 +458,6 @@ transfiere con `move`. Siguen pendientes:
 Estas formas estaban antes en la tabla de rechazos y pasan a implementarse:
 
 - **Igualdad estricta**: `===` y `!==`.
-- **Desplazamiento sin signo**: `>>>`.
 - **Exponenciación numérica**: el operador `**` y la notación `1.5e2`.
 - **Regex literales**: `/patrón/flags`. El runtime ya tiene `runtime/ets_regex.hpp`.
 - **Destructuring anidado** y **destructuring rest**.

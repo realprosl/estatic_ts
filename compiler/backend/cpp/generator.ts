@@ -1052,6 +1052,7 @@ _cppLoop66Result.push(this.runtimeArgument(f,i,k));continue;
 let  T=this.cppTypeId(i.typeId);
   // #241: ets::bytes::NOMBRE<R>(argumentos), con R el tipo del resultado.
   // #244: w.deref(): el rc si el objeto sigue vivo.
+  if(c.name=="numeric.unsignedShiftRight")return `ets::unsignedShiftRight(${this.runtimeArguments(f,i)})`;
   if(c.name=="AsyncGenerator.step"){this.headers.add("runtime/ets_async_generator.hpp");return `ets::async_generator_next(${this.runtimeArguments(f,i)})`;}
   // #240: g.next(v?) y r.done / r.value.
   if(c.name=="AsyncGenerator.next"){this.headers.add("runtime/ets_async_generator.hpp");return `ets::async_generator_result(${this.runtimeArguments(f,i)})`;}

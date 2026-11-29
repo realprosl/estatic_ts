@@ -628,6 +628,7 @@ export class IrLowering {
   binary(op: string, left: number, right: number, expected: number, id: number): number {
     left = this.readValue(left,id); right = this.readValue(right,id);
     if (left < 0 || right < 0) return -1;
+    if (op == ">>>") { const plain: number = this.typeId("number",id); return this.runtime("numeric.unsignedShiftRight",plain,[this.convert(left,plain,id),this.convert(right,plain,id)],id,["runtime","read"]); }
     if (this.result.typeDefinitions[this.valueType(left)].kind == "enum") left = this.convert(left,this.result.typeDefinitions[this.valueType(left)].arguments[0],id);
     if (this.result.typeDefinitions[this.valueType(right)].kind == "enum") right = this.convert(right,this.result.typeDefinitions[this.valueType(right)].arguments[0],id);
     const a: string = this.result.types[this.valueType(left)]; const b: string = this.result.types[this.valueType(right)];

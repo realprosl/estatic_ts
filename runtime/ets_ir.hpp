@@ -12,6 +12,11 @@
 #include <cstdlib>
 
 namespace ets {
+// #412: a >>> b de JavaScript: ToUint32(a) >> (ToUint32(b) & 31).
+inline double unsignedShiftRight(double a, double b) {
+    auto toUint32 = [](double v) -> std::uint32_t { if (!std::isfinite(v)) return 0; double m = std::fmod(std::trunc(v), 4294967296.0); if (m < 0) m += 4294967296.0; return static_cast<std::uint32_t>(m); };
+    return static_cast<double>(toUint32(a) >> (toUint32(b) & 31u));
+}
 // #236: never como tipo de un valor (un parámetro x: never). No hay valores
 // reales: solo se construye en código que el checker ha visto inalcanzable.
 struct Never {};
