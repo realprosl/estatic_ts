@@ -466,7 +466,7 @@ Estas formas estaban antes en la tabla de rechazos y pasan a implementarse:
 - **Tagged templates**: `` tag`...` ``.
 - **Dynamic imports**: `import("...")`. Hoy el grafo de módulos se resuelve
   estáticamente en compilación.
-- **Generadores**: `function*`, `yield*`, `async function*` y `for await` ya están; falta pasar valores con `next(v)`.
+- **Generadores**: hechos (`function*`, `yield*`, `async function*`, `for await` y `next(v)` con `Generator<T, void, N>`).
 - **`arguments`**.
 - **Type assertions en forma angle-bracket**: `<T>x`. La forma `expr as T` sí
   está soportada.

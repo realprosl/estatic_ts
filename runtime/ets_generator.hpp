@@ -4,27 +4,54 @@
 // ets::Generator<T> es copiable y las copias comparten el mismo estado (como un
 // objeto generador de JavaScript); el frame se libera con la última copia.
 // for…of llama a advance() (reanuda hasta el siguiente yield) y lee value().
+// Con Generator<T, N>, g.next(v) reanuda pasando v: el yield en curso vale
+// Optional<N> (vacío si se reanudó sin valor, como el primer next() o for…of).
 
 #include <coroutine>
 #include <exception>
 #include <memory>
 #include <optional>
+#include <type_traits>
 #include <utility>
+
+#include "ets_optional.hpp"
 
 namespace ets {
 
+// g.next(): done y value (T | undefined), como el IteratorResult de JavaScript.
 template <typename T>
+struct IteratorResult {
+    bool done = true;
+    Optional<T> value;
+    bool operator==(const IteratorResult& other) const { return done == other.done && value == other.value; }
+};
+
+namespace generator_detail {
+template <typename N> struct Sent { Optional<N> sent; };
+template <> struct Sent<void> {};
+}  // namespace generator_detail
+
+template <typename T, typename N = void>
 class Generator {
 public:
-    struct promise_type {
+    struct promise_type : generator_detail::Sent<N> {
         std::optional<T> current;
         Generator get_return_object() { return Generator(std::coroutine_handle<promise_type>::from_promise(*this)); }
         std::suspend_always initial_suspend() noexcept { return {}; }
         std::suspend_always final_suspend() noexcept { return {}; }
+        struct YieldAwaiter {
+            promise_type* promise;
+            bool await_ready() const noexcept { return false; }
+            void await_suspend(std::coroutine_handle<>) const noexcept {}
+            auto await_resume() const {
+                if constexpr (std::is_void_v<N>) return;
+                else { Optional<N> value = std::move(promise->sent); promise->sent = Optional<N>::none(); return value; }
+            }
+        };
         template <typename U>
-        std::suspend_always yield_value(U&& value) {
+        YieldAwaiter yield_value(U&& value) {
             current.emplace(std::forward<U>(value));
-            return {};
+            return YieldAwaiter{this};
         }
         void return_void() noexcept {}
         void unhandled_exception() { std::terminate(); }
@@ -42,6 +69,18 @@ public:
         return !state->handle.done();
     }
     T& value() { return *state->handle.promise().current; }
+    // g.next() / g.next(v).
+    IteratorResult<T> step() {
+        IteratorResult<T> result;
+        if (advance()) { result.done = false; result.value = Optional<T>::some(value()); }
+        return result;
+    }
+    template <typename V>
+    IteratorResult<T> step(V&& sent) {
+        if (state && state->handle && !state->handle.done()) state->handle.promise().sent = Optional<N>::some(std::forward<V>(sent));
+        return step();
+    }
+    bool operator==(const Generator& other) const { return state == other.state; }
 
 private:
     struct State {
@@ -53,5 +92,10 @@ private:
     };
     std::shared_ptr<State> state;
 };
+
+template <typename T, typename N>
+IteratorResult<T> generator_next(const Generator<T, N>& generator) { return const_cast<Generator<T, N>&>(generator).step(); }
+template <typename T, typename N, typename V>
+IteratorResult<T> generator_next(const Generator<T, N>& generator, V&& sent) { return const_cast<Generator<T, N>&>(generator).step(std::forward<V>(sent)); }
 
 }  // namespace ets

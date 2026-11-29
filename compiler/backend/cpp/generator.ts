@@ -162,8 +162,9 @@ return `std::function<${this.cppTypeId(a[a.length-1])}(${_cppLoop62Result.join("
         return this.project.types[a[1]] == "string" ? `ets::Result<${this.cppTypeId(a[0])}>` : `ets::Result<${this.cppTypeId(a[0])},${this.cppTypeId(a[1])}>`;
       }
       case "Promise": this.headers.add("runtime/ets_async.hpp");this.backends.libuv=true;return `ets::Task<${this.cppTypeId(a[0])}>`;
-      case "Generator": this.headers.add("runtime/ets_generator.hpp");return `ets::Generator<${this.cppTypeId(a[0])}>`;
-      case "AsyncGenerator": this.headers.add("runtime/ets_async_generator.hpp");return `ets::AsyncGenerator<${this.cppTypeId(a[0])}>`;
+      case "Generator": this.headers.add("runtime/ets_generator.hpp");return `ets::Generator<${this.cppTypeId(a[0])}${a.length>1?","+this.cppTypeId(a[1]):""}>`;
+      case "AsyncGenerator": this.headers.add("runtime/ets_async_generator.hpp");return `ets::AsyncGenerator<${this.cppTypeId(a[0])}${a.length>1?","+this.cppTypeId(a[1]):""}>`;
+      case "IteratorResult": this.headers.add("runtime/ets_generator.hpp");return `ets::IteratorResult<${this.cppTypeId(a[0])}>`;
       case "Map": case "Set": {
 let _cppLoop76Result:string[]=[];
 const _cppLoop76Input:number[]=a;
@@ -678,7 +679,7 @@ value=`${i.text}(${_cppLoop31Result.join(",")})`;}}break;
       }
       case "resume": value=`await${i.continuation}.take()`;if(this.project.types[i.typeId]=="void")return "// resumed void task";break;
       case "iterator": value="std::size_t{0}";break;
-      case "yield": return `co_yield ${this.operand(f,i,0)};`;
+      case "yield": return i.result>=0?`v${i.result}.set(co_yield ${this.operand(f,i,0)});`:`co_yield ${this.operand(f,i,0)};`;
       case "iterHasNext": case "iterNext": {
         const cursor=i.operands[0];const  definition=this.findDefinition(f,cursor);const place=f.places[definition.place];const  base=this.deref(`${this.place(f,definition.place)}.get()`,place.typeId);const  shape=this.shape(this.inner(place.typeId));
         if(shape.kind=="Generator")value=i.op=="iterHasNext"?`(${base}).advance()`:`(${base}).value()`;
@@ -1051,7 +1052,11 @@ _cppLoop66Result.push(this.runtimeArgument(f,i,k));continue;
 let  T=this.cppTypeId(i.typeId);
   // #241: ets::bytes::NOMBRE<R>(argumentos), con R el tipo del resultado.
   // #244: w.deref(): el rc si el objeto sigue vivo.
-  if(c.name=="AsyncGenerator.next"){this.headers.add("runtime/ets_async_generator.hpp");return `ets::async_generator_next(${this.runtimeArguments(f,i)})`;}
+  if(c.name=="AsyncGenerator.step"){this.headers.add("runtime/ets_async_generator.hpp");return `ets::async_generator_next(${this.runtimeArguments(f,i)})`;}
+  // #240: g.next(v?) y r.done / r.value.
+  if(c.name=="AsyncGenerator.next"){this.headers.add("runtime/ets_async_generator.hpp");return `ets::async_generator_result(${this.runtimeArguments(f,i)})`;}
+  if(c.name=="Generator.next"){this.headers.add("runtime/ets_generator.hpp");return `ets::generator_next(${this.runtimeArguments(f,i)})`;}
+  if(c.name=="IteratorResult.done"||c.name=="IteratorResult.value")return `(${this.runtimeArguments(f,i)}).${c.name.slice(15,c.name.length)}`;
   if(c.name=="weak.deref")return `([&](){auto alive=(${this.runtimeArguments(f,i)}).lock();return alive?${T}::some(std::move(alive)):${T}::none();}())`;
   if(c.name.startsWith("weakcoll.")){this.headers.add("runtime/ets_weak.hpp");return `ets::weakcoll::${c.name.slice(9,c.name.length)}<${T}>(${this.runtimeArguments(f,i)})`;}
   if(c.name.startsWith("bytes.")){this.headers.add("runtime/ets_bytes.hpp");return `ets::bytes::${c.name.slice(6,c.name.length)}<${T}>(${this.runtimeArguments(f,i)})`;}

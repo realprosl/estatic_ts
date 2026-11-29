@@ -49,8 +49,9 @@ export class IrCppGenerator {
         return this.project.types[a[1]] === "string" ? `ets::Result<${t(a[0])}>` : `ets::Result<${t(a[0])},${t(a[1])}>`;
       }
       case "Promise": this.headers.add("runtime/ets_async.hpp");this.backends.libuv=true;return `ets::Task<${t(a[0])}>`;
-      case "Generator": this.headers.add("runtime/ets_generator.hpp");return `ets::Generator<${t(a[0])}>`;
-      case "AsyncGenerator": this.headers.add("runtime/ets_async_generator.hpp");return `ets::AsyncGenerator<${t(a[0])}>`;
+      case "Generator": this.headers.add("runtime/ets_generator.hpp");return `ets::Generator<${t(a[0])}${a.length>1?","+t(a[1]):""}>`;
+      case "AsyncGenerator": this.headers.add("runtime/ets_async_generator.hpp");return `ets::AsyncGenerator<${t(a[0])}${a.length>1?","+t(a[1]):""}>`;
+      case "IteratorResult": this.headers.add("runtime/ets_generator.hpp");return `ets::IteratorResult<${t(a[0])}>`;
       case "Map": case "Set": return `ets::${s.kind}<${a.map(t).join(",")}>`;
       case "iterator": return `std::size_t`;
       case "parameter": return "std::monostate"; // unused generic metadata, rejected when an executable slot needs it
@@ -341,7 +342,7 @@ export class IrCppGenerator {
       }
       case "resume": value=`await${i.continuation}.take()`;if(this.project.types[i.typeId]==="void")return "// resumed void task";break;
       case "iterator": value="std::size_t{0}";break;
-      case "yield": return `co_yield ${a(0)};`;
+      case "yield": return i.result>=0?`v${i.result}.set(co_yield ${a(0)});`:`co_yield ${a(0)};`;
       case "iterHasNext": case "iterNext": {
         const cursor=i.operands[0], definition=this.findDefinition(f,cursor);const place=f.places[definition.place], base=this.deref(`${this.place(f,definition.place)}.get()`,place.typeId), shape=s(this.inner(place.typeId));
         if(shape.kind==="Generator")value=i.op==="iterHasNext"?`(${base}).advance()`:`(${base}).value()`;
