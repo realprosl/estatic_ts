@@ -374,6 +374,12 @@ test("bootstrap parser: index signatures (#232)", () => {
   assert.deepEqual(mixed.nodes.filter(n => n.kind === "InterfaceField").map(n => [n.attributes.find(a => a.name === "name")?.value, n.attributes.find(a => a.name === "type")?.value]), [["a","number"],["#resto","Map<string,number>"]]);
   assert.ok(native("interface C { [k: boolean]: number }").diagnostics.some((d: any) => d.message.includes("tiene que ser string o number")));
 });
+test("bootstrap parser: object spread (#409)", () => {
+  const result = native("const q: P = { ...p, y: 3, ...otro };");
+  assert.deepEqual(result.diagnostics, []);
+  const literal = result.nodes.find(n => n.kind === "ObjectLiteralExpression")!;
+  assert.deepEqual(literal.edges.filter(e => e.role === "properties").map(e => result.nodes[e.node].kind), ["SpreadElement","ObjectProperty","SpreadElement"]);
+});
 test("bootstrap parser: as const (#234)", () => {
   const result = native('const a = ["x", 1, true] as const;');
   assert.deepEqual(result.diagnostics, []);

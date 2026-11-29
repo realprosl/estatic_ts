@@ -420,7 +420,7 @@ export class Binder {
         if (parent >= 0) { const expression: AstNode = arena[parent]; typeOperand = expression.kind == NodeKind.BinaryExpression && expression.get(AttributeKind.Operator) == "instanceof" && bindingChild(expression,EdgeRole.Right) == id; }
         if (typeOperand) this.typeReferences(module,id,node.get(AttributeKind.Name),false);
         else { const symbol: number = this.reference(module, id, node.get(AttributeKind.Name), "value"); this.namespaceValue(module, id, symbol); }
-      } else if (node.kind == NodeKind.CallExpression) {
+      } else if (node.kind == NodeKind.CallExpression && node.get(AttributeKind.Callee) != "") {
         const symbol: number = this.reference(module, id, node.get(AttributeKind.Callee), "value"); this.namespaceValue(module, id, symbol);
       }
       else if (node.kind == NodeKind.NewExpression) this.typeReferences(module, id, node.get(AttributeKind.ClassName), true);

@@ -1748,8 +1748,9 @@ export class Parser {
     while (scanning && !this.check("eof")) {
       if (this.check("(") || (this.node(result).kind == NodeKind.IdentifierExpression && this.genericFollower() == "(")) {
         const parent: number = this.add(NodeKind.CallExpression, this.node(result).start, this.node(result).end);
-        if (this.node(result).kind != NodeKind.IdentifierExpression) this.report("E1008: Solo se pueden llamar funciones por su nombre (f(...), obj.metodo(...))");
-        this.attr(parent, AttributeKind.Callee, this.get(result, AttributeKind.Name));
+        // #410: f()(), lista[0](), (cond ? f : g)(): se llama al valor de la expresión.
+        if (this.node(result).kind != NodeKind.IdentifierExpression) this.edge(parent, EdgeRole.Expression, result);
+        else this.attr(parent, AttributeKind.Callee, this.get(result, AttributeKind.Name));
         if (this.check("<")) this.typeArguments(parent);
         this.expect("("); this.argumentsInto(parent, EdgeRole.Args, ")"); this.setEnd(parent, this.previous());
         if (this.node(result).kind == NodeKind.IdentifierExpression) this.jsonParseType(parent, -1, this.node(result).start);
@@ -1835,7 +1836,14 @@ export class Parser {
     if (token.kind == "{") {
       const result: number = this.add(NodeKind.ObjectLiteralExpression, token, token);
       this.skipNewlines();
+      let spreads: number = 0;
       while (!this.check("}") && !this.check("eof")) {
+        // #409: { ...origen, campo: v } copia los campos de origen (los posteriores mandan).
+        if (this.check("...")) {
+          const dots: ParserToken = this.take(); const child: number = this.expression();
+          const spread: number = this.add(NodeKind.SpreadElement, dots, this.node(child).end); this.edge(spread, EdgeRole.Expression, child); this.edge(result, EdgeRole.Properties, spread);
+          spreads = spreads + 1; this.skipNewlines(); if (!this.accept(",")) break; this.skipNewlines(); continue;
+        }
         // { "X-Clave": v }: una clave entre comillas (sin forma abreviada).
         const quoted: boolean = this.check("string");
         const key: ParserToken = quoted ? this.take() : this.expect("identifier"); let value: number = -1;
@@ -1850,6 +1858,8 @@ export class Parser {
         this.skipNewlines();
       }
       this.setEnd(result, this.expect("}"));
+      // Con spread, la forma sale del origen: el checker la deduce (no hay interfaz sintética).
+      if (spreads > 0) return result;
       // #223: sin otro contexto, el literal es de una interfaz sintética cuyos
       // campos tienen el tipo de su valor ($valueof$<nodo>).
       const shape: number = this.add(NodeKind.InterfaceDeclaration, token, this.previous()); const shapeName: string = "__Lit" + numberToString(result);
