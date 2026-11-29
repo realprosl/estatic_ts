@@ -437,20 +437,15 @@ function jsonPosition(offset: number, line: number, column: number): string {
 // depending on a parser/checker or foreign C++ snippets in the bootstrap.
 export function inspectTokens(source: string): string {
   const result: LexerResult = tokenize(source);
-  let output: string = "{\"tokens\":[";
-  let separator: string = "";
-  for (const token of result.tokens) {
-    output = output + separator + "{\"kind\":" + jsonQuote(token.kind) + ",\"lexeme\":" + jsonQuote(token.lexeme)
+  // Las piezas se unen al final: `output = output + ...` copiaba el texto
+  // acumulado en cada token (cuadrático: 140 KB de fuente tardaban más de un minuto).
+  let tokens: string[] = [];
+  for (const token of result.tokens) tokens.push("{\"kind\":" + jsonQuote(token.kind) + ",\"lexeme\":" + jsonQuote(token.lexeme)
       + ",\"span\":{\"start\":" + jsonPosition(token.offset, token.line, token.column)
-      + ",\"end\":" + jsonPosition(token.endOffset, token.endLine, token.endColumn) + "}}";
-    separator = ",";
-  }
-  output = output + "],\"diagnostics\":["; separator = "";
-  for (const diagnostic of result.diagnostics) {
-    output = output + separator + "{\"phase\":\"lexer\",\"message\":" + jsonQuote(diagnostic.message)
+      + ",\"end\":" + jsonPosition(token.endOffset, token.endLine, token.endColumn) + "}}");
+  let diagnostics: string[] = [];
+  for (const diagnostic of result.diagnostics) diagnostics.push("{\"phase\":\"lexer\",\"message\":" + jsonQuote(diagnostic.message)
       + ",\"span\":{\"start\":" + jsonPosition(diagnostic.offset, diagnostic.line, diagnostic.column)
-      + ",\"end\":" + jsonPosition(diagnostic.endOffset, diagnostic.endLine, diagnostic.endColumn) + "}}";
-    separator = ",";
-  }
-  return output + "]}";
+      + ",\"end\":" + jsonPosition(diagnostic.endOffset, diagnostic.endLine, diagnostic.endColumn) + "}}");
+  return "{\"tokens\":[" + tokens.join(",") + "],\"diagnostics\":[" + diagnostics.join(",") + "]}";
 }
