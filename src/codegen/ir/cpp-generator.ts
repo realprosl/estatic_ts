@@ -28,6 +28,8 @@ export class IrCppGenerator {
       case "ptr": case "constPtr": return `std::unique_ptr<${s.kind==="constPtr"?"const ":""}${t(a[0])}>`;
       case "rc": case "constRc": return `std::shared_ptr<${s.kind==="constRc"?"const ":""}${t(a[0])}>`;
       case "weak": return `std::weak_ptr<${t(a[0])}>`;
+      case "WeakMap": this.headers.add("runtime/ets_weak.hpp");return `ets::WeakMap<${t(a[0])},${t(a[1])}>`;
+      case "WeakSet": this.headers.add("runtime/ets_weak.hpp");return `ets::WeakSet<${t(a[0])}>`;
       case "ref": case "constRef": return `${s.kind==="constRef"?"const ":""}${t(a[0])}*`;
       case "readonly": return t(a[0]);
       case "array": return `std::vector<${this.elementType(a[0])}>`;

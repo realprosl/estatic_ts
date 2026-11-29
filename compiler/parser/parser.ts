@@ -1472,6 +1472,8 @@ export class Parser {
       else if (result == "ReadonlyArray" && args.length == 1) result = "readonly<" + args[0] + "[]>";
       else if (result == "ReadonlyMap" && args.length == 2) result = "readonly<Map<" + args[0] + "," + args[1] + ">>";
       else if (result == "ReadonlySet" && args.length == 1) result = "readonly<Set<" + args[0] + ">>";
+      // #239: WeakRef<T> es el weak<T> del dialecto.
+      else if (result == "WeakRef" && args.length == 1) result = "weak<" + args[0] + ">";
       else if ((result == "Pick" || result == "Omit") && args.length == 2) result = this.derivedType(result, args[0], this.literalKeys(args[1]), this.previous());
       else result = result + "<" + args.join(",") + ">";
     }

@@ -30,6 +30,8 @@ public:
   if(k=="ptr"||k=="constPtr")return "std::unique_ptr<"+S(k=="constPtr"?"const ":"")+type(a.at(0))+">";
   if(k=="rc"||k=="constRc")return "std::shared_ptr<"+S(k=="constRc"?"const ":"")+type(a.at(0))+">";
   if(k=="weak")return "std::weak_ptr<"+type(a.at(0))+">";
+  if(k=="WeakMap"){result.headers.insert("runtime/ets_weak.hpp");return "ets::WeakMap<"+type(a.at(0))+","+type(a.at(1))+">";}
+  if(k=="WeakSet"){result.headers.insert("runtime/ets_weak.hpp");return "ets::WeakSet<"+type(a.at(0))+">";}
   if(k=="ref"||k=="constRef")return S(k=="constRef"?"const ":"")+type(a.at(0))+"*";
   if(k=="array")return "std::vector<"+elementType(a.at(0))+">";
   if(k=="fixedArray")return "std::array<"+type(a.at(0))+","+n(s.length)+">";
@@ -275,6 +277,7 @@ S Generator::declarations(){std::set<int> done,active;V<S> out;std::function<voi
 S Generator::runtimeCall(const Function& f,const Instruction& i){const auto& c=p.contracts.at(i.contract);if(c.capability.empty()||c.effects.empty())return fail("Contrato runtime ausente",i.source);
  auto a=[&](int k,bool consume=true){return operand(f,i,k,consume);};auto args=[&](int start=0){V<S> out;for(int k=start;k<int(i.operands.size());k++){S value=a(k);if(in(shape(f.values.at(i.operands[k])).kind,{"ref","constRef"}))value="(*("+value+"))";out.push_back(value);}return join(out);};S T=type(i.typeId);
  if(c.name=="weak.deref")return "([&](){auto alive=("+args()+").lock();return alive?"+T+"::some(std::move(alive)):"+T+"::none();}())";
+ if(c.name.starts_with("weakcoll.")){result.headers.insert("runtime/ets_weak.hpp");return "ets::weakcoll::"+c.name.substr(9)+"<"+T+">("+args()+")";}
  if(c.name.starts_with("bytes.")){result.headers.insert("runtime/ets_bytes.hpp");return "ets::bytes::"+c.name.substr(6)+"<"+T+">("+args()+")";}
  if(c.name.starts_with("builtin.")){
   S name=c.name.substr(8);result.libuv=result.libuv||backend_libuv.contains(name);result.tls=result.tls||backend_tls.contains(name);result.curl=result.curl||backend_curl.contains(name);result.ioUring=result.ioUring||backend_ioUring.contains(name);
