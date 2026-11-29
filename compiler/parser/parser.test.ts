@@ -398,6 +398,12 @@ test("bootstrap parser: import() con ruta literal (#415)", () => {
   assert.deepEqual(result.nodes.filter(n => n.kind === "ImportDeclaration").map(n => n.attributes.find(a => a.name === "form")?.value), ["dynamic","dynamicLoad"]);
   assert.ok(native('const p = import("./lib");').diagnostics.some((d: any) => d.message.includes("import() solo se admite")));
 });
+test("bootstrap parser: arguments (#416)", () => {
+  const result = native("function f(a: number, ...r: number[]): number { const arguments2 = 1; return arguments.length; } const arguments = 3;");
+  assert.deepEqual(result.diagnostics, []);
+  const list = result.nodes.find(n => n.kind === "ArrayLiteralExpression" && n.attributes.some(a => a.name === "form" && a.value === "arguments"))!;
+  assert.deepEqual(list.edges.map(e => result.nodes[e.node].kind), ["IdentifierExpression","SpreadElement"]);
+});
 test("bootstrap parser: object spread (#409)", () => {
   const result = native("const q: P = { ...p, y: 3, ...otro };");
   assert.deepEqual(result.diagnostics, []);

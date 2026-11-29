@@ -1336,6 +1336,8 @@ export class IrLowering {
     if (genericBase(valueReceiver) == "IteratorResult") return this.runtime("IteratorResult."+name,typeId,[this.expression(bindingChild(n,EdgeRole.Object))],id,["runtime","read"]);
     if (bytesType(valueReceiver) && (name == "byteLength" || name == "length")) return this.runtime("bytes."+name,typeId,[this.bytesReceiver(bindingChild(n,EdgeRole.Object))],id,["runtime","read"]);
     if (valueReceiver == "symbol" && name == "description") return this.runtime("symbol.description",typeId,[this.expression(bindingChild(n,EdgeRole.Object))],id,["runtime","read"]);
+    // La longitud de una tupla fija es una constante.
+    if (name == "length" && semanticTuple(valueReceiver) && tupleRest(valueReceiver) == "") return this.emit("constant",typeId,[],-1,-1,numberToString(splitTypes(valueReceiver.slice(1,valueReceiver.length-1),",").length),id);
     // #233: t.length de una tupla con resto: los fijos más la longitud de la cola.
     if (name == "length" && tupleRest(valueReceiver) != "") {
       const tupleType: number = this.typeId(valueReceiver,id); const shape = this.result.typeDefinitions[tupleType]; const fixedCount: number = shape.arguments.length - 1;

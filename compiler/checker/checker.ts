@@ -1632,7 +1632,7 @@ export class NativeChecker {
     if (valueType == "symbol" && name == "description") return "Optional<string>";
     if (valueType == "symbol" && name == "toString") return "()=>string";
     if (valueType == "bigint" && name == "toString") return "()=>string";
-    if (tupleRest(valueType) != "" && name == "length") return "number";
+    if (semanticTuple(valueType) && name == "length") return "number";
     // #240: g.next(v?) da un IteratorResult<T>: done y value (T | undefined).
     if (["Generator","AsyncGenerator"].includes(genericBase(valueType)) && name == "next") {
       const parts: string[] = genericArguments(valueType); const result: string = genericBase(valueType) == "Generator" ? "IteratorResult<" + parts[0] + ">" : "Promise<IteratorResult<" + parts[0] + ">>";

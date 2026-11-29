@@ -465,7 +465,7 @@ Estas formas estaban antes en la tabla de rechazos y pasan a implementarse:
   (#415). El grafo de módulos sigue siendo estático: el módulo se carga al
   arrancar el programa, no en la llamada. Una ruta calculada no se admite.
 - **Generadores**: hechos (`function*`, `yield*`, `async function*`, `for await` y `next(v)` con `Generator<T, void, N>`).
-- **`arguments`**.
+- **`arguments`**: hecho (#416); es el array (o la tupla) de los parámetros de la función que lo contiene.
 
 ### Límites del dialecto que no son features pendientes
 

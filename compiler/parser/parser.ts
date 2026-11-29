@@ -83,7 +83,7 @@ export class Parser {
   constMemory: boolean;
   // #223: tipos objeto { a: T; b?: U } convertidos en interfaces sintéticas, una
   // por forma (se añaden al final del programa).
-  objectTypes: number[]; objectTypeNames: string[]; dynamicSources: ParserToken[];
+  objectTypes: number[]; objectTypeNames: string[]; dynamicSources: ParserToken[]; argumentOwners: number[];
   // #223: parámetros desestructurados ({ a, b = 1 }: T): la declaración del
   // patrón se añade al principio del cuerpo de su función.
   patternOwners: number[]; patternDeclarations: number[];
@@ -110,7 +110,7 @@ export class Parser {
   jsonClasses: string[]; jsonParsers: string[];
   constructor(tokens: ParserToken[]) {
     this.tokens = tokens; this.current = 0; this.nodes = []; this.diagnostics = [];
-    this.nesting = 0; this.exhausted = false; this.constMemory = false; this.objectTypes = []; this.dynamicSources = []; this.objectTypeNames = []; this.patternOwners = []; this.patternDeclarations = []; this.extraOwners = []; this.extraNodes = []; this.extraBefore = []; this.restOwners = []; this.restNames = []; this.restIndexes = []; this.typeOperand = false; this.aliasParams = []; this.inferCollecting = false; this.inferNames = []; this.inferVisible = []; this.mappedKey = ""; this.generatorBody = false; this.scopeNames = []; this.scopeTypes = []; this.pendingNames = []; this.pendingTypes = []; this.jsonAt = 0; this.jsonClasses = []; this.jsonParsers = [];
+    this.nesting = 0; this.exhausted = false; this.constMemory = false; this.objectTypes = []; this.dynamicSources = []; this.argumentOwners = []; this.objectTypeNames = []; this.patternOwners = []; this.patternDeclarations = []; this.extraOwners = []; this.extraNodes = []; this.extraBefore = []; this.restOwners = []; this.restNames = []; this.restIndexes = []; this.typeOperand = false; this.aliasParams = []; this.inferCollecting = false; this.inferNames = []; this.inferVisible = []; this.mappedKey = ""; this.generatorBody = false; this.scopeNames = []; this.scopeTypes = []; this.pendingNames = []; this.pendingTypes = []; this.jsonAt = 0; this.jsonClasses = []; this.jsonParsers = [];
     if (tokens.length == 0) {
       this.tokens.push(new ParserToken("eof", "", 0, 1, 1, 0, 1, 1));
       this.report("La entrada de tokens necesita un eof final");
@@ -1101,7 +1101,7 @@ export class Parser {
     let body: number = -1; const outerGenerator: boolean = this.generatorBody; this.generatorBody = generator;
     // Sin cuerpo (`function f(x: T): R;`): una firma, de @cpp_native o de sobrecarga (#411).
     if (this.accept(";")) { body = this.add(NodeKind.BlockStatement, this.previous(), this.previous()); this.attr(body, AttributeKind.Form, "signature"); }
-    else { const open: ParserToken = this.expect("{"); body = this.withPatterns(result, this.block(open)); }
+    else { const open: ParserToken = this.expect("{"); this.argumentOwners.push(result); body = this.withPatterns(result, this.block(open)); this.argumentOwners.pop(); }
     this.generatorBody = outerGenerator;
     this.edge(result, EdgeRole.Body, body); this.setEnd(result, this.node(body).end); return result;
   }
@@ -1142,7 +1142,7 @@ export class Parser {
           if (this.accept(":")) returnType = this.typeName();
           else if (member.lexeme != "constructor") this.report(this.missingReturnType("El método '" + member.lexeme + "'"));
           this.attr(item, AttributeKind.ReturnType, returnType);
-          const open: ParserToken = this.expect("{"); const body: number = this.withPatterns(item, this.block(open));
+          const open: ParserToken = this.expect("{"); this.argumentOwners.push(item); const body: number = this.withPatterns(item, this.block(open)); this.argumentOwners.pop();
           this.edge(item, EdgeRole.Body, body); this.setEnd(item, this.node(body).end);
           this.edge(result, EdgeRole.Methods, item);
         } else {
@@ -1870,6 +1870,16 @@ export class Parser {
       const annotation: string = token.kind == "number" ? "number" : token.kind == "string" ? "string" : "boolean";
       this.attr(result, AttributeKind.LiteralType, annotation);
       this.attr(result, annotation == "number" ? AttributeKind.Raw : AttributeKind.Value, token.lexeme); return result;
+    }
+    // #416: arguments (sin una variable que lo tape) es el array de los parámetros de la función que lo contiene.
+    if (token.kind == "identifier" && token.lexeme == "arguments" && !this.scopeNames.includes("arguments") && this.argumentOwners.length > 0) {
+      const owner: number = this.argumentOwners[this.argumentOwners.length-1]; const result: number = this.add(NodeKind.ArrayLiteralExpression, token, token); this.attr(result, AttributeKind.Form, "arguments");
+      for (const edge of this.node(owner).edges) if (edge.role == EdgeRole.Params) {
+        const parameter: AstNode = this.node(edge.node); const name: number = this.add(NodeKind.IdentifierExpression, token, token); this.attr(name, AttributeKind.Name, parameter.get(AttributeKind.Name));
+        if (parameter.get(AttributeKind.Variadic) == "true") { const spread: number = this.add(NodeKind.SpreadElement, token, token); this.edge(spread, EdgeRole.Expression, name); this.edge(result, EdgeRole.Elements, spread); }
+        else this.edge(result, EdgeRole.Elements, name);
+      }
+      return result;
     }
     if (token.kind == "identifier") { const result: number = this.add(NodeKind.IdentifierExpression, token, token); this.attr(result, AttributeKind.Name, token.lexeme); return result; }
     if (token.kind == "(") { const result: number = this.expression(); this.expect(")"); return result; }
