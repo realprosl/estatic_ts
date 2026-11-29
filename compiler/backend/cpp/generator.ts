@@ -125,6 +125,7 @@ export class IrCppGenerator {
       case "literal": return this.cppTypeId(s.discriminatorType);
       case "enum": return this.cppTypeId(a[0]);
       case "ptr": case "constPtr": return `std::unique_ptr<${s.kind=="constPtr"?"const ":""}${this.cppTypeId(a[0])}>`;
+      case "rc": case "constRc": return `std::shared_ptr<${s.kind=="constRc"?"const ":""}${this.cppTypeId(a[0])}>`;
       case "ref": case "constRef": return `${s.kind=="constRef"?"const ":""}${this.cppTypeId(a[0])}*`;
       case "readonly": return this.cppTypeId(a[0]);
       case "array": return `std::vector<${this.elementType(a[0])}>`;
@@ -235,8 +236,8 @@ this.headers.add(_cppLoop51Result?"runtime/ets_http_drogon.hpp":"runtime/ets_htt
   record(id:number): boolean { return recordKinds.includes(this.shape(id).kind); }
   choices(id:number): number[] { const s=this.shape(id);return s.kind=="union"?s.variants:s.arguments; }
   numeric(id:number): boolean { return this.shape(id).numericKind!="none"; }
-  deref(value:string,id:number):string { return ["ref","constRef","ptr","constPtr"].includes(this.shape(id).kind)?`(*(${value}))`:value; }
-  inner(id:number):number { return ["ref","constRef","ptr","constPtr","readonly"].includes(this.shape(id).kind)?this.shape(id).arguments[0]:id; }
+  deref(value:string,id:number):string { return ["ref","constRef","ptr","constPtr","rc","constRc"].includes(this.shape(id).kind)?`(*(${value}))`:value; }
+  inner(id:number):number { return ["ref","constRef","ptr","constPtr","readonly","rc","constRc"].includes(this.shape(id).kind)?this.shape(id).arguments[0]:id; }
   literal(text:string,id:number):string {
     const s=this.shape(id);if(s.kind=="enum")return this.literal(text,s.arguments[0]);
     const name=this.project.types[id];
@@ -260,6 +261,7 @@ this.headers.add(_cppLoop51Result?"runtime/ets_http_drogon.hpp":"runtime/ets_htt
     if(this.project.types[to]=="never")return "ets::Never{}";
     if(from==to)return value;
     const a=this.shape(from);const  b=this.shape(to);const  T=this.cppTypeId(to);
+    if(a.kind=="rc"&&b.kind=="constRc")return T+"("+value+")";
     // Un literal de tipo se materializa como su primitivo: el valor concreto
     // ya lo garantiza el checker, asi que la conversion es la identidad.
     if(a.kind=="literal")return this.convert(value,a.discriminatorType,to);
@@ -461,7 +463,7 @@ const v:number=_cppLoop67Input[_cppLoop67Index];
 _cppLoop67Result.push(`v${v}.drop();`);continue;
 }
 return [..._cppLoop67Result,..._cppLoop28Result].join("\n");}}
-      case "own": value=`std::make_unique<${this.cppTypeId(this.shape(i.typeId).arguments[0])}>(${this.operand(f,i,0)})`;break;
+      case "own": value=`std::${["rc","constRc"].includes(this.shape(i.typeId).kind)?"make_shared":"make_unique"}<${this.cppTypeId(this.shape(i.typeId).arguments[0])}>(${this.operand(f,i,0)})`;break;
       case "convert": value=this.convert(this.operand(f,i,0),f.values[i.operands[0]],i.typeId);break;
       case "unary": value=(i.text=="-"&&this.shape(i.typeId).numericKind=="integer"?`ets::ir::sub<${T}>(0,${this.operand(f,i,0)})`:i.text=="~"?`static_cast<${T}>(~static_cast<${this.shape(i.typeId).numericKind=="float"?"std::int64_t":T}>(${this.operand(f,i,0)}))`:`(${i.text}${this.operand(f,i,0)})`);break;
       case "binary": {
@@ -730,7 +732,7 @@ value=`${i.text}(${_cppLoop31Result.join(",")})`;}}break;
     if(history.includes(id))return false;const s=this.shape(id);
     // Un literal de tipo se imprime como su primitivo.
     if(s.kind=="literal")return this.printable(s.discriminatorType,[...history,id]);
-    if(["scalar","enum","variant","ptr","constPtr"].includes(s.kind))return true;
+    if(["scalar","enum","variant","ptr","constPtr","rc","constRc"].includes(s.kind))return true;
     if(["ref","constRef","readonly"].includes(s.kind))return this.printable(s.arguments[0],[...history,id]);
     // Arrays, tuplas, Map, Set y T | undefined: como util.inspect de Node (#214).
     if(["array","tuple","Map","Set","Optional"].includes(s.kind)){for(const t of s.arguments)if(!this.printable(t,[...history,id]))return false;return true;}
@@ -746,7 +748,7 @@ return sumKinds.includes(s.kind)&&_cppLoop52Result;}
   output(value:string,id:number):string {
     const s=this.shape(id);if(["ref","constRef"].includes(s.kind))return this.output(`(*(${value}))`,s.arguments[0]);
     if(!this.printable(id))this.fail(`Tipo sin contrato de impresión C++: ${this.project.types[id]}`);
-    if(["ptr","constPtr"].includes(s.kind))return `(${value}).get()`;
+    if(["ptr","constPtr","rc","constRc"].includes(s.kind))return `(${value}).get()`;
     if(s.numericKind=="integer"&&s.bits==8)return `static_cast<int>(${value})`;return value;
   }
   findDefinition(f:constRef<IrFunction>,value:number):IrInstruction {for(const b of f.blocks)for(const i of b.instructions)if(i.result==value)return i;this.fail("Temporal sin definición",f.source);return new IrInstruction("",-1,-1,f.source);}
@@ -908,7 +910,7 @@ ${[...locals,...values,...awaited,...initialize,"goto b0;",...blocks].join("\n")
 }`;
   }
   layoutDependency(id:number):void {
-    const s=this.shape(id);if(["ptr","constPtr","ref","constRef","function"].includes(s.kind))return;
+    const s=this.shape(id);if(["ptr","constPtr","rc","constRc","ref","constRef","function"].includes(s.kind))return;
     if(this.record(id)||sumKinds.includes(s.kind))this.layoutEmit(id);else for(const a of s.arguments)this.layoutDependency(a);
   }
   layoutEmit(id:number):void {

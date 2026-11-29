@@ -500,6 +500,15 @@ test("bootstrap parser: the right side of an assignment is a full expression", (
   const top = ternary.nodes.find(n => n.kind === "TernaryExpression")!;
   assert.equal(ternary.nodes[top.edges.find(e => e.role === "condition")!.node].kind, "IdentifierExpression");
 });
+test("bootstrap parser T^ y const T^ son rc<T> y constRc<T> (#243)", () => {
+  const attr = (node: NativeNode, name: string) => node.attributes.find(a => a.name === name)?.value;
+  const result = native("function f(a:Foo^,b:const Foo^,c:Foo^[],d:Map<string,Foo^>):Foo^{const x = 1 ^ 2; return a;}");
+  assert.deepEqual(result.diagnostics, []);
+  const fn = result.nodes[result.nodes[result.root].edges[0].node];
+  const params = fn.edges.filter(e => e.role === "params").map(e => result.nodes[e.node]);
+  assert.deepEqual(params.map(p => attr(p,"type")), ["rc<Foo>","constRc<Foo>","rc<Foo>[]","Map<string,rc<Foo>>"]);
+  assert.equal(attr(fn,"returnType"), "rc<Foo>");
+});
 test("bootstrap parser C++-style memory types lower to ref/constRef/ptr/constPtr", () => {
   const attr = (node: NativeNode, name: string) => node.attributes.find(a => a.name === name)?.value;
   const result = native("function f(a:const string&,b:Foo&,c:Foo*,d:const Foo*,e:Map<string,Foo&>,f:Foo[]&,g:Foo*&):const Foo&{return a;}");

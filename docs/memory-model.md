@@ -18,6 +18,8 @@ operaciones están permitidas, y qué errores reporta el type-checker.
 | Préstamo inmutable | `constRef<T>` | `const T&` | **NO** (E4203) | Solo parámetros |
 | Ownership exclusivo | `ptr<T>` | `std::unique_ptr<T>` | sí | V22, preferido |
 | Ownership readonly | `constPtr<T>` | `std::unique_ptr<const T>` | sí | V22 |
+| Propiedad compartida | `rc<T>` (`T^`) | `std::shared_ptr<T>` | sí | #243: copiar comparte; el objeto es mutable |
+| Compartida de solo lectura | `constRc<T>` (`const T^`) | `std::shared_ptr<const T>` | sí | #243 |
 | Préstamo mutable (legacy) | `Mut<T>`, `MutRef<T>` | `T&` | sí (deprecated pre-V22) | Sin E deprecation, evitar |
 | Smart ptr shared (deprecated) | `Rc<T>` | (warning E4404) | sí | Migrar a `ptr<T>` |
 | Smart ptr shared (legacy) | `Unq<T>` | `std::unique_ptr<T>` | sí | Equivalente a `ptr<T>`, evitar |
@@ -34,6 +36,8 @@ tipo de la tabla, así que el resultado (IR y C++) es idéntico:
 | `const T&` | `constRef<T>` |
 | `T*` | `ptr<T>` |
 | `const T*` | `constPtr<T>` |
+| `T^` | `rc<T>` |
+| `const T^` | `constRc<T>` |
 
 ```ts
 function mover(p: Punto&, dx: number): void { p.x = p.x + dx; }
@@ -128,6 +132,24 @@ El mensaje sugiere `weak<T>` para shared ownership, pero **`weak<T>` aún
 no está implementado** (no aparece en el type-checker). La migración
 real es a `ptr<T>`.
 
+### 4b. `rc<T>`: propiedad compartida (#243)
+
+```ts
+class Nodo { valor: number = 0; }
+const a: Nodo^ = new Nodo();      // rc<Nodo>: std::make_shared
+const b: Nodo^ = a;               // comparte: el contador sube, no hay copia
+b.valor = 5;                      // a.valor también es 5 (como shared_ptr)
+const lector: const Nodo^ = a;    // constRc<Nodo>: no se puede escribir
+function crecer(n: Nodo&): void { n.valor = n.valor + 1; }
+crecer(a);                        // presta el objeto apuntado
+```
+
+- Un `rc<T>` solo se crea con `new` (o copiando otro `rc<T>`); un `T` por
+  valor no se convierte solo en un `rc<T>`.
+- `rc<T>` → `constRc<T>` sí; al revés no.
+- Se guarda en campos, arrays y Maps, y se copia sin `move`.
+- El objeto se libera con el último `rc`. Para romper ciclos: `weak<T>` (#244).
+
 ### 5. `Unq<T>`, `Mut<T>`, `MutRef<T>` son legacy pre-V22
 
 Aceptados por el type-checker (línea ~1360) sin error de deprecation,
@@ -151,8 +173,7 @@ pero semánticamente equivalentes a `ptr<T>`, `ref<T>`, `constRef<T>`.
   aliasing y aplica non-lexical lifetimes conservadores dentro de la función;
   lo que deba vivir más se mueve a su nuevo dueño. Ver la tabla de rechazos
   de [`LIMITATIONS.md`](../LIMITATIONS.md).
-- **`rc<T>` y `weak<T>`**: `weak<T>` aparece en E4404 pero no está
-  implementado. Rediseño en #243 (`rc<T>`) y #244 (`weak<T>`).
+- **`weak<T>`**: referencias débiles sobre `rc<T>` (#244).
 - **Punteros vacíos**: `ptr<T>` nunca vacío y `Optional<ptr<T>>` con
   `take()` (#246).
 - **Runtime nativo**: el modelo del lenguaje no elimina los riesgos de vida

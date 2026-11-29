@@ -26,6 +26,7 @@ export class IrCppGenerator {
       case "literal": return this.type(s.discriminatorType);
       case "enum": return t(a[0]);
       case "ptr": case "constPtr": return `std::unique_ptr<${s.kind==="constPtr"?"const ":""}${t(a[0])}>`;
+      case "rc": case "constRc": return `std::shared_ptr<${s.kind==="constRc"?"const ":""}${t(a[0])}>`;
       case "ref": case "constRef": return `${s.kind==="constRef"?"const ":""}${t(a[0])}*`;
       case "readonly": return t(a[0]);
       case "array": return `std::vector<${this.elementType(a[0])}>`;
@@ -101,8 +102,8 @@ export class IrCppGenerator {
   record(id:number): boolean { return recordKinds.has(this.shape(id).kind); }
   choices(id:number): number[] { const s=this.shape(id);return s.kind==="union"?s.variants:s.arguments; }
   numeric(id:number): boolean { return this.shape(id).numericKind!=="none"; }
-  deref(value:string,id:number):string { return ["ref","constRef","ptr","constPtr"].includes(this.shape(id).kind)?`(*(${value}))`:value; }
-  inner(id:number):number { return ["ref","constRef","ptr","constPtr","readonly"].includes(this.shape(id).kind)?this.shape(id).arguments[0]:id; }
+  deref(value:string,id:number):string { return ["ref","constRef","ptr","constPtr","rc","constRc"].includes(this.shape(id).kind)?`(*(${value}))`:value; }
+  inner(id:number):number { return ["ref","constRef","ptr","constPtr","readonly","rc","constRc"].includes(this.shape(id).kind)?this.shape(id).arguments[0]:id; }
   literal(text:string,id:number):string {
     const s=this.shape(id);if(s.kind==="enum")return this.literal(text,s.arguments[0]);
     // Un literal de tipo se materializa como su primitivo.
@@ -127,6 +128,7 @@ export class IrCppGenerator {
     if(this.project.types[to]==="never")return "ets::Never{}";
     if(from===to)return value;
     const a=this.shape(from), b=this.shape(to), T=this.type(to);
+    if(a.kind==="rc"&&b.kind==="constRc")return `${T}(${value})`;
     // Un literal de tipo se materializa como su primitivo: el valor concreto
     // ya lo garantiza el checker, asi que la conversion es la identidad.
     if(a.kind==="literal")return this.convert(value,a.discriminatorType,to);
@@ -230,7 +232,7 @@ export class IrCppGenerator {
       case "dropValue": return `v${i.operands[0]}.drop();`;
       case "endBorrow": return `// end lease ${i.lease}; statically verified, no runtime ownership`;
       case "dropFrame": return [...f.frameValues.map(v=>`v${v}.drop();`),...f.framePlaces.filter(p=>f.places[p].kind==="local").map(p=>`p${p}.drop();`)].join("\n");
-      case "own": value=`std::make_unique<${this.type(s(i.typeId).arguments[0])}>(${a(0)})`;break;
+      case "own": value=`std::${["rc","constRc"].includes(s(i.typeId).kind)?"make_shared":"make_unique"}<${this.type(s(i.typeId).arguments[0])}>(${a(0)})`;break;
       case "convert": value=this.convert(a(0),f.values[i.operands[0]],i.typeId);break;
       case "unary": value=i.text==="-"&&s(i.typeId).numericKind==="integer"?`ets::ir::sub<${T}>(0,${a(0)})`:i.text==="~"?`static_cast<${T}>(~static_cast<${s(i.typeId).numericKind==="float"?"std::int64_t":T}>(${a(0)}))`:`(${i.text}${a(0)})`;break;
       case "binary": {
@@ -356,7 +358,7 @@ export class IrCppGenerator {
     if(history.includes(id))return false;const s=this.shape(id);
     // Un literal de tipo se imprime como su primitivo.
     if(s.kind==="literal")return this.printable(s.discriminatorType,[...history,id]);
-    if(["scalar","enum","variant","ptr","constPtr"].includes(s.kind))return true;
+    if(["scalar","enum","variant","ptr","constPtr","rc","constRc"].includes(s.kind))return true;
     if(["ref","constRef","readonly"].includes(s.kind))return this.printable(s.arguments[0],[...history,id]);
     if(["array","tuple","Map","Set","Optional"].includes(s.kind))return s.arguments.every(t=>this.printable(t,[...history,id]));
     return sumKinds.has(s.kind)&&this.choices(id).every(t=>this.printable(t,[...history,id]));
@@ -364,7 +366,7 @@ export class IrCppGenerator {
   output(value:string,id:number):string {
     const s=this.shape(id);if(["ref","constRef"].includes(s.kind))return this.output(`(*(${value}))`,s.arguments[0]);
     if(!this.printable(id))this.fail(`Tipo sin contrato de impresión C++: ${this.project.types[id]}`);
-    if(["ptr","constPtr"].includes(s.kind))return `(${value}).get()`;
+    if(["ptr","constPtr","rc","constRc"].includes(s.kind))return `(${value}).get()`;
     if(s.numericKind==="integer"&&s.bits===8)return `static_cast<int>(${value})`;return value;
   }
   findDefinition(f:IrFunction,value:number):IrInstruction {for(const b of f.blocks)for(const i of b.instructions)if(i.result===value)return i;return this.fail("Temporal sin definición",f.source);}
@@ -425,7 +427,7 @@ export class IrCppGenerator {
   }
   declarations():string {
     const done=new Set<number>(),active=new Set<number>(),out:string[]=[];
-    const dependency=(id:number):void=>{const s=this.shape(id);if(["ptr","constPtr","ref","constRef","function"].includes(s.kind))return;if(this.record(id)||sumKinds.has(s.kind))emit(id);else for(const a of s.arguments)dependency(a);};
+    const dependency=(id:number):void=>{const s=this.shape(id);if(["ptr","constPtr","rc","constRc","ref","constRef","function"].includes(s.kind))return;if(this.record(id)||sumKinds.has(s.kind))emit(id);else for(const a of s.arguments)dependency(a);};
     const emit=(id:number):void=>{
       if(done.has(id))return;if(active.has(id))this.fail("Ciclo de layout por valor en tipos IR");active.add(id);const s=this.shape(id);
       if(this.interface(id))out.push(`struct ir_t${id}{${this.interfaceVariant(id)} data;bool operator==(const ir_t${id}&)const=default;};`);
