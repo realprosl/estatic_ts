@@ -657,6 +657,8 @@ export class IrLowering {
     if (exact != "" && (kind == NodeKind.LiteralExpression || kind == NodeKind.UnaryExpression)) return this.emit("constant",typeId,[],-1,-1,exact,id);
     if (kind == NodeKind.LiteralExpression) {
       let text: string = n.get(AttributeKind.LiteralType) == "number" ? n.get(AttributeKind.Raw) : n.get(AttributeKind.Value);
+      // #414: las partes de un tagged template llegan en crudo, como las de un template.
+      if (n.get(AttributeKind.Form) == "template") text = this.decodeTemplatePart(text);
       const exact: string = this.checked.files[this.module].exactIntegers[id]; if (exact != "") text = exact;
       return this.emit("constant",typeId,[],-1,-1,text,id);
     }

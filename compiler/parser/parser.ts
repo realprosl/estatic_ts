@@ -1788,6 +1788,21 @@ export class Parser {
         const cursor: number = this.expression(); const close: ParserToken = this.expect("]");
         const parent: number = this.add(NodeKind.IndexExpression, this.node(result).start, close);
         this.edge(parent, EdgeRole.Object, result); this.edge(parent, EdgeRole.Index, cursor); result = parent;
+      } else if (this.check("template-start") && this.peek(0).offset == this.node(result).end.endOffset) {
+        // #414: tag`a${x}b` es tag(["a", "b"], x): las partes de texto y luego los valores.
+        const start: ParserToken = this.take(); const tagged: number = this.templateLiteral(start);
+        const parent: number = this.add(NodeKind.CallExpression, this.node(result).start, this.node(tagged).end);
+        if (this.node(result).kind == NodeKind.IdentifierExpression) this.attr(parent, AttributeKind.Callee, this.get(result, AttributeKind.Name)); else this.edge(parent, EdgeRole.Expression, result);
+        const strings: number = this.add(NodeKind.ArrayLiteralExpression, start, this.node(tagged).end);
+        for (const edge of this.node(tagged).edges) if (edge.role == EdgeRole.Parts) {
+          const part: AstNode = this.node(edge.node); const literal: number = this.add(NodeKind.LiteralExpression, part.start, part.end);
+          this.attr(literal, AttributeKind.LiteralType, "string"); this.attr(literal, AttributeKind.Value, part.get(AttributeKind.Value)); this.attr(literal, AttributeKind.Form, "template"); this.edge(strings, EdgeRole.Elements, literal);
+        }
+        this.edge(parent, EdgeRole.Args, strings);
+        for (const edge of this.node(tagged).edges) if (edge.role == EdgeRole.Expressions) this.edge(parent, EdgeRole.Args, edge.node);
+        // El template queda vacío y fuera del árbol: sus hijos son ahora de la llamada.
+        let none: AstEdge[] = []; this.nodes[tagged].edges = none;
+        result = parent;
       } else scanning = false;
     }
     return result;

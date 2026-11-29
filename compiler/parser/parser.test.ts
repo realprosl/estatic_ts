@@ -385,6 +385,13 @@ test("bootstrap parser: aserción <T>x (#413)", () => {
   assert.deepEqual(result.diagnostics, []);
   assert.deepEqual(result.nodes.filter(n => n.kind === "AsExpression").map(n => n.attributes.find(a => a.name === "targetType")?.value), ["number","string[]"]);
 });
+test("bootstrap parser: tagged templates (#414)", () => {
+  const result = native("const s = tag`a${x}b${y}`;");
+  assert.deepEqual(result.diagnostics, []);
+  const call = result.nodes.find(n => n.kind === "CallExpression")!;
+  assert.equal(call.attributes.find(a => a.name === "callee")?.value, "tag");
+  assert.deepEqual(call.edges.filter(e => e.role === "args").map(e => result.nodes[e.node].kind), ["ArrayLiteralExpression","IdentifierExpression","IdentifierExpression"]);
+});
 test("bootstrap parser: object spread (#409)", () => {
   const result = native("const q: P = { ...p, y: 3, ...otro };");
   assert.deepEqual(result.diagnostics, []);
