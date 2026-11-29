@@ -171,6 +171,7 @@ return `ets::${s.kind}<${_cppLoop76Result.join(",")}>`;}
       case "parameter": return "std::monostate"; // unused generic metadata, rejected when an executable slot needs it
       case "runtime": {
         const name=this.project.types[id];
+        if(["ArrayBuffer","DataView","Int8Array","Uint8Array","Int16Array","Uint16Array","Int32Array","Uint32Array","Float32Array","Float64Array"].includes(name)){this.headers.add("runtime/ets_bytes.hpp");return cppType(name);}
         if(name=="Server"){this.httpServer();return "ets::Server";}
         if(name=="Request"||name=="Response"){this.httpServer();return name=="Request"?"const ets::HttpRequest*":"ets::HttpResponse*";}
         if(name=="HttpClientResponse"){this.headers.add("runtime/ets_http_curl_async.hpp");this.backends.libuv=true;this.backends.curl=true;return "ets::HttpClientResponse";}
@@ -868,7 +869,9 @@ this.consuming=[];
 // formals still use get(), so references keep their original referents.
 if(i.op=="call"||i.op=="taskCreate")for(const value of i.operands)if(uses[value]==1&&definitionBlocks[value]==k&&definitionPositions[value]<_cppLoop58Index)this.consuming.push(value);
 // Adjacent initialization has no opportunity to expose the temporary itself.
-if(i.op=="store"&&i.operands.length==1&&uses[i.operands[0]]==1&&_cppLoop58Index>0&&_cppLoop58Input[_cppLoop58Index-1].result==i.operands[0]){
+// Los endBorrow intermedios solo cierran préstamos: no exponen el temporal (#241).
+let previous:number=_cppLoop58Index-1;while(previous>=0&&_cppLoop58Input[previous].op=="endBorrow")previous=previous-1;
+if(i.op=="store"&&i.operands.length==1&&uses[i.operands[0]]==1&&previous>=0&&_cppLoop58Input[previous].result==i.operands[0]){
  _cppLoop58Result.push(this.place(f,i.place)+".set(v"+numberToString(i.operands[0])+".take());");continue;
 }
 if(i.op=="load"&&i.result>=0&&uses[i.result]==1&&i.place>=0&&f.places[i.place].kind!="index"&&_cppLoop58Index+1<_cppLoop58Input.length){
@@ -1040,6 +1043,8 @@ const _:number=_cppLoop66Input[k];
 _cppLoop66Result.push(this.runtimeArgument(f,i,k));continue;
 }
 let  T=this.cppTypeId(i.typeId);
+  // #241: ets::bytes::NOMBRE<R>(argumentos), con R el tipo del resultado.
+  if(c.name.startsWith("bytes.")){this.headers.add("runtime/ets_bytes.hpp");return `ets::bytes::${c.name.slice(6,c.name.length)}<${T}>(${this.runtimeArguments(f,i)})`;}
   if(c.name.startsWith("builtin.")) {
     const name=c.name.slice(8,c.name.length);
     if(regexCallee(name)!=""){this.headers.add("runtime/ets_regex.hpp");return `${regexCallee(name)}(${this.runtimeArguments(f,i)})`;}

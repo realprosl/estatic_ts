@@ -45,6 +45,7 @@ public:
   if(k=="parameter")return "std::monostate";
   if(k=="runtime"){
    const S& name=p.types.at(id);
+   if(in(name,{"ArrayBuffer","DataView","Int8Array","Uint8Array","Int16Array","Uint16Array","Int32Array","Uint32Array","Float32Array","Float64Array"})){result.headers.insert("runtime/ets_bytes.hpp");return nativeTypes.at(name);}
    if(name=="Server"){httpServer();return "ets::Server";}
    if(name=="Request"||name=="Response"){httpServer();return name=="Request"?"const ets::HttpRequest*":"ets::HttpResponse*";}
    if(name=="HttpClientResponse"){result.headers.insert("runtime/ets_http_curl_async.hpp");result.libuv=result.curl=true;return "ets::HttpClientResponse";}
@@ -238,7 +239,8 @@ S Generator::body(const Function& f,int id){
   for(size_t at=0;at<b.instructions.size();at++){
    const auto& i=b.instructions[at];consuming.clear();
    if(i.op=="call"||i.op=="taskCreate")for(int value:i.operands)if(uses.at(value)==1&&definitionBlocks.at(value)==k&&definitionPositions.at(value)<int(at))consuming.insert(value);
-   if(i.op=="store"&&i.operands.size()==1&&uses.at(i.operands[0])==1&&at>0&&b.instructions[at-1].result==i.operands[0]){out.push_back(place(f,i.place)+".set(v"+n(i.operands[0])+".take());");continue;}
+   int previous=int(at)-1;while(previous>=0&&b.instructions[previous].op=="endBorrow")previous--;
+   if(i.op=="store"&&i.operands.size()==1&&uses.at(i.operands[0])==1&&previous>=0&&b.instructions[previous].result==i.operands[0]){out.push_back(place(f,i.place)+".set(v"+n(i.operands[0])+".take());");continue;}
    if(i.op=="load"&&i.result>=0&&uses.at(i.result)==1&&i.place>=0&&f.places.at(i.place).kind!="index"&&at+1<b.instructions.size()){
     const auto& next=b.instructions[at+1];const auto& kind=shape(i.typeId).kind;
     if(next.op=="property"&&in(next.text,{"length","size"})&&next.operands.size()==1&&next.operands[0]==i.result&&(in(kind,{"array","fixedArray"})||p.types.at(i.typeId)=="string")){
@@ -269,6 +271,7 @@ S Generator::declarations(){std::set<int> done,active;V<S> out;std::function<voi
 }
 S Generator::runtimeCall(const Function& f,const Instruction& i){const auto& c=p.contracts.at(i.contract);if(c.capability.empty()||c.effects.empty())return fail("Contrato runtime ausente",i.source);
  auto a=[&](int k,bool consume=true){return operand(f,i,k,consume);};auto args=[&](int start=0){V<S> out;for(int k=start;k<int(i.operands.size());k++){S value=a(k);if(in(shape(f.values.at(i.operands[k])).kind,{"ref","constRef"}))value="(*("+value+"))";out.push_back(value);}return join(out);};S T=type(i.typeId);
+ if(c.name.starts_with("bytes.")){result.headers.insert("runtime/ets_bytes.hpp");return "ets::bytes::"+c.name.substr(6)+"<"+T+">("+args()+")";}
  if(c.name.starts_with("builtin.")){
   S name=c.name.substr(8);result.libuv=result.libuv||backend_libuv.contains(name);result.tls=result.tls||backend_tls.contains(name);result.curl=result.curl||backend_curl.contains(name);result.ioUring=result.ioUring||backend_ioUring.contains(name);
   for(auto* table:{&fileCalls,&netCalls,&networkCalls})if(table->contains(name)){result.headers.insert("runtime/ets_runtime_full.hpp");result.libuv=true;if(result.tls)result.headers.insert("runtime/ets_tls.hpp");return table->at(name)+"("+args()+")";}
