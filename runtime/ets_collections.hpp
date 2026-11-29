@@ -143,13 +143,28 @@ inline void ets_for_each_vec(const std::vector<T>& src, F&& fn) {
     for (std::size_t i = 0; i < src.size(); ++i) ets_call_item(fn, src[i], i);
 }
 
+// Booleano guardado como { bool value } (ets::ir::Boolean evita vector<bool>).
+template <typename T, typename = void> struct ets_boxed_bool : std::false_type {};
+template <typename T> struct ets_boxed_bool<T, std::void_t<decltype(std::declval<const T&>().value)>>
+    : std::is_same<std::remove_cv_t<std::remove_reference_t<decltype(std::declval<const T&>().value)>>, bool> {};
+// El valor de un elemento fuera del array: un boolean[] guarda ets::ir::Boolean
+// pero find/at/pop/shift devuelven Optional<bool>, el tipo del resto del
+// programa (#420). Solo Boolean: una clase con un campo `value: boolean` no cuenta.
+namespace ets::ir { struct Boolean; }
+template <typename T> inline constexpr bool ets_ir_boolean = std::is_same_v<T, ets::ir::Boolean>;
+template <typename T> using ets_element_t = std::conditional_t<ets_ir_boolean<T>, bool, T>;
+template <typename T> inline ets::Optional<ets_element_t<T>> ets_some_element(T value) {
+    if constexpr (ets_ir_boolean<T>) return ets::Optional<bool>::some(value.value);
+    else return ets::Optional<T>::some(std::move(value));
+}
+
 // V13: `ets_find_vec<T>(src, pred)` — devuelve `Optional<T>` con el
 // primer elemento que cumple `pred`, o vacío si ninguno. El usuario
 // discrimina con `?.`, `match` o `value()` (que aborta si vacío).
 template <typename T, typename Pred>
-inline ets::Optional<T> ets_find_vec(const std::vector<T>& src, Pred&& pred) {
-    for (std::size_t i = 0; i < src.size(); ++i) if (ets_call_item(pred, src[i], i)) return ets::Optional<T>::some(src[i]);
-    return ets::Optional<T>::none();
+inline ets::Optional<ets_element_t<T>> ets_find_vec(const std::vector<T>& src, Pred&& pred) {
+    for (std::size_t i = 0; i < src.size(); ++i) if (ets_call_item(pred, src[i], i)) return ets_some_element<T>(src[i]);
+    return ets::Optional<ets_element_t<T>>::none();
 }
 
 // findIndex / findLast / findLastIndex: como find, con -1 si no hay ninguno.
@@ -159,9 +174,9 @@ inline double ets_find_index_vec(const std::vector<T>& src, Pred&& pred) {
     return -1.0;
 }
 template <typename T, typename Pred>
-inline ets::Optional<T> ets_find_last_vec(const std::vector<T>& src, Pred&& pred) {
-    for (std::size_t i = src.size(); i-- > 0;) if (ets_call_item(pred, src[i], i)) return ets::Optional<T>::some(src[i]);
-    return ets::Optional<T>::none();
+inline ets::Optional<ets_element_t<T>> ets_find_last_vec(const std::vector<T>& src, Pred&& pred) {
+    for (std::size_t i = src.size(); i-- > 0;) if (ets_call_item(pred, src[i], i)) return ets_some_element<T>(src[i]);
+    return ets::Optional<ets_element_t<T>>::none();
 }
 template <typename T, typename Pred>
 inline double ets_find_last_index_vec(const std::vector<T>& src, Pred&& pred) {
@@ -322,12 +337,12 @@ inline std::size_t ets_relative_index(double value, std::size_t n) {
 
 // at(i): elemento en i (negativo desde el final) o undefined.
 template <typename T>
-inline ets::Optional<T> ets_at_vec(const std::vector<T>& vec, double index) {
+inline ets::Optional<ets_element_t<T>> ets_at_vec(const std::vector<T>& vec, double index) {
     if (std::isnan(index)) index = 0;
     index = std::trunc(index);
     if (index < 0) index += static_cast<double>(vec.size());
-    if (index < 0 || index >= static_cast<double>(vec.size())) return ets::Optional<T>::none();
-    return ets::Optional<T>::some(vec[static_cast<std::size_t>(index)]);
+    if (index < 0 || index >= static_cast<double>(vec.size())) return ets::Optional<ets_element_t<T>>::none();
+    return ets_some_element<T>(vec[static_cast<std::size_t>(index)]);
 }
 
 // indexOf(x, from?) / lastIndexOf(x, from?) / includes(x, from?).
@@ -368,18 +383,18 @@ inline double ets_unshift_vec(std::vector<T>& vec, Items&&... items) {
 
 // pop() / shift(): quitan y devuelven el último / primer elemento, o undefined.
 template <typename T>
-inline ets::Optional<T> ets_pop_value_vec(std::vector<T>& vec) {
-    if (vec.empty()) return ets::Optional<T>::none();
+inline ets::Optional<ets_element_t<T>> ets_pop_value_vec(std::vector<T>& vec) {
+    if (vec.empty()) return ets::Optional<ets_element_t<T>>::none();
     T value = std::move(vec.back());
     vec.pop_back();
-    return ets::Optional<T>::some(std::move(value));
+    return ets_some_element<T>(std::move(value));
 }
 template <typename T>
-inline ets::Optional<T> ets_shift_vec(std::vector<T>& vec) {
-    if (vec.empty()) return ets::Optional<T>::none();
+inline ets::Optional<ets_element_t<T>> ets_shift_vec(std::vector<T>& vec) {
+    if (vec.empty()) return ets::Optional<ets_element_t<T>>::none();
     T value = std::move(vec.front());
     vec.erase(vec.begin());
-    return ets::Optional<T>::some(std::move(value));
+    return ets_some_element<T>(std::move(value));
 }
 
 // reverse() / fill(v, start?, end?): modifican el array y lo devuelven.
@@ -527,10 +542,6 @@ inline R ets_array_from(const S& source, F&& fn) {
 
 // join(sep = ","): cualquier array; cada elemento como lo escribe JavaScript
 // (números con su formato, booleanos true/false, undefined vacío).
-// Booleano guardado como { bool value } (ets::ir::Boolean evita vector<bool>).
-template <typename T, typename = void> struct ets_boxed_bool : std::false_type {};
-template <typename T> struct ets_boxed_bool<T, std::void_t<decltype(std::declval<const T&>().value)>>
-    : std::is_same<std::remove_cv_t<std::remove_reference_t<decltype(std::declval<const T&>().value)>>, bool> {};
 
 template <typename T>
 inline void ets_join_item(std::string& out, const T& item) {
