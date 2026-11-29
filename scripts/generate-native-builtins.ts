@@ -23,7 +23,6 @@ for(const [name,sig] of Object.entries({express:[[],'Server'],server:[[],'Server
 add('!http.post',['string','string','string'],'Promise<Result<HttpClientResponse,string>>');
 // Both existing HTTP wrappers expose listen(host, port) as well as listen(port).
 add('Server.listen',['string','number'],'void');
-for(const [name,params,result] of [['readChar',[],'number'],['peekChar',[],'number'],['eof',[],'boolean'],['readLine',[],'string'],['read',['number'],'string'],['peek',['number'],'string'],['close',[],'void']] as const)add(`FileReader.${name}`,[...params],result);
 // Node-style child-process and process stream contracts live with bootstrap.
 for(const [name,params,result] of processBuiltinCatalog.contracts)add(name,params,result);
 // Builtins retirados: ahora son librerías estatic:* (#292, #310).

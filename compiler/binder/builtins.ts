@@ -83,7 +83,6 @@ export function nativeBuiltinSignatures(key: string): string[] {
     if (key == "Console.moveBy") return ["(number,number)=>boolean"];
     if (key == "Console.moveTo") return ["(number,number)=>boolean"];
     if (key == "etsNetSyncEcho") return ["(string,number,string,number)=>string"];
-    if (key == "FileReader.eof") return ["()=>boolean"];
     if (key == "numberToString") return ["(number)=>string"];
     if (key == "Request.method") return ["()=>string"];
     if (key == "string.indexOf") return ["(string,number)=>number"];
@@ -98,8 +97,6 @@ export function nativeBuiltinSignatures(key: string): string[] {
     if (key == "ChildProcess.on") return ["(string,(number)=>void)=>ChildProcess","(string,(string)=>void)=>ChildProcess"];
     if (key == "Console.columns") return ["()=>number"];
     if (key == "etsNetSyncLarge") return ["(string,number,number)=>string"];
-    if (key == "FileReader.peek") return ["(number)=>string"];
-    if (key == "FileReader.read") return ["(number)=>string"];
     if (key == "FsWatcher.valid") return ["()=>boolean"];
     if (key == "Response.header") return ["(string,string)=>Response"];
     if (key == "Response.status") return ["(number)=>Response"];
@@ -111,7 +108,6 @@ export function nativeBuiltinSignatures(key: string): string[] {
   }
   if (size == 16) {
     if (key == "!JSON.parseValue") return ["(string)=>JsonValue"];
-    if (key == "FileReader.close") return ["()=>void"];
     if (key == "Request.rawQuery") return ["()=>string"];
     if (key == "string.substring") return ["(number,number)=>string"];
     if (key == "string.trimStart") return ["()=>string"];
@@ -144,9 +140,6 @@ export function nativeBuiltinSignatures(key: string): string[] {
   if (size == 19) {
     if (key == "!JSON.stringifyBool") return ["(boolean)=>string"];
     if (key == "estaticTypedAstJson") return ["(string,ref<string>,ref<string>)=>boolean"];
-    if (key == "FileReader.peekChar") return ["()=>number"];
-    if (key == "FileReader.readChar") return ["()=>number"];
-    if (key == "FileReader.readLine") return ["()=>string"];
     if (key == "ProcessWritable.end") return ["()=>void"];
     return [];
   }
