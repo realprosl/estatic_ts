@@ -30,7 +30,6 @@ if(name=="f64")return "double";
 if(name=="Console")return "::ets_console";
 if(name=="JsonValue")return "ets_json::Value";
 if(name=="Regex")return "ets::ets_regex";
-if(name=="FileReader")return "ets::FileReader";
 if(name=="TcpListener")return "ets::TcpListener";
 if(name=="TcpConnection")return "ets::TcpConnection";
 if(name=="TlsContext")return "ets::TlsContext";
@@ -42,10 +41,6 @@ if(name=="ChildProcess")return "ets::ChildProcess";
 if(name=="CancellationToken")return "ets::CancellationToken";
 if(name=="FsWatcher")return "ets::FsWatcher";
 if(name=="FsEvent")return "ets::FsEvent";
-return "";
-}
-export function regexCallee(name:string):string {
-if(name=="regex")return "::ets::regex";
 return "";
 }
 export function asyncCallee(name:string):string {
