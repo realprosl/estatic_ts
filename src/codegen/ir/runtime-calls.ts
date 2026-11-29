@@ -118,7 +118,7 @@ export function emitRuntimeCall(g:IrCppGenerator,f:IrFunction,i:IrInstruction):s
   if(!i.operands.length)g.fail(`Capacidad runtime no implementada: ${c.capability}`,i.source);
   const actual=f.values[i.operands[0]], input=g.inner(actual), shape=g.shape(input), receiver=g.deref(a(0,false),actual);
   if(["Optional","Result"].includes(base)) {
-    if(["isPresent","isEmpty","isOk","value","error","valueOr","orElse"].includes(method)) {
+    if(["isPresent","isEmpty","isOk","value","error","valueOr","orElse","take"].includes(method)) {
       const value=g.shape(actual).resource?a(0):a(0,false);
       return `(${g.deref(value,actual)}).${method}(${i.operands.slice(1).map((_,k)=>a(k+1)).join(",")})`;
     }

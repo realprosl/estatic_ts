@@ -39,6 +39,8 @@ tipo de la tabla, así que el resultado (IR y C++) es idéntico:
 | `T^` | `rc<T>` |
 | `const T^` | `constRc<T>` |
 | `T~` | `weak<T>` |
+| `T*?` / `const T*?` | `Optional<ptr<T>>` / `Optional<constPtr<T>>` |
+| `T^?` | `Optional<rc<T>>` |
 
 ```ts
 function mover(p: Punto&, dx: number): void { p.x = p.x + dx; }
@@ -166,6 +168,25 @@ if (arriba !== undefined) print(arriba.hijos.length);
 - Un `weak<T>` solo se crea desde un `rc<T>` y no da acceso directo al objeto:
   `deref()` lo sube a `rc<T>` si sigue vivo.
 
+### 4e. Punteros que pueden estar vacíos: `T*?` y `take()` (#246)
+
+Un `ptr<T>` o un `rc<T>` nunca está vacío. El vacío se escribe con `Optional`
+y su uso se comprueba como el de cualquier `T | undefined`:
+
+```ts
+class Nodo { valor: number = 0; izq: Nodo*? = undefined; }
+let raiz: Nodo* = new Nodo();
+raiz.izq = new Nodo();
+print(raiz.izq?.valor ?? 0);
+const hijo = raiz.izq.take();     // hijo: Nodo*?; raiz.izq queda vacío
+if (hijo !== undefined) print(hijo.valor);
+```
+
+- `o.take()` devuelve el contenido de cualquier `Optional` y lo deja vacío
+  (cuenta como modificación de `o`).
+- `move(obj.campo)` de un `ptr<T>` sigue permitido: el checker impide leer el
+  campo movido hasta que se le vuelve a asignar.
+
 ### 4d. `WeakRef`, `WeakMap` y `WeakSet` (#239)
 
 Los de TypeScript, sobre `rc`/`weak` (no hay GC):
@@ -208,8 +229,6 @@ pero semánticamente equivalentes a `ptr<T>`, `ref<T>`, `constRef<T>`.
   aliasing y aplica non-lexical lifetimes conservadores dentro de la función;
   lo que deba vivir más se mueve a su nuevo dueño. Ver la tabla de rechazos
   de [`LIMITATIONS.md`](../LIMITATIONS.md).
-- **Punteros vacíos**: `ptr<T>` nunca vacío y `Optional<ptr<T>>` con
-  `take()` (#246).
 - **Runtime nativo**: el modelo del lenguaje no elimina los riesgos de vida
   útil de handles y corutinas descritos en [`MEMORY-AUDIT.md`](./MEMORY-AUDIT.md).
 

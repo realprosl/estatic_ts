@@ -1502,9 +1502,16 @@ export class Parser {
       // Un rc sí puede ir en un array: T^[] es rc<T>[].
       //   T~ -> weak<T>   (#244)
       if (modifier == "~") { if (this.constMemory) { this.constMemory = false; this.report("weak<T> no tiene variante const"); } result = "weak<" + result + ">"; if (this.check("[")) return this.typeSuffix(result); continue; }
-      if (modifier == "^") { result = (this.constMemory ? "constRc<" : "rc<") + result + ">"; this.constMemory = false; if (this.check("[")) return this.typeSuffix(result); continue; }
+      if (modifier == "^") {
+        result = (this.constMemory ? "constRc<" : "rc<") + result + ">"; this.constMemory = false;
+        // #246: T^? es Optional<rc<T>>.
+        if (this.check("?") && this.memoryModifierEnd(this.peek(1).kind)) { this.take(); result = "Optional<" + result + ">"; }
+        if (this.check("[")) return this.typeSuffix(result); continue;
+      }
       if (this.constMemory) { this.constMemory = false; result = (pointer ? "constPtr<" : "constRef<") + result + ">"; }
       else result = (pointer ? "ptr<" : "ref<") + result + ">";
+      // #246: T*? / const T*? es Optional<ptr<T>> (un puntero que puede estar vacío).
+      if (pointer && this.check("?") && this.memoryModifierEnd(this.peek(1).kind)) { this.take(); result = "Optional<" + result + ">"; }
     }
     if (this.typeOperand) return result;
     while (this.accept("|")) result = result + " | " + this.typeName();

@@ -1192,7 +1192,7 @@ return `${object}.${method.startsWith("stringify")?"stringify":method}(${base=="
   if(i.operands.length==0)this.fail(`Capacidad runtime no implementada: ${c.capability}`,i.source);
   const actual=f.values[i.operands[0]];const  input=this.inner(actual);const  shape=this.shape(input);const  receiver=this.deref(this.operand(f,i,0,false),actual);
   if(["Optional","Result"].includes(base)) {
-    if(["isPresent","isEmpty","isOk","value","error","valueOr","orElse"].includes(method)) {
+    if(["isPresent","isEmpty","isOk","value","error","valueOr","orElse","take"].includes(method)) {
       const value=this.shape(actual).resource?this.operand(f,i,0):this.operand(f,i,0,false);
       {
 let _cppLoop48Result:string[]=[];
