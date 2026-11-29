@@ -95,8 +95,11 @@ export function resolveRequest(file: string, specifier: string, options: LoaderO
   }
   return "";
 }
+// #155: --stdin-file: el contenido del editor sustituye al fichero del disco.
+let overrideFile: string = ""; let overrideText: string = "";
+export function setSourceOverride(file: string, text: string): void { overrideFile = file; overrideText = text; }
 export function readModule(file: string, graph: ref<ModuleGraph>, cache: ref<SyntaxCache>): LoadedFile {
-    const snapshot: string[] = readSnapshot(file); const source: string = snapshot[0];
+    const snapshot: string[] = file != "" && file == overrideFile ? [overrideText, "", "stdin", "stdin"] : readSnapshot(file); const source: string = snapshot[0];
     const error: string = snapshot[1]; const before: string = snapshot[2];
     if (error != "") {
       graph.diagnostics.push(new SourceDiagnostic("loader", error, file, originToken()));

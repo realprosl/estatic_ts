@@ -160,6 +160,15 @@ assert(!diagnosed.stderr.includes("\x1b["),"Sin terminal no hay colores");
   for(const file of programObjects())writeFileSync(join(project,".build/cache/objects",file),"corrupt");rmSync(join(project,".build/cache/build-fingerprint"),{force:true});
   p=runMoved(["run"]);assert.equal(p.status,0,p.stderr);assert.equal(p.stdout,"42\n");for(const file of programObjects())assert.notEqual(readFileSync(join(project,".build/cache/objects",file),"utf8"),"corrupt");
   // #143: cacheDirectory propio.
+  // #155: --format json da los diagnósticos de cada fichero para el LSP, con salida 0; --stdin-file usa el texto del editor.
+  writeFileSync(join(project,"src/bad.ts"),'const cont = 1;\nconst x: string = count;\n');
+  // La semilla instalada solo lo admite una vez regenerada con #155.
+  p=runMoved(["--check","--format","json","src/bad.ts"]);
+  if(p.stdout.trimStart().startsWith("[")){assert.equal(p.status,0,p.stderr);
+  const checked=JSON.parse(p.stdout).find((f:any)=>f.file.endsWith("src/bad.ts"));assert.equal(checked.diagnostics[0].code,"E2001");assert.deepEqual(checked.diagnostics[0].range,{start:{line:1,character:18},end:{line:1,character:23}});
+  p=spawnSync(movedBin,["--check","--format","json","--stdin-file","src/bad.ts","src/bad.ts"],{cwd:project,encoding:"utf8",timeout:120000,env:nativeEnv,input:"const ok = 1;\n"});assert.equal(p.status,0,p.stderr);
+  assert.deepEqual(JSON.parse(p.stdout).find((f:any)=>f.file.endsWith("src/bad.ts")).diagnostics,[]);}
+  rmSync(join(project,"src/bad.ts"));
   // #143: incremental.generatedDirectory guarda las versiones del C++ generado.
   // La semilla instalada solo lo hace una vez regenerada con #143; hasta entonces no hay directorio.
   if(existsSync(join(project,".build/generated"))){assert(existsSync(join(project,".build/generated/latest.cpp")));assert(readFileSync(join(project,".build/generated/versions"),"utf8").trim().endsWith(".cpp"));}

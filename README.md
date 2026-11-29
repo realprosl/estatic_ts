@@ -210,6 +210,9 @@ error: no se pudo compilar por un error
 - `etsc --explain E3003` explica un código con más detalle.
 - `ESTC_LANG=en etsc build` muestra los mensajes en inglés (por defecto, español).
 - Sin terminal, o con `NO_COLOR`, no se usan colores.
+- `etsc --check --format json src/main.ts` da los diagnósticos en JSON para el LSP:
+  un objeto por fichero, con rangos de LSP (desde 0, en UTF-16). Con
+  `--stdin-file <ruta>` analiza el texto sin guardar que llega por stdin.
 
 Los textos están en `messages/<idioma>.json` (se instalan en
 `<prefix>/lib/estc/<versión>/messages/`). Cada entrada tiene `mensaje`,
