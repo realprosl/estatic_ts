@@ -1,18 +1,12 @@
 // Build/I/O adapter only: the resulting binary opens and analyzes the project.
 //
-// El frontend se puede construir de dos maneras:
-//   - Con el compilador nativo (la semilla): es el camino de produccion y el
-//     unico que sabe resolver los imports `estatic:*`.
-//   - Con stage 0 (`src/`): el bootstrap. No compila las librerias del
-//     runtime, asi que solo sirve mientras `compiler/` no las importe.
-// La variable ESTATIC_SEED dice donde esta el compilador nativo; si no esta
-// (o no existe), se usa stage 0.
+// El frontend se construye con el compilador nativo (la semilla), el unico
+// que resuelve los imports `estatic:*`. ESTATIC_SEED dice donde esta.
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
-import { compileFile } from "../../src/modules/module-loader.ts";
 export const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 
 // La semilla: el compilador nativo que construye el frontend.
@@ -55,26 +49,7 @@ export async function buildLoader(directory: string, entry = "compiler/modules/d
       .map(file => `${folder}/${file}`))].sort();
   for (const file of sources) hash.update(file).update("\0").update(readFileSync(join(root, file))).update("\0");
   const identity = hash.digest("hex");
-  if (seedCompiler() != "") return buildWithSeed(directory, entry, unity, optimization, identity, detail);
-  detail(`Transpilando frontend: ${entry}`);
-  const result = await compileFile(join(root, entry), { baseDirectory: root });
-  const includes = result.externalHeaders.join("\n");
-  writeFileSync(join(directory, "estatic_common.hpp"), includes + "\n" + result.header);
-  let units = result.modules.map((module, index) => {
-    const file = join(directory, `unit-${index}.cpp`); writeFileSync(file, module.cpp); return file;
-  });
-  if (unity) {
-    const file = join(directory, "unity.cpp");
-    const header = result.header.split("\n").filter(line => line.trim() !== "#pragma once").join("\n");
-    const bodies = result.modules.map(module => module.cpp.split("\n").filter(line => !line.includes('#include "estatic_common.hpp"')).join("\n"));
-    writeFileSync(file, [header, includes, ...bodies].join("\n")); units = [file];
-  }
-  const binary = join(directory, "modules-demo");
-  const compiler = process.env.CXX ?? "g++";
-  const args = ["-std=c++20", optimization, "-pthread", "-fno-exceptions",
-    `-DESTATIC_FRONTEND_ID="${identity}"`, `-I${root}`, `-I${directory}`, ...units, "-o", binary];
-  detail(`Compilando frontend: ${JSON.stringify([compiler,...args])}`);
-  execFileSync(compiler, args,
-    { cwd: root, encoding: "utf8", timeout: 180000, maxBuffer: 8 * 1024 * 1024, env: { ...process.env, TMPDIR: directory } });
-  return binary;
+  // Stage 0 (src/) ya no puede construir compiler/: importa librerías estatic:* (#140).
+  if (seedCompiler() == "") throw new Error("ESTATIC_SEED no está definido: construye la semilla con `bash native-cpp/build-all.sh --out build/seed` y exporta ESTATIC_SEED=build/seed/etsc");
+  return buildWithSeed(directory, entry, unity, optimization, identity, detail);
 }

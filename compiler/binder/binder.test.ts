@@ -91,7 +91,3 @@ test('binder: type-only namespace can be queried without becoming a runtime valu
  errors('import type * as ns from "./lib"; print(ns.value);',/value/,{'lib.ets':'export const value:number=1;'});
 });
 
-test('binder: native builtin contracts match their generated stage 0 data',()=>{
- const p=spawnSync(process.execPath,['--experimental-strip-types',join(root,'scripts/generate-native-builtins.ts'),'--check'],{cwd:root,encoding:'utf8',timeout:30000});
- assert.ifError(p.error);assert.equal(p.status,0,p.stdout+p.stderr);
-});

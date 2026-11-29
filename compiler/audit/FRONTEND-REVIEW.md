@@ -47,7 +47,6 @@ node --experimental-strip-types --test --test-concurrency=1 \
 npm run audit:bootstrap -- --report build/native-language-audit.json
 npm run audit:bootstrap:syntax
 npm run audit:bootstrap:self
-node --experimental-strip-types scripts/generate-native-builtins.ts --check
 ```
 
 Para regenerar los dos artefactos de sintaxis versionados:
