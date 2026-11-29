@@ -43,8 +43,9 @@ public:
   if(k=="Optional")return "ets::Optional<"+type(a.at(0))+">";
   if(k=="Result"){result.headers.insert("runtime/ets_async.hpp");result.libuv=true;return p.types.at(a.at(1))=="string"?"ets::Result<"+type(a.at(0))+">":"ets::Result<"+type(a.at(0))+","+type(a.at(1))+">";}
   if(k=="Promise"){result.headers.insert("runtime/ets_async.hpp");result.libuv=true;return "ets::Task<"+type(a.at(0))+">";}
-  if(k=="Generator"){result.headers.insert("runtime/ets_generator.hpp");return "ets::Generator<"+type(a.at(0))+">";}
-  if(k=="AsyncGenerator"){result.headers.insert("runtime/ets_async_generator.hpp");result.libuv=true;return "ets::AsyncGenerator<"+type(a.at(0))+">";}
+  if(k=="Generator"){result.headers.insert("runtime/ets_generator.hpp");return "ets::Generator<"+type(a.at(0))+(a.size()>1?","+type(a.at(1)):S(""))+">";}
+  if(k=="AsyncGenerator"){result.headers.insert("runtime/ets_async_generator.hpp");result.libuv=true;return "ets::AsyncGenerator<"+type(a.at(0))+(a.size()>1?","+type(a.at(1)):S(""))+">";}
+  if(k=="IteratorResult"){result.headers.insert("runtime/ets_generator.hpp");return "ets::IteratorResult<"+type(a.at(0))+">";}
   if(k=="Map"||k=="Set")return "ets::"+k+"<"+types(a)+">";
   if(k=="iterator")return "std::size_t";
   if(k=="parameter")return "std::monostate";
@@ -205,7 +206,7 @@ S Generator::instruction(const Function& f,const Instruction& i,int block){
  }
  else if(op=="resume"){if(p.types.at(i.typeId)=="void")return "// resumed void task";v="await"+n(i.continuation)+".take()";}
  else if(op=="iterator")v="std::size_t{0}";
- else if(op=="yield")return "co_yield "+a(0)+";";
+ else if(op=="yield")return i.result>=0?"v"+n(i.result)+".set(co_yield "+a(0)+");":"co_yield "+a(0)+";";
  else if(op=="iterHasNext"||op=="iterNext"){
   int cursor=i.operands.at(0);const auto& def=definition(f,cursor);const auto& p=f.places.at(def.place);S base=deref(place(f,def.place)+".get()",p.typeId);const auto& s=shape(inner(p.typeId));S position="v"+n(cursor)+".get()++";
   if(s.kind=="Generator")v=op=="iterHasNext"?"("+base+").advance()":"("+base+").value()";
@@ -277,7 +278,10 @@ S Generator::declarations(){std::set<int> done,active;V<S> out;std::function<voi
 }
 S Generator::runtimeCall(const Function& f,const Instruction& i){const auto& c=p.contracts.at(i.contract);if(c.capability.empty()||c.effects.empty())return fail("Contrato runtime ausente",i.source);
  auto a=[&](int k,bool consume=true){return operand(f,i,k,consume);};auto args=[&](int start=0){V<S> out;for(int k=start;k<int(i.operands.size());k++){S value=a(k);if(in(shape(f.values.at(i.operands[k])).kind,{"ref","constRef"}))value="(*("+value+"))";out.push_back(value);}return join(out);};S T=type(i.typeId);
- if(c.name=="AsyncGenerator.next"){result.headers.insert("runtime/ets_async_generator.hpp");return "ets::async_generator_next("+args()+")";}
+ if(c.name=="AsyncGenerator.step"){result.headers.insert("runtime/ets_async_generator.hpp");return "ets::async_generator_next("+args()+")";}
+ if(c.name=="AsyncGenerator.next"){result.headers.insert("runtime/ets_async_generator.hpp");return "ets::async_generator_result("+args()+")";}
+ if(c.name=="Generator.next"){result.headers.insert("runtime/ets_generator.hpp");return "ets::generator_next("+args()+")";}
+ if(c.name=="IteratorResult.done"||c.name=="IteratorResult.value")return "("+args()+")."+c.name.substr(15);
  if(c.name=="weak.deref")return "([&](){auto alive=("+args()+").lock();return alive?"+T+"::some(std::move(alive)):"+T+"::none();}())";
  if(c.name.starts_with("weakcoll.")){result.headers.insert("runtime/ets_weak.hpp");return "ets::weakcoll::"+c.name.substr(9)+"<"+T+">("+args()+")";}
  if(c.name.starts_with("bytes.")){result.headers.insert("runtime/ets_bytes.hpp");return "ets::bytes::"+c.name.substr(6)+"<"+T+">("+args()+")";}
