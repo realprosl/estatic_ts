@@ -22,7 +22,11 @@ function colors():boolean{
 function paint(text:string,code:string):string{return colors()?"["+code+"m"+text+"[0m":text;}
 
 let cachedFile="";let cachedText="";
+// #155: --stdin-file: el texto del editor sustituye al del disco.
+let overrideFile="";let overrideText="";
+export function setDiagnosticSource(file:string,text:string):void{overrideFile=file;overrideText=text;cachedFile="";}
 function sourceText(file:string):string{
+ if(file!=""&&file==overrideFile)return overrideText;
  if(file!=cachedFile){cachedFile=file;cachedText=((file!=""&&exists(file))?readText(file):"");}
  return cachedText;
 }
@@ -80,7 +84,8 @@ export function explainCode(code:string):string{
  const text=catalogText(code,"explicacion");if(text!="")return code+": "+catalogText(code,"mensaje")+"\n\n"+text;
  return uiText("sin_explicacion","No hay explicación para '{codigo}'.").split("{codigo}").join(code);
 }
-export function renderDiagnostic(code:string,message:string,file:string,start:number,end:number):string{
+// Mensaje resuelto: [titular, anotaciones…] ("ayuda: …", "nota: …").
+function resolvedMessage(code:string,message:string):string[]{
  // Mensaje: primera línea, anotaciones ("ayuda: ...", "nota: ...") y datos
  // para el catálogo ("\tnombre=valor", nunca se muestran).
  const parts=message.split("\n");let notes:string[]=[];let names:string[]=[];let values:string[]=[];let variant="";
@@ -101,6 +106,10 @@ export function renderDiagnostic(code:string,message:string,file:string,start:nu
   if(catalogText(code,"ayuda")!="")notes.push("ayuda: "+catalogText(code,"ayuda"));
   if(catalogText(code,"nota")!="")notes.push("nota: "+catalogText(code,"nota"));
  }
+ let resolved:string[]=[headline];for(const note of notes)resolved.push(note);return resolved;
+}
+export function renderDiagnostic(code:string,message:string,file:string,start:number,end:number):string{
+ const resolved=resolvedMessage(code,message);const headline=resolved[0];const notes=resolved.slice(1,resolved.length);
  if(catalogText(code,"explicacion")!=""&&!explainable.includes(code))explainable.push(code);
  let rendered=paint(uiText("error","error")+"["+codeLabel(code)+"]","1;31")+paint(": "+headline,"1");
  const text=sourceText(file);
@@ -143,4 +152,27 @@ export function renderSummary(count:number):string{
  let codes:string[]=[];for(let k:number=0;k<explainable.length;k=k+1)codes.push(explainable[k]);
  for(const code of codes)rendered=rendered+"\n"+paint(label+":","1")+" "+template.split("{codigo}").join(code);
  return rendered;
+}
+
+// #155: un diagnóstico para el LSP (JSON). Rango con líneas y caracteres desde 0
+// y en unidades UTF-16; ayuda y notas aparte; el mensaje sale del catálogo.
+function lspPosition(text:string,units:number):string{
+ const index=byteIndex(text,units);let line=0;let lineStart=0;
+ for(let k:number=0;k<index&&k<text.length;k=k+1)if(text.charCodeAt(k)==10){line=line+1;lineStart=k+1;}
+ let character=0;for(let k:number=lineStart;k<index&&k<text.length;k=k+1){const c=text.charCodeAt(k);if(!continuation(c))character=character+((c>=240)?2:1);}
+ return "{\"line\":"+numberToString(line)+",\"character\":"+numberToString(character)+"}";
+}
+function jsonText(value:string):string{
+ let out="\"";
+ for(let k:number=0;k<value.length;k=k+1){const c=value.charAt(k);const code=value.charCodeAt(k);
+  if(c=="\"")out=out+"\\\"";else if(c=="\\")out=out+"\\\\";else if(c=="\n")out=out+"\\n";else if(c=="\t")out=out+"\\t";else if(c=="\r")out=out+"\\r";else if(code<32)out=out+" ";else out=out+c;}
+ return out+"\"";
+}
+function jsonList(values:string[]):string{let parts:string[]=[];for(const value of values)parts.push(jsonText(value));return "["+parts.join(",")+"]";}
+export function diagnosticJson(code:string,message:string,file:string,start:number,end:number):string{
+ const resolved=resolvedMessage(code,message);let help:string[]=[];let notes:string[]=[];
+ for(let k:number=1;k<resolved.length;k=k+1){const note=resolved[k];if(note.startsWith("ayuda:"))help.push(note.slice(6,note.length).trim());else if(note.startsWith("nota:"))notes.push(note.slice(5,note.length).trim());else notes.push(note);}
+ const text=sourceText(file);const from=start<0?0:start;const to=end>from?end:from;
+ const range="{\"start\":"+lspPosition(text,from)+",\"end\":"+lspPosition(text,to)+"}";
+ return "{\"code\":"+jsonText(code)+",\"severity\":\"error\",\"message\":"+jsonText(resolved[0])+",\"range\":"+range+",\"help\":"+jsonList(help)+",\"notes\":"+jsonList(notes)+",\"related\":[],\"explain\":"+jsonText("etsc --explain "+code)+"}";
 }
