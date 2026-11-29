@@ -12,7 +12,7 @@ import {initializeLibrary} from "./library";
 import {installCommand,dependencyAliases,dependencyLinkFlags,dependencyRoots,syncTsconfig} from "./packages";
 import {nativeDependencies} from "./native";
 import { syntaxIdentity, readSnapshot, publishRecord, canonicalFile, processors, environment, exists, readText, stdinText, writeText, hostError, launch, poll, pause, files, compilerHome, objectKeys, directories, remove, rename, now, executable, contentHash, fileMetadata, configureProgress, progressInteractive, progressStart, progressDetail, progressTick, progressFinish, progressSummary } from "../platform/index";
-import { quoteSource } from "../diag/source";
+import { quoteSource } from "../diag/index";
 import {renderDiagnostic,renderSummary,setDiagnosticCatalog,explainCode,diagnosticJson,setDiagnosticSource} from "./diagnostics";
 function driverError(message:string,status:number=1):void{progressFinish(false);printError(message);exitProcess(status);}
 function checkedWrite(path:string,text:string):void{if(!writeText(path,text))driverError(hostError());}
