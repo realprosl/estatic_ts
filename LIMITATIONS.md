@@ -278,8 +278,8 @@ implementación: se mantienen aunque el resto de TypeScript se incorpore.
 
 El **resto** de las formas que esta tabla rechazaba (`===`/`!==`, `>>>`,
 `arguments`, `function*`, tagged templates, dynamic imports, object spread,
-exponenciación, regex, destructuring anidado/rest y `<T>x`) pasa a la sección de
-pendientes: se implementarán.
+exponenciación, regex, destructuring anidado/rest y `<T>x`) ya está incorporado
+(ver más abajo).
 
 ---
 
@@ -453,29 +453,24 @@ transfiere con `move`. Siguen pendientes:
 
 ---
 
-### Features de TypeScript aún no incorporadas
+### Features de TypeScript que estaban pendientes
 
-Estas formas estaban antes en la tabla de rechazos y pasan a implementarse:
+Estas formas estaban en la tabla de rechazos y ya están incorporadas:
 
-- **Igualdad estricta**: `===` y `!==`.
-- **Exponenciación numérica**: el operador `**` y la notación `1.5e2`.
-- **Regex literales**: `/patrón/flags`. El runtime ya tiene `runtime/ets_regex.hpp`.
-- **Destructuring anidado** y **destructuring rest**.
-- **Dynamic imports**: solo `const m = await import("ruta")` con una ruta literal
-  (#415). El grafo de módulos sigue siendo estático: el módulo se carga al
+- **Igualdad estricta** `===` / `!==`, **desplazamiento sin signo** `>>>` / `>>>=` (#412)
+  y **exponenciación** `**` con la notación `1.5e2`.
+- **Regex literales** `/patrón/flags` (con `RegExp` de `estatic:regexp`).
+- **Destructuring anidado y rest**, **object spread** `{ ...obj }` (#409).
+- **Tagged templates** (#414), **aserciones** `<T>x` (#413), **`outer()()`** (#410)
+  y **sobrecargas al estilo TypeScript** (#411).
+- **Generadores**: `function*`, `yield*`, `async function*`, `for await` y `next(v)`.
+- **`arguments`** (#416): el array (o la tupla) de los parámetros de la función
+  que lo contiene; no es un alias de los parámetros, como en modo estricto.
+- **Dynamic imports** (#415): solo `const m = await import("ruta")` con una ruta
+  literal. El grafo de módulos sigue siendo estático: el módulo se carga al
   arrancar el programa, no en la llamada. Una ruta calculada no se admite.
-- **Generadores**: hechos (`function*`, `yield*`, `async function*`, `for await` y `next(v)` con `Generator<T, void, N>`).
-- **`arguments`**: hecho (#416); es el array (o la tupla) de los parámetros de la función que lo contiene.
-
-### Límites del dialecto que no son features pendientes
-
-Estas construcciones se rechazan en los dos pipelines por contrato del dialecto,
-no porque falte implementarlas. No son features de TypeScript pendientes:
-
-- **`reduce` con el orden de JavaScript** (`reduce(callback, init)`). El dialecto
-  invierte los argumentos: `reduce(init, callback)`.
-- **`Map` y `Set` inmutables.** Un `const m = new Map<…>()` no se puede mutar;
-  hay que declararlo con `let`. Diagnóstico: `Destino inmutable 'm'`.
+- `reduce(callback, init)` sigue el orden de JavaScript y un `const m = new Map()`
+  se puede modificar (const impide reasignar, no mutar el contenido).
 
 
 
