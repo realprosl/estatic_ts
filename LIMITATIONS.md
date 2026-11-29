@@ -475,9 +475,6 @@ Estas formas estaban antes en la tabla de rechazos y pasan a implementarse:
 Estas construcciones se rechazan en los dos pipelines por contrato del dialecto,
 no porque falte implementarlas. No son features de TypeScript pendientes:
 
-- **Invocar el resultado de una llamada** (`outer()()`). Solo se puede invocar
-  un identificador o un binding: `const f = outer(); f()` sí funciona.
-  Diagnóstico: `Solo se pueden invocar funciones por nombre`.
 - **Sobrecargas al estilo TypeScript** (firmas de sobrecarga seguidas de una
   implementación separada). La firma de la implementación cuenta como
   candidata extra y la llamada queda ambigua. El idioma del dialecto son

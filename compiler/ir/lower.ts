@@ -716,6 +716,7 @@ export class IrLowering {
       const p: number = this.assignmentPlace(id); if (p < 0) return -1;
       return this.result.typeDefinitions[typeId].kind == "ref" ? this.emit("borrow",typeId,[],p,-1,"ref",id) : this.emit("load",typeId,[],p,-1,"",id);
     }
+    if (kind == NodeKind.CallExpression && n.get(AttributeKind.Callee) == "") return this.call(id,typeId,-1,this.readValue(this.expression(bindingChild(n,EdgeRole.Expression)),id));
     if (kind == NodeKind.CallExpression) return this.call(id,typeId);
     this.fail(id,"Operación sin contrato de lowering: "+nodeKindName(kind)); return -1;
   }

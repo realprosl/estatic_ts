@@ -2561,6 +2561,13 @@ export class NativeChecker {
       }
       return valueType;
     }
+    // #410: llamada al valor de una expresión (f()(), lista[0]()).
+    if (kind == NodeKind.CallExpression && n.get(AttributeKind.Callee) == "") {
+      const callee: number = bindingChild(n,EdgeRole.Expression); const callable: string = memoryValue(this.expression(module,callee,""));
+      if (callable == "!error") return callable;
+      if (functionClose(callable) < 0) { this.report(module,callee,"No se puede llamar a un valor de tipo '" + this.displayType(callable) + "': no es una función"); return "!error"; }
+      return this.call(module,id,callable,-1,"",expected);
+    }
     if (kind == NodeKind.CallExpression) { const sid: number = this.reference(module,id); const called: string = this.call(module,id,this.flowType(sid,module,id),sid,"",expected); this.jsonConstant(module,id,this.result.files[module].selectedModules[id]); return called; }
     if (kind == NodeKind.GenericIdentifierExpression) {
       let args: string[] = []; for (const a of n.attributes) if (a.name == AttributeKind.TypeArgument) args.push(a.value);

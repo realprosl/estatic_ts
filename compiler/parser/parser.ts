@@ -1748,8 +1748,9 @@ export class Parser {
     while (scanning && !this.check("eof")) {
       if (this.check("(") || (this.node(result).kind == NodeKind.IdentifierExpression && this.genericFollower() == "(")) {
         const parent: number = this.add(NodeKind.CallExpression, this.node(result).start, this.node(result).end);
-        if (this.node(result).kind != NodeKind.IdentifierExpression) this.report("E1008: Solo se pueden llamar funciones por su nombre (f(...), obj.metodo(...))");
-        this.attr(parent, AttributeKind.Callee, this.get(result, AttributeKind.Name));
+        // #410: f()(), lista[0](), (cond ? f : g)(): se llama al valor de la expresión.
+        if (this.node(result).kind != NodeKind.IdentifierExpression) this.edge(parent, EdgeRole.Expression, result);
+        else this.attr(parent, AttributeKind.Callee, this.get(result, AttributeKind.Name));
         if (this.check("<")) this.typeArguments(parent);
         this.expect("("); this.argumentsInto(parent, EdgeRole.Args, ")"); this.setEnd(parent, this.previous());
         if (this.node(result).kind == NodeKind.IdentifierExpression) this.jsonParseType(parent, -1, this.node(result).start);
