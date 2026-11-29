@@ -1,6 +1,6 @@
 import {IrProject,IrType,IrFunction,IrInstruction,IrSource,IrDispatch,IrAnnotation,IrPlace,IrBlock,IrRuntimeContract} from "../../ir/model";
 import { exitProcess } from "estatic:process/args";
-import {cppType,regexCallee,asyncCallee,globalCalls,asyncCalls,stringMethods,terminalMethods,objectMethod} from "./tables";
+import {cppType,asyncCallee,globalCalls,asyncCalls,stringMethods,terminalMethods,objectMethod} from "./tables";
 import {contentHash} from "../../platform/index";
 import {quoteCpp,integerIndex,uniqueStrings,parseNumber,numericBase,validNumber,validCppSymbol,validHeader,binaryHelper,arrayIndex,inspectString} from "./support";
 export class RuntimeBackends {
@@ -182,7 +182,7 @@ return `ets::${s.kind}<${_cppLoop76Result.join(",")}>`;}
         if(name=="Request"||name=="Response"){this.httpServer();return name=="Request"?"const ets::HttpRequest*":"ets::HttpResponse*";}
         if(name=="HttpClientResponse"){this.headers.add("runtime/ets_http_curl_async.hpp");this.backends.libuv=true;this.backends.curl=true;return "ets::HttpClientResponse";}
         if(name=="Timer")this.fail("runtime:Timer necesita un contrato de ownership/copia en el IR para reutilizar el Timer no copiable de C++");
-        if(["JsonValue","Console","Regex","Request","Response","HttpClientResponse","FileReader","TcpListener","TcpConnection","TlsContext","TlsConnection","CancellationSource","CancellationToken","Server","Timer","FsWatcher","FsEvent","ProcessReadable","ProcessWritable","ChildProcess"].includes(name)) {
+        if(["JsonValue","Console","Regex","Request","Response","HttpClientResponse","TcpListener","TcpConnection","TlsContext","TlsConnection","CancellationSource","CancellationToken","Server","Timer","FsWatcher","FsEvent","ProcessReadable","ProcessWritable","ChildProcess"].includes(name)) {
           if(["ProcessReadable","ProcessWritable","ChildProcess"].includes(name)){this.headers.add("runtime/ets_child_process.hpp");this.backends.libuv=true;}
            if(name=="TlsContext"||name=="TlsConnection")this.backends.tls=true;
            if(name=="Regex")this.headers.add("runtime/ets_regex.hpp");
@@ -1063,7 +1063,6 @@ let  T=this.cppTypeId(i.typeId);
   if(c.name.startsWith("bytes.")){this.headers.add("runtime/ets_bytes.hpp");return `ets::bytes::${c.name.slice(6,c.name.length)}<${T}>(${this.runtimeArguments(f,i)})`;}
   if(c.name.startsWith("builtin.")) {
     const name=c.name.slice(8,c.name.length);
-    if(regexCallee(name)!=""){this.headers.add("runtime/ets_regex.hpp");return `${regexCallee(name)}(${this.runtimeArguments(f,i)})`;}
     if(asyncCallee(name)!=""){this.headers.add("runtime/ets_async.hpp");this.backends.libuv=true;return `${asyncCallee(name)}(${this.runtimeArguments(f,i)})`;}
     if(["setTimeout","setInterval","cancelTimer"].includes(name)){this.headers.add("runtime/ets_timer.hpp");this.backends.libuv=true;return `ets::${name}(${this.runtimeArguments(f,i)})`;}
     if(["optionalMap","optionalAndThen"].includes(name))return `${name}(${this.operand(f,i,0)},${this.callback(f,i,1)})`;

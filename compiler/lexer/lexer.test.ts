@@ -139,9 +139,9 @@ test("bootstrap lexer: implementation tokenizes its own ETS source", () => {
   assert.equal((result.tokens.at(-1) as any).kind, "eof");
 });
 test("bootstrap lexer: isolated graph has no other compiler modules", () => {
-  // lexer.ts no importa nada; demo.ts solo el lexer y estatic:process/args.
+  // lexer.ts no importa nada; demo.ts solo el lexer, estatic:process/args y estatic:fs.
   const imports = (file: string) => [...readFileSync(join(root, "compiler/lexer", file), "utf8").matchAll(/^import .* from "([^"]+)";/gm)].map(m => m[1]);
-  assert.deepEqual(imports("lexer.ts"), []);assert.deepEqual(imports("demo.ts"), ["./lexer", "estatic:process/args"]);
+  assert.deepEqual(imports("lexer.ts"), []);assert.deepEqual(imports("demo.ts"), ["./lexer", "estatic:process/args", "estatic:fs"]);
   const sources = readdirSync(join(root, "compiler/lexer")).filter(file => (file.endsWith(".ts")&&!file.endsWith(".test.ts")&&file!=="run.ts")).sort();
   // index.ts es la API pública del módulo (#177).
   assert.deepEqual(sources, ["demo.ts", "index.ts", "lexer.ts"]);

@@ -161,30 +161,6 @@ declare global {
     value(): T;
     error(): E;
   }
-  class FileReader extends Sealed {
-    private readonly _brand: symbol;
-    // Lee un byte y avanza el cursor. Devuelve -1 en EOF.
-    readChar(): number;
-    // Mira el siguiente byte SIN avanzar el cursor. Devuelve -1 en EOF.
-    // Util para parsers que necesitan ver antes de consumir.
-    peekChar(): number;
-    // Mira los siguientes n bytes SIN avanzar el cursor. Devuelve hasta
-    // n bytes (menos si EOF antes). Ideal para detectar BOMs, prefijos,
-    // o firmas de archivos.
-    peek(n: number): string;
-    // Lee hasta n bytes desde el cursor. Si n es 0 o no se pasa, lee
-    // hasta EOF. "" indica EOF.
-    read(n?: number): string;
-    // Lee hasta el proximo newline (incluido) y lo devuelve. Si el
-    // archivo no termina en newline, la ultima linea se devuelve sin
-    // el terminador. Devuelve string vacio cuando ya no hay mas
-    // datos; usa eof() para distinguir EOF de una linea vacia valida.
-    readLine(): string;
-    // ¿Estamos al final del archivo?
-    eof(): boolean;
-    // Cierra el descriptor. Despues de esto el reader ya no es usable.
-    close(): void;
-  }
   /** Handle de un timer de libuv. */
   interface Timer {
     valid(): boolean;
