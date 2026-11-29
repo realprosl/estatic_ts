@@ -1,14 +1,10 @@
-// Host adapter only: transpile -> compile C++ -> execute the lexer demo.
+// Host adapter only: build (with the seed) and execute the lexer demo.
 // No lexical logic is implemented in this script.
-import { mkdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
+import { buildLoader } from "../modules/build.ts";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
-const build = join(root, "build/compiler/lexer");
-mkdirSync(build, { recursive: true });
-const cpp = join(build, "demo.cpp"), binary = join(build, process.platform === "win32" ? "demo.exe" : "demo");
-execFileSync(process.execPath, ["--experimental-strip-types", join(root, "src/cli.ts"), join(root, "compiler/lexer/demo.ts"), "-o", cpp], { cwd: root, stdio: "inherit" });
-execFileSync(process.env.CXX ?? "g++", ["-std=c++20", "-O0", "-pthread", "-fno-exceptions", `-I${root}`, cpp, "-o", binary], { cwd: root, stdio: "inherit" });
+const binary = await buildLoader(join(root, "build/compiler/lexer"), "compiler/lexer/demo.ts", true);
 execFileSync(binary, process.argv.slice(2), { stdio: "inherit" });
