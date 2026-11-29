@@ -1,7 +1,7 @@
 {
   "name": "estatic-ts-cpp",
-  "version": "1.198.0",
-  "estaticRevision": 236,
+  "version": "1.199.0",
+  "estaticRevision": 237,
   "private": true,
   "type": "module",
   "description": "Transpilador modular de un subconjunto estático de TypeScript a C++20",
