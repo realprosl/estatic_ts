@@ -386,6 +386,9 @@ test("bootstrap parser: function* y yield (#240)", () => {
   assert.equal(result.nodes.find(n => n.kind === "FunctionDeclaration")?.attributes.find(a => a.name === "generator")?.value, "true");
   assert.equal(result.nodes.filter(n => n.kind === "UnaryExpression" && n.attributes.some(a => a.name === "operator" && a.value === "yield")).length, 2);
   assert.ok(native("async function* g(): Generator<number> { }").diagnostics.some((d: any) => d.message.includes("async function*")));
+  const delegated = native("function* g(): Generator<number> { yield* h(); }");
+  assert.deepEqual(delegated.diagnostics, []);
+  assert.equal(delegated.nodes.filter(n => n.kind === "UnaryExpression" && n.attributes.some(a => a.name === "operator" && a.value === "yield*")).length, 1);
 });
 test("bootstrap parser: ** asocia por la derecha y rechaza un unario sin paréntesis (#249)", () => {
   assert.deepEqual(native("let a=2 ** 3 ** 2; let b=(-2) ** 2; let c=-(2 ** 2); a **= 2;").diagnostics, []);
