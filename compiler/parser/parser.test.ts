@@ -92,6 +92,8 @@ function nativeShape(result: NativeResult, id = result.root, visiting = new Set<
     if (field.value === "false" && field.name !== "mutable" && field.name !== "value") continue;
     // #223: el tipo sintético de un literal de objeto solo existe en el parser nativo.
     if (item.kind === "ObjectLiteralExpression" && field.name === "declaredType" && field.value.startsWith("__Lit")) continue;
+    // #411: la marca de firma sin cuerpo (`function f(): T;`) solo existe en el parser nativo.
+    if (item.kind === "BlockStatement" && field.name === "form" && field.value === "signature") continue;
     (attributes[field.name] ??= []).push(field.value);
   }
   for (const edge of item.edges) {
