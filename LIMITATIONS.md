@@ -278,8 +278,8 @@ implementación: se mantienen aunque el resto de TypeScript se incorpore.
 
 El **resto** de las formas que esta tabla rechazaba (`===`/`!==`, `>>>`,
 `arguments`, `function*`, tagged templates, dynamic imports, object spread,
-exponenciación, regex, destructuring anidado/rest y `<T>x`) pasa a la sección de
-pendientes: se implementarán.
+exponenciación, regex, destructuring anidado/rest y `<T>x`) ya está incorporado
+(ver más abajo).
 
 ---
 
@@ -453,37 +453,24 @@ transfiere con `move`. Siguen pendientes:
 
 ---
 
-### Features de TypeScript aún no incorporadas
+### Features de TypeScript que estaban pendientes
 
-Estas formas estaban antes en la tabla de rechazos y pasan a implementarse:
+Estas formas estaban en la tabla de rechazos y ya están incorporadas:
 
-- **Igualdad estricta**: `===` y `!==`.
-- **Desplazamiento sin signo**: `>>>`.
-- **Exponenciación numérica**: el operador `**` y la notación `1.5e2`.
-- **Regex literales**: `/patrón/flags`. El runtime ya tiene `runtime/ets_regex.hpp`.
-- **Destructuring anidado** y **destructuring rest**.
-- **Tagged templates**: `` tag`...` ``.
-- **Dynamic imports**: `import("...")`. Hoy el grafo de módulos se resuelve
-  estáticamente en compilación.
-- **Generadores**: hechos (`function*`, `yield*`, `async function*`, `for await` y `next(v)` con `Generator<T, void, N>`).
-- **`arguments`**.
-- **Type assertions en forma angle-bracket**: `<T>x`. La forma `expr as T` sí
-  está soportada.
-
-### Límites del dialecto que no son features pendientes
-
-Estas construcciones se rechazan en los dos pipelines por contrato del dialecto,
-no porque falte implementarlas. No son features de TypeScript pendientes:
-
-- **Sobrecargas al estilo TypeScript** (firmas de sobrecarga seguidas de una
-  implementación separada). La firma de la implementación cuenta como
-  candidata extra y la llamada queda ambigua. El idioma del dialecto son
-  **varias declaraciones completas** con la misma firma. Diagnóstico:
-  `Llamada ambigua entre sobrecargas`.
-- **`reduce` con el orden de JavaScript** (`reduce(callback, init)`). El dialecto
-  invierte los argumentos: `reduce(init, callback)`.
-- **`Map` y `Set` inmutables.** Un `const m = new Map<…>()` no se puede mutar;
-  hay que declararlo con `let`. Diagnóstico: `Destino inmutable 'm'`.
+- **Igualdad estricta** `===` / `!==`, **desplazamiento sin signo** `>>>` / `>>>=` (#412)
+  y **exponenciación** `**` con la notación `1.5e2`.
+- **Regex literales** `/patrón/flags` (con `RegExp` de `estatic:regexp`).
+- **Destructuring anidado y rest**, **object spread** `{ ...obj }` (#409).
+- **Tagged templates** (#414), **aserciones** `<T>x` (#413), **`outer()()`** (#410)
+  y **sobrecargas al estilo TypeScript** (#411).
+- **Generadores**: `function*`, `yield*`, `async function*`, `for await` y `next(v)`.
+- **`arguments`** (#416): el array (o la tupla) de los parámetros de la función
+  que lo contiene; no es un alias de los parámetros, como en modo estricto.
+- **Dynamic imports** (#415): solo `const m = await import("ruta")` con una ruta
+  literal. El grafo de módulos sigue siendo estático: el módulo se carga al
+  arrancar el programa, no en la llamada. Una ruta calculada no se admite.
+- `reduce(callback, init)` sigue el orden de JavaScript y un `const m = new Map()`
+  se puede modificar (const impide reasignar, no mutar el contenido).
 
 
 

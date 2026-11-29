@@ -278,6 +278,7 @@ S Generator::declarations(){std::set<int> done,active;V<S> out;std::function<voi
 }
 S Generator::runtimeCall(const Function& f,const Instruction& i){const auto& c=p.contracts.at(i.contract);if(c.capability.empty()||c.effects.empty())return fail("Contrato runtime ausente",i.source);
  auto a=[&](int k,bool consume=true){return operand(f,i,k,consume);};auto args=[&](int start=0){V<S> out;for(int k=start;k<int(i.operands.size());k++){S value=a(k);if(in(shape(f.values.at(i.operands[k])).kind,{"ref","constRef"}))value="(*("+value+"))";out.push_back(value);}return join(out);};S T=type(i.typeId);
+ if(c.name=="numeric.unsignedShiftRight")return "ets::unsignedShiftRight("+args()+")";
  if(c.name=="AsyncGenerator.step"){result.headers.insert("runtime/ets_async_generator.hpp");return "ets::async_generator_next("+args()+")";}
  if(c.name=="AsyncGenerator.next"){result.headers.insert("runtime/ets_async_generator.hpp");return "ets::async_generator_result("+args()+")";}
  if(c.name=="Generator.next"){result.headers.insert("runtime/ets_generator.hpp");return "ets::generator_next("+args()+")";}

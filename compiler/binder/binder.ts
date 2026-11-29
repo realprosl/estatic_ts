@@ -213,6 +213,12 @@ export class Binder {
   }
   imports(module: number): void {
     const arena: AstNode[] = this.graph.modules[module].cached.result.ast.nodes;
+    // #415: const m = await import("./x") dentro de una función: el módulo es el de su carga oculta.
+    for (let at: number = 0; at < arena.length; at = at + 1) if (arena[at].kind == NodeKind.ImportDeclaration && arena[at].get(AttributeKind.Form) == "dynamic") {
+      let dependency: number = -1;
+      for (const request of this.graph.modules[module].requests) if (arena[request.node].get(AttributeKind.Form) == "dynamicLoad" && arena[request.node].get(AttributeKind.Source) == arena[at].get(AttributeKind.Source)) dependency = this.dependency(module, request.node);
+      for (const edge of arena[at].edges) if (edge.role == EdgeRole.Specifiers && dependency >= 0) { const sid: number = this.result.files[module].declarations[edge.node]; if (sid >= 0) this.result.symbols[sid].namespaceModule = dependency; }
+    }
     for (const request of this.graph.modules[module].requests) {
       const node: AstNode = arena[request.node]; if (node.kind != NodeKind.ImportDeclaration) continue;
       const dependency: number = this.dependency(module, request.node); if (dependency < 0) continue;

@@ -92,6 +92,8 @@ function nativeShape(result: NativeResult, id = result.root, visiting = new Set<
     if (field.value === "false" && field.name !== "mutable" && field.name !== "value") continue;
     // #223: el tipo sintético de un literal de objeto solo existe en el parser nativo.
     if (item.kind === "ObjectLiteralExpression" && field.name === "declaredType" && field.value.startsWith("__Lit")) continue;
+    // #411: la marca de firma sin cuerpo (`function f(): T;`) solo existe en el parser nativo.
+    if (item.kind === "BlockStatement" && field.name === "form" && field.value === "signature") continue;
     (attributes[field.name] ??= []).push(field.value);
   }
   for (const edge of item.edges) {
@@ -373,6 +375,36 @@ test("bootstrap parser: index signatures (#232)", () => {
   assert.deepEqual(mixed.diagnostics, []);
   assert.deepEqual(mixed.nodes.filter(n => n.kind === "InterfaceField").map(n => [n.attributes.find(a => a.name === "name")?.value, n.attributes.find(a => a.name === "type")?.value]), [["a","number"],["#resto","Map<string,number>"]]);
   assert.ok(native("interface C { [k: boolean]: number }").diagnostics.some((d: any) => d.message.includes("tiene que ser string o number")));
+});
+test("bootstrap parser: >>> y >>>= (#412)", () => {
+  const result = native("let a = b >>> 2; a >>>= 1; const m: Map<string, Array<number>> = c;");
+  assert.deepEqual(result.diagnostics, []);
+  assert.ok(result.nodes.some(n => n.kind === "BinaryExpression" && n.attributes.some(a => a.name === "operator" && a.value === ">>>")));
+  assert.ok(result.nodes.some(n => n.kind === "CompoundAssignmentExpression" && n.attributes.some(a => a.name === "operator" && a.value === ">>>=")));
+});
+test("bootstrap parser: aserción <T>x (#413)", () => {
+  const result = native("const a = <number>x; const b = <Array<string>>y.z;");
+  assert.deepEqual(result.diagnostics, []);
+  assert.deepEqual(result.nodes.filter(n => n.kind === "AsExpression").map(n => n.attributes.find(a => a.name === "targetType")?.value), ["number","string[]"]);
+});
+test("bootstrap parser: tagged templates (#414)", () => {
+  const result = native("const s = tag`a${x}b${y}`;");
+  assert.deepEqual(result.diagnostics, []);
+  const call = result.nodes.find(n => n.kind === "CallExpression")!;
+  assert.equal(call.attributes.find(a => a.name === "callee")?.value, "tag");
+  assert.deepEqual(call.edges.filter(e => e.role === "args").map(e => result.nodes[e.node].kind), ["ArrayLiteralExpression","IdentifierExpression","IdentifierExpression"]);
+});
+test("bootstrap parser: import() con ruta literal (#415)", () => {
+  const result = native('async function f(): Promise<void> { const m = await import("./lib"); }');
+  assert.deepEqual(result.diagnostics, []);
+  assert.deepEqual(result.nodes.filter(n => n.kind === "ImportDeclaration").map(n => n.attributes.find(a => a.name === "form")?.value), ["dynamic","dynamicLoad"]);
+  assert.ok(native('const p = import("./lib");').diagnostics.some((d: any) => d.message.includes("import() solo se admite")));
+});
+test("bootstrap parser: arguments (#416)", () => {
+  const result = native("function f(a: number, ...r: number[]): number { const arguments2 = 1; return arguments.length; } const arguments = 3;");
+  assert.deepEqual(result.diagnostics, []);
+  const list = result.nodes.find(n => n.kind === "ArrayLiteralExpression" && n.attributes.some(a => a.name === "form" && a.value === "arguments"))!;
+  assert.deepEqual(list.edges.map(e => result.nodes[e.node].kind), ["IdentifierExpression","SpreadElement"]);
 });
 test("bootstrap parser: object spread (#409)", () => {
   const result = native("const q: P = { ...p, y: 3, ...otro };");
