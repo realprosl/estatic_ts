@@ -509,6 +509,15 @@ test("bootstrap parser T^, const T^ y T~ son rc<T>, constRc<T> y weak<T> (#243, 
   assert.deepEqual(params.map(p => attr(p,"type")), ["rc<Foo>","constRc<Foo>","rc<Foo>[]","Map<string,rc<Foo>>","weak<Foo>","weak<Foo>[]"]);
   assert.equal(attr(fn,"returnType"), "rc<Foo>");
 });
+test("bootstrap parser T*?, const T*? y T^? son Optional<ptr<T>>, Optional<constPtr<T>> y Optional<rc<T>> (#246)", () => {
+  const attr = (node: NativeNode, name: string) => node.attributes.find(a => a.name === name)?.value;
+  const result = native("function f(a:Foo*?,b:const Foo*?,c:Foo^?,d:Foo*):Foo*?{return a;}");
+  assert.deepEqual(result.diagnostics, []);
+  const fn = result.nodes[result.nodes[result.root].edges[0].node];
+  const params = fn.edges.filter(e => e.role === "params").map(e => result.nodes[e.node]);
+  assert.deepEqual(params.map(p => attr(p,"type")), ["Optional<ptr<Foo>>","Optional<constPtr<Foo>>","Optional<rc<Foo>>","ptr<Foo>"]);
+  assert.equal(attr(fn,"returnType"), "Optional<ptr<Foo>>");
+});
 test("bootstrap parser C++-style memory types lower to ref/constRef/ptr/constPtr", () => {
   const attr = (node: NativeNode, name: string) => node.attributes.find(a => a.name === name)?.value;
   const result = native("function f(a:const string&,b:Foo&,c:Foo*,d:const Foo*,e:Map<string,Foo&>,f:Foo[]&,g:Foo*&):const Foo&{return a;}");

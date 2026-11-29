@@ -339,7 +339,7 @@ S Generator::runtimeCall(const Function& f,const Instruction& i){const auto& c=p
  if(base=="string"&&stringMethods.contains(method))return "ets::string_"+method+"("+args()+")";
  if(i.operands.empty())return fail("Capacidad runtime no implementada: "+c.capability,i.source);
  int actual=f.values.at(i.operands.at(0));const auto& s=shape(inner(actual));S receiver=deref(a(0,false),actual);
- if(in(base,{"Optional","Result"})){if(in(method,{"isPresent","isEmpty","isOk","value","error","valueOr","orElse"}))return "("+deref(a(0,shape(actual).resource),actual)+")."+method+"("+args(1)+")";if(in(method,{"map","andThen"}))return "("+receiver+")."+method+"("+callback(f,i,1)+")";}
+ if(in(base,{"Optional","Result"})){if(in(method,{"isPresent","isEmpty","isOk","value","error","valueOr","orElse","take"}))return "("+deref(a(0,shape(actual).resource),actual)+")."+method+"("+args(1)+")";if(in(method,{"map","andThen"}))return "("+receiver+")."+method+"("+callback(f,i,1)+")";}
  if(in(base,{"Map","Set"})){if(in(method,{"set","add","has","clear","size","delete","keys","values","entries"}))return "("+receiver+")."+(method=="delete"?"removeKey":method)+"("+args(1)+")";if(method=="get")return T+"::of(("+receiver+").get("+a(1)+"))";if(method=="forEach")return "("+receiver+").forEach("+callback(f,i,1)+")";}
  if(base=="array"){
   result.headers.insert("runtime/ets_collections.hpp");S E=elementType(s.arguments.at(0));auto cb=[&](){return callback(f,i,i.operands.size()-1);};

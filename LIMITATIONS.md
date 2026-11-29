@@ -332,9 +332,9 @@ transfiere con `move`. Siguen pendientes:
 
 - **`Rc<T>`** (shared ownership): deprecado en V22; lo sustituyen `rc<T>`
   (`T^`, #243) y `weak<T>` (`T~`, #244) para romper ciclos.
-- **Nullable ptr explícito**: `let p: ptr<T> = null` no se admite
-  todavía. El estado vacío se obtiene únicamente vía `move()`. Diseño
-  propuesto: `ptr<T>` nunca vacío y `Optional<ptr<T>>` con `take()` (#246).
+- **Nullable ptr explícito**: `let p: ptr<T> = null` no se admite; un
+  puntero que puede estar vacío es `T*?` (`Optional<ptr<T>>`) y se vacía con
+  `take()` (#246).
 
 > Los códigos se interpretan junto con la fase y el contrato del frontend.
 > En bootstrap, E4102/E4103 cubren usos movidos/posiblemente movidos, E4203

@@ -44,6 +44,8 @@ public:
     const T& value() const & { return storage_.value(); }
     T&& value() && { return std::move(storage_).value(); }
     T valueOr(const T& defaultValue) const { return storage_.value_or(defaultValue); }
+    // #246: devuelve el contenido y deja este Optional vacío.
+    Optional take() { Optional out; out.storage_.swap(storage_); return out; }
     template <typename F>
     auto map(F&& f) const -> Optional<decltype(f(std::declval<T>()))> {
         if (storage_.has_value()) return Optional<decltype(f(std::declval<T>()))>(f(*storage_));
