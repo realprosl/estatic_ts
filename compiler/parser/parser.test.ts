@@ -392,6 +392,12 @@ test("bootstrap parser: tagged templates (#414)", () => {
   assert.equal(call.attributes.find(a => a.name === "callee")?.value, "tag");
   assert.deepEqual(call.edges.filter(e => e.role === "args").map(e => result.nodes[e.node].kind), ["ArrayLiteralExpression","IdentifierExpression","IdentifierExpression"]);
 });
+test("bootstrap parser: import() con ruta literal (#415)", () => {
+  const result = native('async function f(): Promise<void> { const m = await import("./lib"); }');
+  assert.deepEqual(result.diagnostics, []);
+  assert.deepEqual(result.nodes.filter(n => n.kind === "ImportDeclaration").map(n => n.attributes.find(a => a.name === "form")?.value), ["dynamic","dynamicLoad"]);
+  assert.ok(native('const p = import("./lib");').diagnostics.some((d: any) => d.message.includes("import() solo se admite")));
+});
 test("bootstrap parser: object spread (#409)", () => {
   const result = native("const q: P = { ...p, y: 3, ...otro };");
   assert.deepEqual(result.diagnostics, []);

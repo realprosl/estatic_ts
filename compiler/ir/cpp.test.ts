@@ -352,6 +352,7 @@ test("IR C++ preserves escaped and template literal newlines",()=>{
  assert.equal(execute('print(\`C\nD\`);'),"C\nD\n");
 });
 
+test("IR C++ import() con ruta literal: const m = await import(\"./lib\") (#415)",()=>assert.equal(execute("async function cargar(): Promise<number> {\n  const m = await import(\"./lib\");\n  return m.doble(21);\n}\nasync function main(): Promise<void> {\n  const v = await cargar();\n  const otra = await import(\"./lib\");\n  console.log(v, otra.nombre);\n}\nmain();\n",{"lib.ets":"export const nombre: string = \"lib\";\nexport function doble(x: number): number { return x * 2; }\n"}),"42 lib\n"));
 test("IR C++ initializes imported modules once",()=>assert.equal(execute('import {get} from "./dep";print(get());',{"dep.ets":'export let n=3;export function get():number{return n;}print("dep");'}),"dep\n3\n"));
 test("IR C++ rejects unsuccessful projects and unsupported capabilities before emission",()=>{
  const p=ir('print(1);');p.success=false;assert.throws(()=>generateCppFromIr(p),/success:true/);p.success=true;p.functions[0].blocks[0].instructions[0].op="backendEscape";assert.throws(()=>generateCppFromIr(p),/Capacidad/);

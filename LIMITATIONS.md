@@ -461,8 +461,9 @@ Estas formas estaban antes en la tabla de rechazos y pasan a implementarse:
 - **Exponenciación numérica**: el operador `**` y la notación `1.5e2`.
 - **Regex literales**: `/patrón/flags`. El runtime ya tiene `runtime/ets_regex.hpp`.
 - **Destructuring anidado** y **destructuring rest**.
-- **Dynamic imports**: `import("...")`. Hoy el grafo de módulos se resuelve
-  estáticamente en compilación.
+- **Dynamic imports**: solo `const m = await import("ruta")` con una ruta literal
+  (#415). El grafo de módulos sigue siendo estático: el módulo se carga al
+  arrancar el programa, no en la llamada. Una ruta calculada no se admite.
 - **Generadores**: hechos (`function*`, `yield*`, `async function*`, `for await` y `next(v)` con `Generator<T, void, N>`).
 - **`arguments`**.
 

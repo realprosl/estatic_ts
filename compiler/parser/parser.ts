@@ -83,7 +83,7 @@ export class Parser {
   constMemory: boolean;
   // #223: tipos objeto { a: T; b?: U } convertidos en interfaces sintéticas, una
   // por forma (se añaden al final del programa).
-  objectTypes: number[]; objectTypeNames: string[];
+  objectTypes: number[]; objectTypeNames: string[]; dynamicSources: ParserToken[];
   // #223: parámetros desestructurados ({ a, b = 1 }: T): la declaración del
   // patrón se añade al principio del cuerpo de su función.
   patternOwners: number[]; patternDeclarations: number[];
@@ -110,7 +110,7 @@ export class Parser {
   jsonClasses: string[]; jsonParsers: string[];
   constructor(tokens: ParserToken[]) {
     this.tokens = tokens; this.current = 0; this.nodes = []; this.diagnostics = [];
-    this.nesting = 0; this.exhausted = false; this.constMemory = false; this.objectTypes = []; this.objectTypeNames = []; this.patternOwners = []; this.patternDeclarations = []; this.extraOwners = []; this.extraNodes = []; this.extraBefore = []; this.restOwners = []; this.restNames = []; this.restIndexes = []; this.typeOperand = false; this.aliasParams = []; this.inferCollecting = false; this.inferNames = []; this.inferVisible = []; this.mappedKey = ""; this.generatorBody = false; this.scopeNames = []; this.scopeTypes = []; this.pendingNames = []; this.pendingTypes = []; this.jsonAt = 0; this.jsonClasses = []; this.jsonParsers = [];
+    this.nesting = 0; this.exhausted = false; this.constMemory = false; this.objectTypes = []; this.dynamicSources = []; this.objectTypeNames = []; this.patternOwners = []; this.patternDeclarations = []; this.extraOwners = []; this.extraNodes = []; this.extraBefore = []; this.restOwners = []; this.restNames = []; this.restIndexes = []; this.typeOperand = false; this.aliasParams = []; this.inferCollecting = false; this.inferNames = []; this.inferVisible = []; this.mappedKey = ""; this.generatorBody = false; this.scopeNames = []; this.scopeTypes = []; this.pendingNames = []; this.pendingTypes = []; this.jsonAt = 0; this.jsonClasses = []; this.jsonParsers = [];
     if (tokens.length == 0) {
       this.tokens.push(new ParserToken("eof", "", 0, 1, 1, 0, 1, 1));
       this.report("La entrada de tokens necesita un eof final");
@@ -275,6 +275,12 @@ export class Parser {
       }
     }
     for (const objectType of this.objectTypes) this.edge(program, EdgeRole.Statements, objectType);
+    // #415: cada import("…") carga su módulo desde el principio (el grafo es estático).
+    let loaded: string[] = [];
+    for (const source of this.dynamicSources) if (!loaded.includes(source.lexeme)) {
+      loaded.push(source.lexeme); const load: number = this.add(NodeKind.ImportDeclaration, source, source);
+      this.attr(load, AttributeKind.Source, source.lexeme); this.attr(load, AttributeKind.Form, "dynamicLoad"); this.edge(program, EdgeRole.Statements, load);
+    }
     this.setEnd(program, this.peek(0));
     return new ParseResult(program, this.nodes, this.diagnostics);
   }
@@ -854,6 +860,14 @@ export class Parser {
       this.setEnd(result, terminated ? this.terminator() : this.previous()); return result;
     }
     const keyword: ParserToken = this.take(); const name: ParserToken = this.expect("identifier");
+    // #415: const m = await import("./x") es un import * as m local (el módulo se carga al principio).
+    if (keyword.kind == "const" && this.check("=") && this.peek(1).kind == "await" && this.peek(2).kind == "import" && this.peek(3).kind == "(" && this.peek(4).kind == "string" && this.peek(5).kind == ")") {
+      this.take(); this.take(); this.take(); this.take(); const source: ParserToken = this.take(); this.take();
+      const declaration: number = this.add(NodeKind.ImportDeclaration, keyword, source); this.attr(declaration, AttributeKind.Source, source.lexeme); this.attr(declaration, AttributeKind.Form, "dynamic");
+      const item: number = this.add(NodeKind.ImportSpecifier, name, name);
+      this.attr(item, AttributeKind.Imported, "*"); this.attr(item, AttributeKind.Local, name.lexeme); this.attr(item, AttributeKind.Form, "namespace"); this.edge(declaration, EdgeRole.Specifiers, item);
+      this.dynamicSources.push(source); this.setEnd(declaration, terminated ? this.terminator() : this.previous()); return declaration;
+    }
     const kind: NodeKind = keyword.kind == "using" ? NodeKind.UsingDeclaration : NodeKind.VariableDeclaration;
     const result: number = this.add(kind, keyword, name); this.attr(result, AttributeKind.Name, name.lexeme);
     if (kind == NodeKind.VariableDeclaration) this.attr(result, AttributeKind.Mutable, keyword.kind == "let" ? "true" : "false");
@@ -1834,6 +1848,7 @@ export class Parser {
   }
   primary(): number {
     const token: ParserToken = this.take();
+    if (token.kind == "import" && this.peek(0).kind == "(") { this.reportAt(token, "import() solo se admite como const nombre = await import(\"ruta\") con una ruta literal"); }
     if (token.kind == "template-start") return this.templateLiteral(token);
     // /patrón/flags es new RegExp("patrón", "flags") con el RegExp importado de estatic:regexp.
     if (token.kind == "regex") {
