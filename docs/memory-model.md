@@ -23,7 +23,7 @@ operaciones están permitidas, y qué errores reporta el type-checker.
 | Préstamo mutable (legacy) | `Mut<T>`, `MutRef<T>` | `T&` | sí (deprecated pre-V22) | Sin E deprecation, evitar |
 | Smart ptr shared (deprecated) | `Rc<T>` | (warning E4404) | sí | Migrar a `ptr<T>` |
 | Smart ptr shared (legacy) | `Unq<T>` | `std::unique_ptr<T>` | sí | Equivalente a `ptr<T>`, evitar |
-| Shared con cycle break | `weak<T>` | **NO IMPLEMENTADO** | — | Mencionado en E4404 pero no existe aún |
+| Referencia débil | `weak<T>` (`T~`) | `std::weak_ptr<T>` | sí | #244: no mantiene vivo el objeto; `w.deref()` da `rc<T> \| undefined` |
 
 ### Sintaxis estilo C++
 
@@ -38,6 +38,7 @@ tipo de la tabla, así que el resultado (IR y C++) es idéntico:
 | `const T*` | `constPtr<T>` |
 | `T^` | `rc<T>` |
 | `const T^` | `constRc<T>` |
+| `T~` | `weak<T>` |
 
 ```ts
 function mover(p: Punto&, dx: number): void { p.x = p.x + dx; }
@@ -148,7 +149,22 @@ crecer(a);                        // presta el objeto apuntado
   valor no se convierte solo en un `rc<T>`.
 - `rc<T>` → `constRc<T>` sí; al revés no.
 - Se guarda en campos, arrays y Maps, y se copia sin `move`.
-- El objeto se libera con el último `rc`. Para romper ciclos: `weak<T>` (#244).
+- El objeto se libera con el último `rc` (como tarde, al salir de la función
+  donde quedó el último temporal). Para romper ciclos: `weak<T>`.
+
+### 4c. `weak<T>`: referencia débil (#244)
+
+```ts
+class Padre { hijos: Hijo[] = []; }
+class Hijo { padre: Padre~; constructor(p: Padre~) { this.padre = p; } }
+const p: Padre^ = new Padre();
+p.hijos.push(new Hijo(p));          // el hijo no mantiene vivo al padre
+const arriba = p.hijos[0].padre.deref();   // rc<Padre> | undefined
+if (arriba !== undefined) print(arriba.hijos.length);
+```
+
+- Un `weak<T>` solo se crea desde un `rc<T>` y no da acceso directo al objeto:
+  `deref()` lo sube a `rc<T>` si sigue vivo.
 
 ### 5. `Unq<T>`, `Mut<T>`, `MutRef<T>` son legacy pre-V22
 
@@ -173,7 +189,6 @@ pero semánticamente equivalentes a `ptr<T>`, `ref<T>`, `constRef<T>`.
   aliasing y aplica non-lexical lifetimes conservadores dentro de la función;
   lo que deba vivir más se mueve a su nuevo dueño. Ver la tabla de rechazos
   de [`LIMITATIONS.md`](../LIMITATIONS.md).
-- **`weak<T>`**: referencias débiles sobre `rc<T>` (#244).
 - **Punteros vacíos**: `ptr<T>` nunca vacío y `Optional<ptr<T>>` con
   `take()` (#246).
 - **Runtime nativo**: el modelo del lenguaje no elimina los riesgos de vida

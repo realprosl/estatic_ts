@@ -29,6 +29,7 @@ public:
   if(k=="enum"||k=="readonly")return type(a.at(0));
   if(k=="ptr"||k=="constPtr")return "std::unique_ptr<"+S(k=="constPtr"?"const ":"")+type(a.at(0))+">";
   if(k=="rc"||k=="constRc")return "std::shared_ptr<"+S(k=="constRc"?"const ":"")+type(a.at(0))+">";
+  if(k=="weak")return "std::weak_ptr<"+type(a.at(0))+">";
   if(k=="ref"||k=="constRef")return S(k=="constRef"?"const ":"")+type(a.at(0))+"*";
   if(k=="array")return "std::vector<"+elementType(a.at(0))+">";
   if(k=="fixedArray")return "std::array<"+type(a.at(0))+","+n(s.length)+">";
@@ -81,7 +82,7 @@ public:
   return "static_cast<"+type(id)+">("+text+")";
  }
  S convert(const S& value,int from,int to){if(from==to)return value;if(p.types.at(to)=="never")return "ets::Never{}";const auto& a=shape(from);const auto& b=shape(to);S T=type(to);
-  if(a.kind=="rc"&&b.kind=="constRc")return T+"("+value+")";
+  if(a.kind=="rc"&&(b.kind=="constRc"||b.kind=="weak"))return T+"("+value+")";
   // Un literal de tipo se materializa como su primitivo: el valor concreto
   // ya lo garantiza el checker, asi que la conversion es la identidad.
   if(a.kind=="literal")return convert(value,a.discriminatorType,to);
@@ -262,7 +263,7 @@ S Generator::body(const Function& f,int id){
  return signature(f,id)+" {\n"+join(out,"\n")+"\n}";
 }
 S Generator::declarations(){std::set<int> done,active;V<S> out;std::function<void(int)> emit,dependency;
- dependency=[&](int id){const auto& s=shape(id);if(in(s.kind,{"ptr","constPtr","rc","constRc","ref","constRef","function"}))return;if(record(id)||sum(id))emit(id);else for(int x:s.arguments)dependency(x);};
+ dependency=[&](int id){const auto& s=shape(id);if(in(s.kind,{"ptr","constPtr","rc","constRc","weak","ref","constRef","function"}))return;if(record(id)||sum(id))emit(id);else for(int x:s.arguments)dependency(x);};
  emit=[&](int id){if(done.contains(id))return;if(active.contains(id))throw Error("Ciclo de layout por valor en tipos IR");active.insert(id);const auto& s=shape(id);S fields;
   if(interface(id))fields=interfaceVariant(id)+" data;";
   else if(record(id)){for(int x:s.fields)dependency(x);S visits;for(int k=0;k<int(s.fields.size());k++){fields+="ets::ir::Slot<"+type(s.fields[k])+"> f"+n(k)+";";visits+="f("+quote(k<int(s.names.size())?s.names[k]:"f"+n(k))+",f"+n(k)+");";}fields+="template<class F>void ets_fields(F&& f){"+visits+"}template<class F>void ets_fields(F&& f)const{"+visits+"}";}
@@ -273,6 +274,7 @@ S Generator::declarations(){std::set<int> done,active;V<S> out;std::function<voi
 }
 S Generator::runtimeCall(const Function& f,const Instruction& i){const auto& c=p.contracts.at(i.contract);if(c.capability.empty()||c.effects.empty())return fail("Contrato runtime ausente",i.source);
  auto a=[&](int k,bool consume=true){return operand(f,i,k,consume);};auto args=[&](int start=0){V<S> out;for(int k=start;k<int(i.operands.size());k++){S value=a(k);if(in(shape(f.values.at(i.operands[k])).kind,{"ref","constRef"}))value="(*("+value+"))";out.push_back(value);}return join(out);};S T=type(i.typeId);
+ if(c.name=="weak.deref")return "([&](){auto alive=("+args()+").lock();return alive?"+T+"::some(std::move(alive)):"+T+"::none();}())";
  if(c.name.starts_with("bytes.")){result.headers.insert("runtime/ets_bytes.hpp");return "ets::bytes::"+c.name.substr(6)+"<"+T+">("+args()+")";}
  if(c.name.starts_with("builtin.")){
   S name=c.name.substr(8);result.libuv=result.libuv||backend_libuv.contains(name);result.tls=result.tls||backend_tls.contains(name);result.curl=result.curl||backend_curl.contains(name);result.ioUring=result.ioUring||backend_ioUring.contains(name);

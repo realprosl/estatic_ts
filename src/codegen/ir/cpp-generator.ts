@@ -27,6 +27,7 @@ export class IrCppGenerator {
       case "enum": return t(a[0]);
       case "ptr": case "constPtr": return `std::unique_ptr<${s.kind==="constPtr"?"const ":""}${t(a[0])}>`;
       case "rc": case "constRc": return `std::shared_ptr<${s.kind==="constRc"?"const ":""}${t(a[0])}>`;
+      case "weak": return `std::weak_ptr<${t(a[0])}>`;
       case "ref": case "constRef": return `${s.kind==="constRef"?"const ":""}${t(a[0])}*`;
       case "readonly": return t(a[0]);
       case "array": return `std::vector<${this.elementType(a[0])}>`;
@@ -128,7 +129,7 @@ export class IrCppGenerator {
     if(this.project.types[to]==="never")return "ets::Never{}";
     if(from===to)return value;
     const a=this.shape(from), b=this.shape(to), T=this.type(to);
-    if(a.kind==="rc"&&b.kind==="constRc")return `${T}(${value})`;
+    if(a.kind==="rc"&&["constRc","weak"].includes(b.kind))return `${T}(${value})`;
     // Un literal de tipo se materializa como su primitivo: el valor concreto
     // ya lo garantiza el checker, asi que la conversion es la identidad.
     if(a.kind==="literal")return this.convert(value,a.discriminatorType,to);
@@ -407,7 +408,7 @@ export class IrCppGenerator {
       // Una inicialización contigua de un temporal de un solo uso lo mueve (como los otros dos generadores).
       const uses=new Map<number,number>();for(const bb of f.blocks){for(const x of bb.instructions)for(const v of x.operands)uses.set(v,(uses.get(v)??0)+1);if(bb.value>=0)uses.set(bb.value,(uses.get(bb.value)??0)+1);}
       const previous=(at:number)=>{let k=at-1;while(k>=0&&b.instructions[k].op==="endBorrow")k--;return k;};
-      const lines=b.instructions.map((i,at)=>i.op==="store"&&i.operands.length===1&&uses.get(i.operands[0])===1&&previous(at)>=0&&b.instructions[previous(at)].result===i.operands[0]&&["ArrayBuffer","DataView","Int8Array","Uint8Array","Int16Array","Uint16Array","Int32Array","Uint32Array","Float32Array","Float64Array"].includes(this.project.types[f.values[i.operands[0]]])?`${this.place(f,i.place)}.set(v${i.operands[0]}.take());`:this.instruction(f,i,k));const ret=f.asynchronous||f.generator?"co_return":"return";
+      const lines=b.instructions.map((i,at)=>i.op==="store"&&i.operands.length===1&&uses.get(i.operands[0])===1&&previous(at)>=0&&b.instructions[previous(at)].result===i.operands[0]&&(["ArrayBuffer","DataView","Int8Array","Uint8Array","Int16Array","Uint16Array","Int32Array","Uint32Array","Float32Array","Float64Array"].includes(this.project.types[f.values[i.operands[0]]])||["rc","constRc"].includes(this.shape(f.values[i.operands[0]]).kind))?`${this.place(f,i.place)}.set(v${i.operands[0]}.take());`:this.instruction(f,i,k));const ret=f.asynchronous||f.generator?"co_return":"return";
       switch(b.terminator) {
         case "jump":lines.push(`goto b${b.targets[0]};`);break;
         case "branch":lines.push(`if(v${b.value}.get())goto b${b.targets[0]};else goto b${b.targets[1]};`);break;
@@ -427,7 +428,7 @@ export class IrCppGenerator {
   }
   declarations():string {
     const done=new Set<number>(),active=new Set<number>(),out:string[]=[];
-    const dependency=(id:number):void=>{const s=this.shape(id);if(["ptr","constPtr","rc","constRc","ref","constRef","function"].includes(s.kind))return;if(this.record(id)||sumKinds.has(s.kind))emit(id);else for(const a of s.arguments)dependency(a);};
+    const dependency=(id:number):void=>{const s=this.shape(id);if(["ptr","constPtr","rc","constRc","weak","ref","constRef","function"].includes(s.kind))return;if(this.record(id)||sumKinds.has(s.kind))emit(id);else for(const a of s.arguments)dependency(a);};
     const emit=(id:number):void=>{
       if(done.has(id))return;if(active.has(id))this.fail("Ciclo de layout por valor en tipos IR");active.add(id);const s=this.shape(id);
       if(this.interface(id))out.push(`struct ir_t${id}{${this.interfaceVariant(id)} data;bool operator==(const ir_t${id}&)const=default;};`);

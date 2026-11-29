@@ -330,8 +330,8 @@ Los lifetimes explícitos y los préstamos devueltos o guardados están
 **rechazados por diseño** (ver la tabla de rechazos): la propiedad se
 transfiere con `move`. Siguen pendientes:
 
-- **`Rc<T>`** (shared ownership): deprecado en V22; lo sustituye `rc<T>`
-  (`T^`, #243). Falta `weak<T>` (#244) para romper ciclos.
+- **`Rc<T>`** (shared ownership): deprecado en V22; lo sustituyen `rc<T>`
+  (`T^`, #243) y `weak<T>` (`T~`, #244) para romper ciclos.
 - **Nullable ptr explícito**: `let p: ptr<T> = null` no se admite
   todavía. El estado vacío se obtiene únicamente vía `move()`. Diseño
   propuesto: `ptr<T>` nunca vacío y `Optional<ptr<T>>` con `take()` (#246).
