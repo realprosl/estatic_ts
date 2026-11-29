@@ -163,6 +163,7 @@ return `std::function<${this.cppTypeId(a[a.length-1])}(${_cppLoop62Result.join("
       }
       case "Promise": this.headers.add("runtime/ets_async.hpp");this.backends.libuv=true;return `ets::Task<${this.cppTypeId(a[0])}>`;
       case "Generator": this.headers.add("runtime/ets_generator.hpp");return `ets::Generator<${this.cppTypeId(a[0])}>`;
+      case "AsyncGenerator": this.headers.add("runtime/ets_async_generator.hpp");return `ets::AsyncGenerator<${this.cppTypeId(a[0])}>`;
       case "Map": case "Set": {
 let _cppLoop76Result:string[]=[];
 const _cppLoop76Input:number[]=a;
@@ -756,7 +757,7 @@ return sumKinds.includes(s.kind)&&_cppLoop52Result;}
   }
   findDefinition(f:constRef<IrFunction>,value:number):IrInstruction {for(const b of f.blocks)for(const i of b.instructions)if(i.result==value)return i;this.fail("Temporal sin definición",f.source);return new IrInstruction("",-1,-1,f.source);}
   signature(f:constRef<IrFunction>,index:number):string {
-    const ret=f.asynchronous&&this.shape(f.returns).kind!="Promise"?`ets::Task<${this.cppTypeId(f.bodyReturns)}>`:this.cppTypeId(f.returns);
+    const ret=f.asynchronous&&!["Promise","AsyncGenerator"].includes(this.shape(f.returns).kind)?`ets::Task<${this.cppTypeId(f.bodyReturns)}>`:this.cppTypeId(f.returns);
     if(f.asynchronous){this.headers.add("runtime/ets_async.hpp");this.backends.libuv=true;}
     {
 let _cppLoop24Result:string[]=[];
@@ -1050,6 +1051,7 @@ _cppLoop66Result.push(this.runtimeArgument(f,i,k));continue;
 let  T=this.cppTypeId(i.typeId);
   // #241: ets::bytes::NOMBRE<R>(argumentos), con R el tipo del resultado.
   // #244: w.deref(): el rc si el objeto sigue vivo.
+  if(c.name=="AsyncGenerator.next"){this.headers.add("runtime/ets_async_generator.hpp");return `ets::async_generator_next(${this.runtimeArguments(f,i)})`;}
   if(c.name=="weak.deref")return `([&](){auto alive=(${this.runtimeArguments(f,i)}).lock();return alive?${T}::some(std::move(alive)):${T}::none();}())`;
   if(c.name.startsWith("weakcoll.")){this.headers.add("runtime/ets_weak.hpp");return `ets::weakcoll::${c.name.slice(9,c.name.length)}<${T}>(${this.runtimeArguments(f,i)})`;}
   if(c.name.startsWith("bytes.")){this.headers.add("runtime/ets_bytes.hpp");return `ets::bytes::${c.name.slice(6,c.name.length)}<${T}>(${this.runtimeArguments(f,i)})`;}

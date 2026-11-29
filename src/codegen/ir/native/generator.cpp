@@ -44,6 +44,7 @@ public:
   if(k=="Result"){result.headers.insert("runtime/ets_async.hpp");result.libuv=true;return p.types.at(a.at(1))=="string"?"ets::Result<"+type(a.at(0))+">":"ets::Result<"+type(a.at(0))+","+type(a.at(1))+">";}
   if(k=="Promise"){result.headers.insert("runtime/ets_async.hpp");result.libuv=true;return "ets::Task<"+type(a.at(0))+">";}
   if(k=="Generator"){result.headers.insert("runtime/ets_generator.hpp");return "ets::Generator<"+type(a.at(0))+">";}
+  if(k=="AsyncGenerator"){result.headers.insert("runtime/ets_async_generator.hpp");result.libuv=true;return "ets::AsyncGenerator<"+type(a.at(0))+">";}
   if(k=="Map"||k=="Set")return "ets::"+k+"<"+types(a)+">";
   if(k=="iterator")return "std::size_t";
   if(k=="parameter")return "std::monostate";
@@ -217,7 +218,7 @@ S Generator::instruction(const Function& f,const Instruction& i,int block){
  if(v.empty())return fail("Capacidad C++ no soportada: "+op,i.source);
  return i.result>=0?"v"+n(i.result)+".set("+v+");":v+";";
 }
-S Generator::signature(const Function& f,int id){S ret=f.asynchronous&&shape(f.returns).kind!="Promise"?"ets::Task<"+type(f.bodyReturns)+">":type(f.returns);if(f.asynchronous){result.headers.insert("runtime/ets_async.hpp");result.libuv=true;}V<S> args;for(int k=0;k<int(f.captureTypes.size());k++)args.push_back(type(f.captureTypes[k])+(f.captureModes.at(k)=="reference"?"*":"")+" c"+n(k));for(int k=0;k<int(f.parameterTypes.size());k++)args.push_back(parameterType(f.parameterTypes[k])+" a"+n(k));return ret+" ir_f"+n(id)+"("+join(args)+")";}
+S Generator::signature(const Function& f,int id){S ret=f.asynchronous&&!in(shape(f.returns).kind,{"Promise","AsyncGenerator"})?"ets::Task<"+type(f.bodyReturns)+">":type(f.returns);if(f.asynchronous){result.headers.insert("runtime/ets_async.hpp");result.libuv=true;}V<S> args;for(int k=0;k<int(f.captureTypes.size());k++)args.push_back(type(f.captureTypes[k])+(f.captureModes.at(k)=="reference"?"*":"")+" c"+n(k));for(int k=0;k<int(f.parameterTypes.size());k++)args.push_back(parameterType(f.parameterTypes[k])+" a"+n(k));return ret+" ir_f"+n(id)+"("+join(args)+")";}
 S Generator::body(const Function& f,int id){
  // @cpp_native: la función sin cuerpo llama al símbolo C++ indicado.
  for(const auto& a:p.annotationRecords){
@@ -276,6 +277,7 @@ S Generator::declarations(){std::set<int> done,active;V<S> out;std::function<voi
 }
 S Generator::runtimeCall(const Function& f,const Instruction& i){const auto& c=p.contracts.at(i.contract);if(c.capability.empty()||c.effects.empty())return fail("Contrato runtime ausente",i.source);
  auto a=[&](int k,bool consume=true){return operand(f,i,k,consume);};auto args=[&](int start=0){V<S> out;for(int k=start;k<int(i.operands.size());k++){S value=a(k);if(in(shape(f.values.at(i.operands[k])).kind,{"ref","constRef"}))value="(*("+value+"))";out.push_back(value);}return join(out);};S T=type(i.typeId);
+ if(c.name=="AsyncGenerator.next"){result.headers.insert("runtime/ets_async_generator.hpp");return "ets::async_generator_next("+args()+")";}
  if(c.name=="weak.deref")return "([&](){auto alive=("+args()+").lock();return alive?"+T+"::some(std::move(alive)):"+T+"::none();}())";
  if(c.name.starts_with("weakcoll.")){result.headers.insert("runtime/ets_weak.hpp");return "ets::weakcoll::"+c.name.substr(9)+"<"+T+">("+args()+")";}
  if(c.name.starts_with("bytes.")){result.headers.insert("runtime/ets_bytes.hpp");return "ets::bytes::"+c.name.substr(6)+"<"+T+">("+args()+")";}

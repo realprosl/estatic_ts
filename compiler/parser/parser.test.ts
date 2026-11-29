@@ -385,7 +385,10 @@ test("bootstrap parser: function* y yield (#240)", () => {
   assert.deepEqual(result.diagnostics, []);
   assert.equal(result.nodes.find(n => n.kind === "FunctionDeclaration")?.attributes.find(a => a.name === "generator")?.value, "true");
   assert.equal(result.nodes.filter(n => n.kind === "UnaryExpression" && n.attributes.some(a => a.name === "operator" && a.value === "yield")).length, 2);
-  assert.ok(native("async function* g(): Generator<number> { }").diagnostics.some((d: any) => d.message.includes("async function*")));
+  const asyncGenerator = native("async function* g(): AsyncGenerator<number> { await h(); yield 1; }");
+  assert.deepEqual(asyncGenerator.diagnostics, []);
+  const flags = asyncGenerator.nodes.find(n => n.kind === "FunctionDeclaration")?.attributes.filter(a => ["generator","async","isAsync"].includes(a.name) && a.value === "true") ?? [];
+  assert.equal(flags.length, 2);
   const delegated = native("function* g(): Generator<number> { yield* h(); }");
   assert.deepEqual(delegated.diagnostics, []);
   assert.equal(delegated.nodes.filter(n => n.kind === "UnaryExpression" && n.attributes.some(a => a.name === "operator" && a.value === "yield*")).length, 1);

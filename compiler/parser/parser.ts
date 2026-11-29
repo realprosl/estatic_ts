@@ -1074,7 +1074,6 @@ export class Parser {
     if (isAsync) this.expect("function");
     // #240: function* es un generador (yield dentro del cuerpo).
     const generator: boolean = this.accept("*");
-    if (generator && isAsync) this.reportAt(keyword, "async function* todavía no está soportado");
     const decorators: number[] = this.decorators();
     const anonymous: boolean = allowAnonymous && (this.check("(") || this.check("<"));
     const name: ParserToken = anonymous ? this.peek(0) : this.expect("identifier");
