@@ -1624,8 +1624,9 @@ export class Parser {
     const op: ParserToken = this.peek(0);
     // #240: yield valor dentro de un function* (UnaryExpression con operador yield).
     if (this.generatorBody && op.kind == "identifier" && op.lexeme == "yield") {
-      this.take(); if (this.check("*")) { this.report("yield* todavía no está soportado"); this.take(); }
-      const result: number = this.add(NodeKind.UnaryExpression, op, op); this.attr(result, AttributeKind.Operator, "yield");
+      // yield* iterable: entrega uno a uno los valores de otro generador o array.
+      this.take(); const delegated: boolean = this.accept("*");
+      const result: number = this.add(NodeKind.UnaryExpression, op, op); this.attr(result, AttributeKind.Operator, delegated ? "yield*" : "yield");
       const operand: number = this.expression(); this.edge(result, EdgeRole.Operand, operand); this.setEnd(result, this.node(operand).end); return result;
     }
     if (op.kind == "++" || op.kind == "--") {
