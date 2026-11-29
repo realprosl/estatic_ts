@@ -1495,9 +1495,11 @@ export class Parser {
     // Un `&` seguido de otro tipo sigue siendo una interseccion (`A & B`), y un
     // `*` seguido de un operando sigue siendo una multiplicacion (`x as n * 2`).
     //   T^ -> rc<T>   const T^ -> constRc<T>   (#243)
-    while ((this.check("&") || this.check("*") || this.check("^")) && (this.memoryModifierEnd(this.peek(1).kind) || (this.check("^") && this.peek(1).kind == "["))) {
+    while ((this.check("&") || this.check("*") || this.check("^") || this.check("~")) && (this.memoryModifierEnd(this.peek(1).kind) || ((this.check("^") || this.check("~")) && this.peek(1).kind == "["))) {
       const modifier: string = this.take().kind; const pointer: boolean = modifier == "*";
       // Un rc sí puede ir en un array: T^[] es rc<T>[].
+      //   T~ -> weak<T>   (#244)
+      if (modifier == "~") { if (this.constMemory) { this.constMemory = false; this.report("weak<T> no tiene variante const"); } result = "weak<" + result + ">"; if (this.check("[")) return this.typeSuffix(result); continue; }
       if (modifier == "^") { result = (this.constMemory ? "constRc<" : "rc<") + result + ">"; this.constMemory = false; if (this.check("[")) return this.typeSuffix(result); continue; }
       if (this.constMemory) { this.constMemory = false; result = (pointer ? "constPtr<" : "constRef<") + result + ">"; }
       else result = (pointer ? "ptr<" : "ref<") + result + ">";
@@ -1510,7 +1512,7 @@ export class Parser {
   // Tokens que pueden seguir a un `&`/`*` usado como modificador de memoria.
   memoryModifierEnd(kind: string): boolean {
     return kind == ")" || kind == "," || kind == ">" || kind == "=" || kind == ";" || kind == "]" || kind == "|"
-      || kind == "&" || kind == "*" || kind == "^" || kind == "{" || kind == "}" || kind == "newline" || kind == "eof" || kind == "=>"
+      || kind == "&" || kind == "*" || kind == "^" || kind == "~" || kind == "{" || kind == "}" || kind == "newline" || kind == "eof" || kind == "=>"
       || kind == "?" || kind == ":";
   }
   expression(): number {

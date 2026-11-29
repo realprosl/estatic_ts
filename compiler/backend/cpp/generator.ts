@@ -126,6 +126,7 @@ export class IrCppGenerator {
       case "enum": return this.cppTypeId(a[0]);
       case "ptr": case "constPtr": return `std::unique_ptr<${s.kind=="constPtr"?"const ":""}${this.cppTypeId(a[0])}>`;
       case "rc": case "constRc": return `std::shared_ptr<${s.kind=="constRc"?"const ":""}${this.cppTypeId(a[0])}>`;
+      case "weak": return `std::weak_ptr<${this.cppTypeId(a[0])}>`;
       case "ref": case "constRef": return `${s.kind=="constRef"?"const ":""}${this.cppTypeId(a[0])}*`;
       case "readonly": return this.cppTypeId(a[0]);
       case "array": return `std::vector<${this.elementType(a[0])}>`;
@@ -261,7 +262,7 @@ this.headers.add(_cppLoop51Result?"runtime/ets_http_drogon.hpp":"runtime/ets_htt
     if(this.project.types[to]=="never")return "ets::Never{}";
     if(from==to)return value;
     const a=this.shape(from);const  b=this.shape(to);const  T=this.cppTypeId(to);
-    if(a.kind=="rc"&&b.kind=="constRc")return T+"("+value+")";
+    if(a.kind=="rc"&&(b.kind=="constRc"||b.kind=="weak"))return T+"("+value+")";
     // Un literal de tipo se materializa como su primitivo: el valor concreto
     // ya lo garantiza el checker, asi que la conversion es la identidad.
     if(a.kind=="literal")return this.convert(value,a.discriminatorType,to);
@@ -910,7 +911,7 @@ ${[...locals,...values,...awaited,...initialize,"goto b0;",...blocks].join("\n")
 }`;
   }
   layoutDependency(id:number):void {
-    const s=this.shape(id);if(["ptr","constPtr","rc","constRc","ref","constRef","function"].includes(s.kind))return;
+    const s=this.shape(id);if(["ptr","constPtr","rc","constRc","weak","ref","constRef","function"].includes(s.kind))return;
     if(this.record(id)||sumKinds.includes(s.kind))this.layoutEmit(id);else for(const a of s.arguments)this.layoutDependency(a);
   }
   layoutEmit(id:number):void {
@@ -1046,6 +1047,8 @@ _cppLoop66Result.push(this.runtimeArgument(f,i,k));continue;
 }
 let  T=this.cppTypeId(i.typeId);
   // #241: ets::bytes::NOMBRE<R>(argumentos), con R el tipo del resultado.
+  // #244: w.deref(): el rc si el objeto sigue vivo.
+  if(c.name=="weak.deref")return `([&](){auto alive=(${this.runtimeArguments(f,i)}).lock();return alive?${T}::some(std::move(alive)):${T}::none();}())`;
   if(c.name.startsWith("bytes.")){this.headers.add("runtime/ets_bytes.hpp");return `ets::bytes::${c.name.slice(6,c.name.length)}<${T}>(${this.runtimeArguments(f,i)})`;}
   if(c.name.startsWith("builtin.")) {
     const name=c.name.slice(8,c.name.length);
