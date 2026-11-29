@@ -50,6 +50,7 @@ export class IrCppGenerator {
       }
       case "Promise": this.headers.add("runtime/ets_async.hpp");this.backends.libuv=true;return `ets::Task<${t(a[0])}>`;
       case "Generator": this.headers.add("runtime/ets_generator.hpp");return `ets::Generator<${t(a[0])}>`;
+      case "AsyncGenerator": this.headers.add("runtime/ets_async_generator.hpp");return `ets::AsyncGenerator<${t(a[0])}>`;
       case "Map": case "Set": return `ets::${s.kind}<${a.map(t).join(",")}>`;
       case "iterator": return `std::size_t`;
       case "parameter": return "std::monostate"; // unused generic metadata, rejected when an executable slot needs it
@@ -374,7 +375,7 @@ export class IrCppGenerator {
   }
   findDefinition(f:IrFunction,value:number):IrInstruction {for(const b of f.blocks)for(const i of b.instructions)if(i.result===value)return i;return this.fail("Temporal sin definición",f.source);}
   signature(f:IrFunction,index:number):string {
-    const ret=f.asynchronous&&this.shape(f.returns).kind!=="Promise"?`ets::Task<${this.type(f.bodyReturns)}>`:this.type(f.returns);
+    const ret=f.asynchronous&&!["Promise","AsyncGenerator"].includes(this.shape(f.returns).kind)?`ets::Task<${this.type(f.bodyReturns)}>`:this.type(f.returns);
     if(f.asynchronous){this.headers.add("runtime/ets_async.hpp");this.backends.libuv=true;}
     return `${ret} ir_f${index}(${[...f.captureTypes.map((t,k)=>`${this.type(t)}${f.captureModes[k]==="reference"?"*":""} c${k}`),...f.parameterTypes.map((t,k)=>`${this.parameterType(t)} a${k}`)].join(",")})`;
   }

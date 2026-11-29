@@ -24,6 +24,7 @@ export function emitRuntimeCall(g:IrCppGenerator,f:IrFunction,i:IrInstruction):s
   const args=()=>i.operands.map((_,k)=>runtimeArg(k)).join(","), T=g.type(i.typeId);
   // #241: ets::bytes::NOMBRE<R>(argumentos), con R el tipo del resultado.
   // #244: w.deref(): el rc si el objeto sigue vivo.
+  if(c.name==="AsyncGenerator.next"){g.headers.add("runtime/ets_async_generator.hpp");return `ets::async_generator_next(${args()})`;}
   if(c.name==="weak.deref")return `([&](){auto alive=(${args()}).lock();return alive?${T}::some(std::move(alive)):${T}::none();}())`;
   if(c.name.startsWith("weakcoll.")){g.headers.add("runtime/ets_weak.hpp");return `ets::weakcoll::${c.name.slice(9)}<${T}>(${args()})`;}
   if(c.name.startsWith("bytes.")){g.headers.add("runtime/ets_bytes.hpp");return `ets::bytes::${c.name.slice(6)}<${T}>(${args()})`;}
