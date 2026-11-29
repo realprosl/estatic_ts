@@ -16,8 +16,8 @@ public:
  bool interface(int id)const{return in(shape(id).kind,{"interface","intersection"})&&!shape(id).methods.empty();}
  V<int> choices(int id)const{return shape(id).kind=="union"?shape(id).variants:shape(id).arguments;}
  bool numeric(int id)const{return shape(id).numericKind!="none";}
- int inner(int id)const{const auto& s=shape(id);return in(s.kind,{"ref","constRef","ptr","constPtr","readonly"})?s.arguments.at(0):id;}
- S deref(const S& value,int id)const{return in(shape(id).kind,{"ref","constRef","ptr","constPtr"})?"(*("+value+"))":value;}
+ int inner(int id)const{const auto& s=shape(id);return in(s.kind,{"ref","constRef","ptr","constPtr","readonly","rc","constRc"})?s.arguments.at(0):id;}
+ S deref(const S& value,int id)const{return in(shape(id).kind,{"ref","constRef","ptr","constPtr","rc","constRc"})?"(*("+value+"))":value;}
  void httpServer(){bool drogon=has(p.annotations,S("cpp_drogon"));for(const auto& a:p.annotationRecords){if(str(get(a,"name"))!="include")continue;const auto& args=get(a,"arguments");if(args.isArray()&&array(args).size()==1&&array(args)[0].isString()&&str(array(args)[0])=="runtime/lib/http/drogon.hpp")drogon=true;}result.headers.insert(drogon?"runtime/ets_http_drogon.hpp":"runtime/ets_http_httplib.hpp");}
  S types(const V<int>& ids){V<S> out;for(int t:ids)out.push_back(type(t));return join(out);}
  S type(int id){const auto& s=shape(id);const auto& a=s.arguments;const S& k=s.kind;
@@ -28,6 +28,7 @@ public:
   if(k=="literal")return type(s.discriminatorType);
   if(k=="enum"||k=="readonly")return type(a.at(0));
   if(k=="ptr"||k=="constPtr")return "std::unique_ptr<"+S(k=="constPtr"?"const ":"")+type(a.at(0))+">";
+  if(k=="rc"||k=="constRc")return "std::shared_ptr<"+S(k=="constRc"?"const ":"")+type(a.at(0))+">";
   if(k=="ref"||k=="constRef")return S(k=="constRef"?"const ":"")+type(a.at(0))+"*";
   if(k=="array")return "std::vector<"+elementType(a.at(0))+">";
   if(k=="fixedArray")return "std::array<"+type(a.at(0))+","+n(s.length)+">";
@@ -80,6 +81,7 @@ public:
   return "static_cast<"+type(id)+">("+text+")";
  }
  S convert(const S& value,int from,int to){if(from==to)return value;if(p.types.at(to)=="never")return "ets::Never{}";const auto& a=shape(from);const auto& b=shape(to);S T=type(to);
+  if(a.kind=="rc"&&b.kind=="constRc")return T+"("+value+")";
   // Un literal de tipo se materializa como su primitivo: el valor concreto
   // ya lo garantiza el checker, asi que la conversion es la identidad.
   if(a.kind=="literal")return convert(value,a.discriminatorType,to);
@@ -140,8 +142,8 @@ public:
  S body(const Function&,int);
  S declarations();
  bool printable(int id,V<int> history={})const{if(has(history,id))return false;const auto& s=shape(id);// Un literal de tipo se imprime como su primitivo.
-  if(s.kind=="literal"){history.push_back(id);return printable(s.discriminatorType,history);}if(in(s.kind,{"scalar","enum","variant","ptr","constPtr"}))return true;if(in(s.kind,{"ref","constRef","readonly"})){history.push_back(id);return printable(s.arguments.at(0),history);}if(in(s.kind,{"array","tuple","Map","Set","Optional"})){history.push_back(id);for(int t:s.arguments)if(!printable(t,history))return false;return true;}if(sum(id)){history.push_back(id);for(int t:choices(id))if(!printable(t,history))return false;return true;}return false;}
- S output(const S& value,int id){const auto& s=shape(id);if(in(s.kind,{"ref","constRef"}))return output("(*("+value+"))",s.arguments.at(0));if(!printable(id))return fail("Tipo sin contrato de impresión C++: "+p.types.at(id));if(in(s.kind,{"ptr","constPtr"}))return "("+value+").get()";return s.numericKind=="integer"&&s.bits==8?"static_cast<int>("+value+")":value;}
+  if(s.kind=="literal"){history.push_back(id);return printable(s.discriminatorType,history);}if(in(s.kind,{"scalar","enum","variant","ptr","constPtr","rc","constRc"}))return true;if(in(s.kind,{"ref","constRef","readonly"})){history.push_back(id);return printable(s.arguments.at(0),history);}if(in(s.kind,{"array","tuple","Map","Set","Optional"})){history.push_back(id);for(int t:s.arguments)if(!printable(t,history))return false;return true;}if(sum(id)){history.push_back(id);for(int t:choices(id))if(!printable(t,history))return false;return true;}return false;}
+ S output(const S& value,int id){const auto& s=shape(id);if(in(s.kind,{"ref","constRef"}))return output("(*("+value+"))",s.arguments.at(0));if(!printable(id))return fail("Tipo sin contrato de impresión C++: "+p.types.at(id));if(in(s.kind,{"ptr","constPtr","rc","constRc"}))return "("+value+").get()";return s.numericKind=="integer"&&s.bits==8?"static_cast<int>("+value+")":value;}
  const Instruction& definition(const Function& f,int value)const{for(auto& b:f.blocks)for(auto& i:b.instructions)if(i.result==value)return i;throw Error("Temporal sin definición",f.source);}
  void validate();Result generate();
 };
@@ -157,7 +159,7 @@ S Generator::instruction(const Function& f,const Instruction& i,int block){
  else if(op=="dropValue")return "v"+n(i.operands.at(0))+".drop();";
  else if(op=="endBorrow")return "// end statically verified lease "+n(i.lease);
  else if(op=="dropFrame"){S out;for(int x:f.frameValues)out+="v"+n(x)+".drop();\n";for(int x:f.framePlaces)if(f.places.at(x).kind=="local")out+="p"+n(x)+".drop();\n";return out;}
- else if(op=="own")v="std::make_unique<"+type(shape(i.typeId).arguments.at(0))+">("+a(0)+")";
+ else if(op=="own")v=S(in(shape(i.typeId).kind,{"rc","constRc"})?"std::make_shared<":"std::make_unique<")+type(shape(i.typeId).arguments.at(0))+">("+a(0)+")";
  else if(op=="convert")v=convert(a(0),f.values.at(i.operands.at(0)),i.typeId);
  else if(op=="unary"){const auto& s=shape(i.typeId);v=i.text=="-"&&s.numericKind=="integer"?"ets::ir::sub<"+T+">(0,"+a(0)+")":i.text=="~"?"static_cast<"+T+">(~static_cast<"+(s.numericKind=="float"?"std::int64_t":T)+">("+a(0)+"))":"("+i.text+a(0)+")";}
  else if(op=="binary"){static const std::map<S,S> helpers{{"+","add"},{"-","sub"},{"*","mul"},{"/","divide"},{"%","remainder"},{"**","power"},{"<<","shiftLeft"},{">>","shiftRight"}};if(i.text=="**"&&p.types.at(i.typeId)=="bigint")v="ets::bigint_pow("+a(0)+","+a(1)+")";else if(helpers.contains(i.text)&&numeric(i.typeId))v="ets::ir::"+helpers.at(i.text)+"<"+T+">("+a(0)+","+a(1)+")";else if(in(i.text,{"&","|","^"}))v="static_cast<"+T+">(static_cast<std::int64_t>("+a(0)+")"+i.text+"static_cast<std::int64_t>("+a(1)+"))";else v="("+a(0)+" "+i.text+" "+a(1)+")";}
@@ -260,7 +262,7 @@ S Generator::body(const Function& f,int id){
  return signature(f,id)+" {\n"+join(out,"\n")+"\n}";
 }
 S Generator::declarations(){std::set<int> done,active;V<S> out;std::function<void(int)> emit,dependency;
- dependency=[&](int id){const auto& s=shape(id);if(in(s.kind,{"ptr","constPtr","ref","constRef","function"}))return;if(record(id)||sum(id))emit(id);else for(int x:s.arguments)dependency(x);};
+ dependency=[&](int id){const auto& s=shape(id);if(in(s.kind,{"ptr","constPtr","rc","constRc","ref","constRef","function"}))return;if(record(id)||sum(id))emit(id);else for(int x:s.arguments)dependency(x);};
  emit=[&](int id){if(done.contains(id))return;if(active.contains(id))throw Error("Ciclo de layout por valor en tipos IR");active.insert(id);const auto& s=shape(id);S fields;
   if(interface(id))fields=interfaceVariant(id)+" data;";
   else if(record(id)){for(int x:s.fields)dependency(x);S visits;for(int k=0;k<int(s.fields.size());k++){fields+="ets::ir::Slot<"+type(s.fields[k])+"> f"+n(k)+";";visits+="f("+quote(k<int(s.names.size())?s.names[k]:"f"+n(k))+",f"+n(k)+");";}fields+="template<class F>void ets_fields(F&& f){"+visits+"}template<class F>void ets_fields(F&& f)const{"+visits+"}";}

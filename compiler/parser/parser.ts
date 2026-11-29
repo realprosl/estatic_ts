@@ -1390,7 +1390,7 @@ export class Parser {
     if (this.check("const")) {
       const keyword: ParserToken = this.take(); this.constMemory = true;
       const constant: string = this.typeInner();
-      if (this.constMemory) { this.constMemory = false; this.reportAt(keyword, "'const' en un tipo requiere '&' (constRef) o '*' (constPtr)"); }
+      if (this.constMemory) { this.constMemory = false; this.reportAt(keyword, "'const' en un tipo requiere '&' (constRef), '*' (constPtr) o '^' (constRc)"); }
       return constant;
     }
     if (this.check("{")) return this.typeSuffix(this.objectType());
@@ -1494,8 +1494,11 @@ export class Parser {
     //   T& -> ref<T>   T* -> ptr<T>   (con const delante: constRef / constPtr)
     // Un `&` seguido de otro tipo sigue siendo una interseccion (`A & B`), y un
     // `*` seguido de un operando sigue siendo una multiplicacion (`x as n * 2`).
-    while ((this.check("&") || this.check("*")) && this.memoryModifierEnd(this.peek(1).kind)) {
-      const pointer: boolean = this.take().kind == "*";
+    //   T^ -> rc<T>   const T^ -> constRc<T>   (#243)
+    while ((this.check("&") || this.check("*") || this.check("^")) && (this.memoryModifierEnd(this.peek(1).kind) || (this.check("^") && this.peek(1).kind == "["))) {
+      const modifier: string = this.take().kind; const pointer: boolean = modifier == "*";
+      // Un rc sí puede ir en un array: T^[] es rc<T>[].
+      if (modifier == "^") { result = (this.constMemory ? "constRc<" : "rc<") + result + ">"; this.constMemory = false; if (this.check("[")) return this.typeSuffix(result); continue; }
       if (this.constMemory) { this.constMemory = false; result = (pointer ? "constPtr<" : "constRef<") + result + ">"; }
       else result = (pointer ? "ptr<" : "ref<") + result + ">";
     }
@@ -1507,7 +1510,7 @@ export class Parser {
   // Tokens que pueden seguir a un `&`/`*` usado como modificador de memoria.
   memoryModifierEnd(kind: string): boolean {
     return kind == ")" || kind == "," || kind == ">" || kind == "=" || kind == ";" || kind == "]" || kind == "|"
-      || kind == "&" || kind == "*" || kind == "{" || kind == "}" || kind == "newline" || kind == "eof" || kind == "=>"
+      || kind == "&" || kind == "*" || kind == "^" || kind == "{" || kind == "}" || kind == "newline" || kind == "eof" || kind == "=>"
       || kind == "?" || kind == ":";
   }
   expression(): number {
