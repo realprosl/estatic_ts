@@ -43,7 +43,7 @@ test("binder: builtin declarations stay synchronized with canonical d.ts",()=>{c
   // El binder si lo registra como builtin, asi que se excluye aqui en lugar de
   // anadirlo al d.ts. Lo mismo con `String` (String(x), String.fromCharCode), `Symbol` (#221),
   // `BigInt` (#237) y ArrayBuffer, DataView y los typed arrays (#241).
-  const standard=["Promise","undefined","String","Symbol","Array","Object","BigInt","ArrayBuffer","DataView","Int8Array","Uint8Array","Int16Array","Uint16Array","Int32Array","Uint32Array","Float32Array","Float64Array"];
+  const standard=["Promise","undefined","String","Symbol","Array","Object","BigInt","ArrayBuffer","DataView","Int8Array","Uint8Array","Int16Array","Uint16Array","Int32Array","Uint32Array","Float32Array","Float64Array","WeakRef","WeakMap","WeakSet"];
   assert.deepEqual(g.symbols.filter((s:any)=>s.kind==="builtin"&&!standard.includes(s.name)).map((s:any)=>s.name).sort(),names);});
 test("binder: import aliases connect to original declarations",()=>{const g=bind('import {x as local} from "./lib"; print(local);',0,{"lib.ets":"export const x=1;"});const target=targets(g,"local")[0];assert.equal(target.name,"x");assert.equal(basename(g.files[target.module].file),"lib.ets");});
 test("binder: default named/anonymous/expression exports preserve their identities",()=>{for(const lib of ['export default function f():number{return 1;}','export default function():number{return 1;}','export default class {x:number=1;}','export default 2;']){const g=bind('import value from "./lib"; print(value);',0,{"lib.ets":lib});assert.equal(refs(g,"value").length,1);assert.equal(g.exports.filter((e:any)=>e.name==="default").length,1);}});

@@ -166,6 +166,25 @@ if (arriba !== undefined) print(arriba.hijos.length);
 - Un `weak<T>` solo se crea desde un `rc<T>` y no da acceso directo al objeto:
   `deref()` lo sube a `rc<T>` si sigue vivo.
 
+### 4d. `WeakRef`, `WeakMap` y `WeakSet` (#239)
+
+Los de TypeScript, sobre `rc`/`weak` (no hay GC):
+
+```ts
+class Clave { id: number = 0; }
+const cache = new WeakMap<Clave, string>();   // claves rc<Clave>
+const vistos = new WeakSet<Clave>();
+const k: Clave^ = new Clave();
+cache.set(k, "datos"); vistos.add(k);
+const d: WeakRef<Clave> = new WeakRef(k);     // WeakRef<T> es weak<T>
+```
+
+- La clave tiene que ser una clase y se pasa como `rc<K>`; la colección guarda
+  un `weak<K>`, así que no mantiene vivo el objeto.
+- Las entradas de objetos liberados se limpian de forma perezosa, en cada
+  operación. Como en JavaScript, no se recorren ni tienen `size`.
+- `set` devuelve `void` (en TypeScript devuelve la colección).
+
 ### 5. `Unq<T>`, `Mut<T>`, `MutRef<T>` son legacy pre-V22
 
 Aceptados por el type-checker (línea ~1360) sin error de deprecation,

@@ -127,6 +127,8 @@ export class IrCppGenerator {
       case "ptr": case "constPtr": return `std::unique_ptr<${s.kind=="constPtr"?"const ":""}${this.cppTypeId(a[0])}>`;
       case "rc": case "constRc": return `std::shared_ptr<${s.kind=="constRc"?"const ":""}${this.cppTypeId(a[0])}>`;
       case "weak": return `std::weak_ptr<${this.cppTypeId(a[0])}>`;
+      case "WeakMap": this.headers.add("runtime/ets_weak.hpp");return `ets::WeakMap<${this.cppTypeId(a[0])},${this.cppTypeId(a[1])}>`;
+      case "WeakSet": this.headers.add("runtime/ets_weak.hpp");return `ets::WeakSet<${this.cppTypeId(a[0])}>`;
       case "ref": case "constRef": return `${s.kind=="constRef"?"const ":""}${this.cppTypeId(a[0])}*`;
       case "readonly": return this.cppTypeId(a[0]);
       case "array": return `std::vector<${this.elementType(a[0])}>`;
@@ -1049,6 +1051,7 @@ let  T=this.cppTypeId(i.typeId);
   // #241: ets::bytes::NOMBRE<R>(argumentos), con R el tipo del resultado.
   // #244: w.deref(): el rc si el objeto sigue vivo.
   if(c.name=="weak.deref")return `([&](){auto alive=(${this.runtimeArguments(f,i)}).lock();return alive?${T}::some(std::move(alive)):${T}::none();}())`;
+  if(c.name.startsWith("weakcoll.")){this.headers.add("runtime/ets_weak.hpp");return `ets::weakcoll::${c.name.slice(9,c.name.length)}<${T}>(${this.runtimeArguments(f,i)})`;}
   if(c.name.startsWith("bytes.")){this.headers.add("runtime/ets_bytes.hpp");return `ets::bytes::${c.name.slice(6,c.name.length)}<${T}>(${this.runtimeArguments(f,i)})`;}
   if(c.name.startsWith("builtin.")) {
     const name=c.name.slice(8,c.name.length);
