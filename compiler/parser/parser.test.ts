@@ -368,7 +368,10 @@ test("bootstrap parser: index signatures (#232)", () => {
   const result = native("interface C { [k: string]: number } type D = { [i: number]: string };");
   assert.deepEqual(result.diagnostics, []);
   assert.deepEqual(result.nodes.filter(n => n.kind === "TypeAliasDeclaration").map(n => n.attributes.find(a => a.name === "type")?.value), ["Map<string,number>", "Map<number,string>"]);
-  assert.ok(native("interface C { a: number; [k: string]: number }").diagnostics.some((d: any) => d.message.includes("campos fijos y una index signature")));
+  // Con campos fijos, el resto de claves va al campo oculto #resto (#232).
+  const mixed = native("interface C { a: number; [k: string]: number }");
+  assert.deepEqual(mixed.diagnostics, []);
+  assert.deepEqual(mixed.nodes.filter(n => n.kind === "InterfaceField").map(n => [n.attributes.find(a => a.name === "name")?.value, n.attributes.find(a => a.name === "type")?.value]), [["a","number"],["#resto","Map<string,number>"]]);
   assert.ok(native("interface C { [k: boolean]: number }").diagnostics.some((d: any) => d.message.includes("tiene que ser string o number")));
 });
 test("bootstrap parser: as const (#234)", () => {

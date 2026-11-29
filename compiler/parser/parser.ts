@@ -1178,7 +1178,7 @@ export class Parser {
     this.skipNewlines();
     if (this.indexSignatureStart()) {
       const signature: string = this.indexSignature(); if (!this.accept(";")) this.accept(","); this.skipNewlines();
-      if (!this.check("}")) this.report("Un tipo objeto con campos fijos y una index signature todavía no está soportado");
+      if (!this.check("}")) this.report("Un tipo objeto con campos fijos y una index signature todavía no está soportado: declara una interface (interface T { campo: X; [k: string]: Y })");
       while (!this.check("}") && !this.check("eof")) this.take();
       this.expect("}"); return signature;
     }
@@ -1262,11 +1262,13 @@ export class Parser {
       this.setEnd(item, this.terminator());
       if (this.current == before) { this.report("Miembro de interface no reconocido"); this.take(); }
     }
-    this.setEnd(result, this.expect("}"));
+    const close: ParserToken = this.expect("}"); this.setEnd(result, close);
     // #232: una interfaz que solo es una index signature es un Record (diccionario).
-    if (indexType != "") {
-      if (members > 0) this.report("Una interfaz con campos fijos y una index signature todavía no está soportada: pon el diccionario en un campo (extra: Record<string, T>)");
-      else { this.setKind(result, NodeKind.TypeAliasDeclaration); this.attr(result, AttributeKind.Type, indexType); }
+    if (indexType != "" && members == 0) { this.setKind(result, NodeKind.TypeAliasDeclaration); this.attr(result, AttributeKind.Type, indexType); }
+    // Con campos fijos, el resto de claves va a un campo oculto #resto (un Map).
+    else if (indexType != "") {
+      const rest: number = this.add(NodeKind.InterfaceField, close, close); this.attr(rest, AttributeKind.Name, "#resto");
+      this.attr(rest, AttributeKind.Type, indexType); this.attr(rest, AttributeKind.Optional, "rest"); this.edge(result, EdgeRole.Fields, rest);
     }
     return result;
   }
