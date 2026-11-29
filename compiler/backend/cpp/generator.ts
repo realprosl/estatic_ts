@@ -1451,7 +1451,8 @@ for(let _cppLoop72Index:number=0;_cppLoop72Index<_cppLoop72Input.length;_cppLoop
 const id:number=_cppLoop72Input[_cppLoop72Index];
 _cppLoop72Result.push(this.project.functions[id].asynchronous?`ets::syncWait(${this.functionName(id)}());`:`${this.functionName(id)}();`);continue;
 }
-const main=`int main(int argc,char** argv){ets_argc=argc;ets_argv=argv;${_cppLoop71Result.join("")}${this.backends.libuv?"ets::defaultEventLoop.drainDetached();":""}${_cppLoop20Result?"ets::defaultEventLoop.run();":""}${_cppLoop72Result.join("")}${this.processIo?"ets::runProcessIo();":""}return 0;}`;
+// #430: el cuerpo corre con ets_run_main, en un hilo con pila grande.
+const main=`static int ets_program(){${_cppLoop71Result.join("")}${this.backends.libuv?"ets::defaultEventLoop.drainDetached();":""}${_cppLoop20Result?"ets::defaultEventLoop.run();":""}${_cppLoop72Result.join("")}${this.processIo?"ets::runProcessIo();":""}return 0;}\nint main(int argc,char** argv){ets_argc=argc;ets_argv=argv;return ets_run_main(ets_program);}`;
     
 let _cppLoop18Result:string[]=[];
 const _cppLoop18Input:IrType[]=this.project.typeDefinitions;

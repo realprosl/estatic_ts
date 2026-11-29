@@ -15,6 +15,7 @@
 
 #include <cstddef>
 #include <cstdlib>
+#include <pthread.h>
 #include <string>
 #include <type_traits>
 #include <variant>
@@ -24,6 +25,24 @@
 
 inline int ets_argc = 0;
 inline char** ets_argv = nullptr;
+
+// El programa corre en un hilo con 512 MiB de pila reservada (#430). La pila
+// principal (8 MiB) no daba para la recursión del C++ generado: el parser de
+// etsc reventaba con unos 90 paréntesis anidados (~87 KB de pila por nivel).
+// La reserva es virtual: solo ocupa memoria la parte que se usa. Si el sistema
+// no deja crear el hilo, el programa corre en el hilo principal.
+inline int ets_run_main(int (*program)()) {
+    pthread_attr_t attributes;
+    if (pthread_attr_init(&attributes) != 0) return program();
+    struct Call { int (*program)(); int status; } call{program, 0};
+    pthread_t thread;
+    const bool started = pthread_attr_setstacksize(&attributes, static_cast<std::size_t>(512) << 20) == 0
+        && pthread_create(&thread, &attributes, [](void* data) -> void* { auto* c = static_cast<Call*>(data); c->status = c->program(); return nullptr; }, &call) == 0;
+    pthread_attr_destroy(&attributes);
+    if (!started) return program();
+    pthread_join(thread, nullptr);
+    return call.status;
+}
 
 // Forward declarations de las primitivas libres; permiten que los structs
 // estilo Node (`ets_process`) las referencien sin importar el orden.
