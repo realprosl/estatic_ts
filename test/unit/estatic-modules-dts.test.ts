@@ -10,7 +10,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
 
 const ROOT = process.cwd();
@@ -28,9 +28,13 @@ function libFiles(directory: string): string[] {
 }
 
 function modules(): string[] {
-  return libFiles(LIB_DIR).map(
+  const libs = libFiles(LIB_DIR).map(
     (file) => "estatic:" + relative(LIB_DIR, file).replace(/\.ts$/, "").replace(/\\/g, "/"),
   );
+  // Bindings de la distribución (#215): runtime/bindings/<nombre>/<nombre>.ts.
+  const bindings = join(ROOT, "runtime/bindings");
+  const names = existsSync(bindings) ? readdirSync(bindings).filter((name) => existsSync(join(bindings, name, name + ".ts"))) : [];
+  return [...libs, ...names.map((name) => "estatic:" + name)];
 }
 
 test("estatic-dts: las declaraciones estan al dia con runtime/lib", () => {
