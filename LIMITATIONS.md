@@ -475,11 +475,6 @@ Estas formas estaban antes en la tabla de rechazos y pasan a implementarse:
 Estas construcciones se rechazan en los dos pipelines por contrato del dialecto,
 no porque falte implementarlas. No son features de TypeScript pendientes:
 
-- **Sobrecargas al estilo TypeScript** (firmas de sobrecarga seguidas de una
-  implementación separada). La firma de la implementación cuenta como
-  candidata extra y la llamada queda ambigua. El idioma del dialecto son
-  **varias declaraciones completas** con la misma firma. Diagnóstico:
-  `Llamada ambigua entre sobrecargas`.
 - **`reduce` con el orden de JavaScript** (`reduce(callback, init)`). El dialecto
   invierte los argumentos: `reduce(init, callback)`.
 - **`Map` y `Set` inmutables.** Un `const m = new Map<…>()` no se puede mutar;

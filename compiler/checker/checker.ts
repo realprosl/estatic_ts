@@ -2365,6 +2365,19 @@ export class NativeChecker {
     }
     let candidates: number[] = [];
     if (sid >= 0 && (this.binding.symbols[sid].module) >= 0 && callableBinding(this.binding.symbols[sid].kind)) candidates = this.binding.symbols[sid].declarations;
+    // #411: sobrecargas al estilo TypeScript: las firmas sin cuerpo son la cara pública y la única con cuerpo, la implementación.
+    let implementation: number = -1;
+    if (candidates.length > 1 && sid >= 0) {
+      let bodiless: number[] = []; let bodied: number[] = []; const owner: number = this.binding.symbols[sid].module;
+      for (const candidate of candidates) {
+        const declaration: AstNode = this.node(owner,candidate); let native: boolean = false;
+        for (const edge of declaration.edges) if (edge.role == EdgeRole.Decorators && ["cpp_native","cppgen"].includes(this.attributeOf(owner,edge.node,AttributeKind.Name))) native = true;
+        const body: number = bindingChild(declaration,EdgeRole.Body);
+        if (declaration.kind == NodeKind.FunctionDeclaration && (body < 0 || this.attributeOf(owner,body,AttributeKind.Form) == "signature") && !native) bodiless.push(candidate); else bodied.push(candidate);
+      }
+      if (bodiless.length > 0 && bodied.length == 1) { implementation = bodied[0]; candidates = bodiless; }
+      else if (bodiless.length > 0 && bodied.length > 1) { this.report(module,id,"Unas firmas de sobrecarga sin cuerpo necesitan una sola implementación"); return "!error"; }
+    }
     if (candidates.length == 0) {
       for (const attr of n.attributes) if (attr.name == AttributeKind.TypeArgument) this.report(module,id,"Los argumentos de tipo requieren una función genérica declarada");
       if (functionClose(callable) < 0) { this.report(module,id,"El valor no es invocable: " + callable); return "!error"; }
@@ -2462,6 +2475,8 @@ export class NativeChecker {
     }
     if (ambiguous) { this.report(module,id,"Llamada ambigua entre sobrecargas"); return "!error"; }
     if (selected < 0) this.report(module,id,"Ninguna firma compatible con los argumentos");
+    // La llamada va a la implementación con su firma (los argumentos y el retorno se convierten).
+    if (implementation >= 0 && selected >= 0) { selected = implementation; this.result.files[module].signatures[id] = this.instantiateMember(receiver,this.signature(ownerModule,implementation)); }
     this.result.files[module].selected[id] = selected;
     if (selected >= 0 && borrowedType(selectedType)) this.report(module,id,"E4203: una instancia genérica no puede retornar un préstamo sin contrato de lifetime");
     if (selected >= 0) {

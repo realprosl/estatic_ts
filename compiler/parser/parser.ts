@@ -1085,7 +1085,8 @@ export class Parser {
     this.typeParameters(result, true); this.parametersInto(result, false, false);
     this.attr(result, AttributeKind.ReturnType, this.returnType(anonymous ? "La función" : "La función '" + name.lexeme + "'"));
     let body: number = -1; const outerGenerator: boolean = this.generatorBody; this.generatorBody = generator;
-    if (this.accept(";")) body = this.add(NodeKind.BlockStatement, this.previous(), this.previous());
+    // Sin cuerpo (`function f(x: T): R;`): una firma, de @cpp_native o de sobrecarga (#411).
+    if (this.accept(";")) { body = this.add(NodeKind.BlockStatement, this.previous(), this.previous()); this.attr(body, AttributeKind.Form, "signature"); }
     else { const open: ParserToken = this.expect("{"); body = this.withPatterns(result, this.block(open)); }
     this.generatorBody = outerGenerator;
     this.edge(result, EdgeRole.Body, body); this.setEnd(result, this.node(body).end); return result;

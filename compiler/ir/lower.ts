@@ -955,6 +955,13 @@ export class IrLowering {
     }
     if (callee >= 0 && this.result.functions[callee].captureTypes.length > 0) { callable = this.closureValue(owner,selected,signature,id); callee = -1; }
     if (callable >= 0) operands = [callable].concat(operands);
+    // #411: sobrecarga al estilo TypeScript: la implementación devuelve la unión y la firma elegida, uno de sus miembros.
+    if (callee >= 0 && callable < 0 && intrinsic == "" && !escape && this.result.functions[callee].returns != typeId && ["sum","union"].includes(this.result.typeDefinitions[this.result.functions[callee].returns].kind)) {
+      const returns: number = this.result.functions[callee].returns;
+      const wide: number = this.emit(this.result.functions[callee].asynchronous ? "taskCreate" : "call",returns,operands,-1,callee,"",id);
+      const p: number = this.local(-1,returns,false,id); this.emit("store",-1,[wide],p,-1,"",id); this.track(p);
+      return this.emit("load",typeId,[],this.projection(p,"checkedView",typeId,-1,-1,id),-1,"",id);
+    }
     const result: number = this.emit(escape ? "backendEscape" : intrinsic != "" ? "intrinsic" : callable >= 0 ? "callIndirect" : callee >= 0 && this.result.functions[callee].asynchronous ? "taskCreate" : "call",typeId,operands,-1,callee,intrinsic,id);
     if (callable >= 0) this.result.functions[this.currentFunction].blocks[this.block].instructions[this.result.functions[this.currentFunction].blocks[this.block].instructions.length-1].signature = this.typeId(signature,id);
     return result;
