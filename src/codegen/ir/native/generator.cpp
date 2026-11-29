@@ -39,6 +39,7 @@ public:
   if(k=="Optional")return "ets::Optional<"+type(a.at(0))+">";
   if(k=="Result"){result.headers.insert("runtime/ets_async.hpp");result.libuv=true;return p.types.at(a.at(1))=="string"?"ets::Result<"+type(a.at(0))+">":"ets::Result<"+type(a.at(0))+","+type(a.at(1))+">";}
   if(k=="Promise"){result.headers.insert("runtime/ets_async.hpp");result.libuv=true;return "ets::Task<"+type(a.at(0))+">";}
+  if(k=="Generator"){result.headers.insert("runtime/ets_generator.hpp");return "ets::Generator<"+type(a.at(0))+">";}
   if(k=="Map"||k=="Set")return "ets::"+k+"<"+types(a)+">";
   if(k=="iterator")return "std::size_t";
   if(k=="parameter")return "std::monostate";
@@ -195,9 +196,11 @@ S Generator::instruction(const Function& f,const Instruction& i,int block){
  }
  else if(op=="resume"){if(p.types.at(i.typeId)=="void")return "// resumed void task";v="await"+n(i.continuation)+".take()";}
  else if(op=="iterator")v="std::size_t{0}";
+ else if(op=="yield")return "co_yield "+a(0)+";";
  else if(op=="iterHasNext"||op=="iterNext"){
   int cursor=i.operands.at(0);const auto& def=definition(f,cursor);const auto& p=f.places.at(def.place);S base=deref(place(f,def.place)+".get()",p.typeId);const auto& s=shape(inner(p.typeId));S position="v"+n(cursor)+".get()++";
-  if(op=="iterHasNext")v="v"+n(cursor)+".get()<("+base+").size()";
+  if(s.kind=="Generator")v=op=="iterHasNext"?"("+base+").advance()":"("+base+").value()";
+  else if(op=="iterHasNext")v="v"+n(cursor)+".get()<("+base+").size()";
   else if(in(s.kind,{"Map","Set"})){bool map=s.kind=="Map";v="([&](){auto it=("+base+").data().begin();std::advance(it,"+position+");return "+(def.text=="keys"?(map?"it->first":"*it"):map?"std::make_tuple(it->first,it->second)":"*it")+";}())";}
   else if(def.text=="keys")v="static_cast<"+T+">("+position+")";
   else if(this->p.types.at(inner(p.typeId))=="string")v="std::string(1,("+base+").at("+position+"))";
@@ -242,7 +245,7 @@ S Generator::body(const Function& f,int id){
    }
    out.push_back(instruction(f,i,k));
   }
-  S ret=f.asynchronous?"co_return":"return";
+  S ret=f.asynchronous||f.generator?"co_return":"return";
   if(b.terminator=="jump")out.push_back("goto b"+n(b.targets.at(0))+";");
   else if(b.terminator=="branch")out.push_back("if(v"+n(b.value)+".get())goto b"+n(b.targets.at(0))+";else goto b"+n(b.targets.at(1))+";");
   else if(b.terminator=="return")out.push_back(ret+(b.value<0?S{}:" v"+n(b.value)+"."+(shape(f.values.at(b.value)).resource?"take":"get")+"()")+";");

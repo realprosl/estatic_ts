@@ -377,6 +377,13 @@ test("bootstrap parser: as const (#234)", () => {
   assert.equal(result.nodes.find(n => n.kind === "AsExpression")?.attributes.find(a => a.name === "targetType")?.value, "[$lit:string=x,$lit:number=1,$lit:boolean=true]");
   assert.ok(native("const v = 1; const a = [v] as const;").diagnostics.some((d: any) => d.message.includes("'as const' solo admite literales")));
 });
+test("bootstrap parser: function* y yield (#240)", () => {
+  const result = native("function* g(): Generator<number> { yield 1; yield 2 + 3; }");
+  assert.deepEqual(result.diagnostics, []);
+  assert.equal(result.nodes.find(n => n.kind === "FunctionDeclaration")?.attributes.find(a => a.name === "generator")?.value, "true");
+  assert.equal(result.nodes.filter(n => n.kind === "UnaryExpression" && n.attributes.some(a => a.name === "operator" && a.value === "yield")).length, 2);
+  assert.ok(native("async function* g(): Generator<number> { }").diagnostics.some((d: any) => d.message.includes("async function*")));
+});
 test("bootstrap parser: ** asocia por la derecha y rechaza un unario sin paréntesis (#249)", () => {
   assert.deepEqual(native("let a=2 ** 3 ** 2; let b=(-2) ** 2; let c=-(2 ** 2); a **= 2;").diagnostics, []);
   assert.ok(native("let d=-2 ** 2;").diagnostics.some((d: any) => d.message.includes("**")));

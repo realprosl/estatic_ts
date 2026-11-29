@@ -103,12 +103,14 @@ export class Parser {
   aliasParams: string[]; inferCollecting: boolean; inferNames: string[]; inferVisible: string[];
   // #226: la variable de clave de un mapped type ({ [K in …]: … }) se escribe $key$.
   mappedKey: string;
+  // #240: dentro del cuerpo de un function* (yield es un operador).
+  generatorBody: boolean;
   jsonAt: number;
   // Nombres locales importados de "estatic:json": la clase (JSON) y parse.
   jsonClasses: string[]; jsonParsers: string[];
   constructor(tokens: ParserToken[]) {
     this.tokens = tokens; this.current = 0; this.nodes = []; this.diagnostics = [];
-    this.nesting = 0; this.exhausted = false; this.constMemory = false; this.objectTypes = []; this.objectTypeNames = []; this.patternOwners = []; this.patternDeclarations = []; this.extraOwners = []; this.extraNodes = []; this.extraBefore = []; this.restOwners = []; this.restNames = []; this.restIndexes = []; this.typeOperand = false; this.aliasParams = []; this.inferCollecting = false; this.inferNames = []; this.inferVisible = []; this.mappedKey = ""; this.scopeNames = []; this.scopeTypes = []; this.pendingNames = []; this.pendingTypes = []; this.jsonAt = 0; this.jsonClasses = []; this.jsonParsers = [];
+    this.nesting = 0; this.exhausted = false; this.constMemory = false; this.objectTypes = []; this.objectTypeNames = []; this.patternOwners = []; this.patternDeclarations = []; this.extraOwners = []; this.extraNodes = []; this.extraBefore = []; this.restOwners = []; this.restNames = []; this.restIndexes = []; this.typeOperand = false; this.aliasParams = []; this.inferCollecting = false; this.inferNames = []; this.inferVisible = []; this.mappedKey = ""; this.generatorBody = false; this.scopeNames = []; this.scopeTypes = []; this.pendingNames = []; this.pendingTypes = []; this.jsonAt = 0; this.jsonClasses = []; this.jsonParsers = [];
     if (tokens.length == 0) {
       this.tokens.push(new ParserToken("eof", "", 0, 1, 1, 0, 1, 1));
       this.report("La entrada de tokens necesita un eof final");
@@ -1070,6 +1072,9 @@ export class Parser {
   functionDeclaration(allowAnonymous: boolean): number {
     const keyword: ParserToken = this.take(); const isAsync: boolean = keyword.kind == "async";
     if (isAsync) this.expect("function");
+    // #240: function* es un generador (yield dentro del cuerpo).
+    const generator: boolean = this.accept("*");
+    if (generator && isAsync) this.reportAt(keyword, "async function* todavía no está soportado");
     const decorators: number[] = this.decorators();
     const anonymous: boolean = allowAnonymous && (this.check("(") || this.check("<"));
     const name: ParserToken = anonymous ? this.peek(0) : this.expect("identifier");
@@ -1077,11 +1082,13 @@ export class Parser {
     this.prependDecorators(result, decorators);
     if (anonymous) this.attr(result, AttributeKind.Anonymous, "true"); else this.attr(result, AttributeKind.Name, name.lexeme);
     this.attr(result, AttributeKind.Async, isAsync ? "true" : "false");
+    if (generator) this.attr(result, AttributeKind.Generator, "true");
     this.typeParameters(result, true); this.parametersInto(result, false, false);
     this.attr(result, AttributeKind.ReturnType, this.returnType(anonymous ? "La función" : "La función '" + name.lexeme + "'"));
-    let body: number = -1;
+    let body: number = -1; const outerGenerator: boolean = this.generatorBody; this.generatorBody = generator;
     if (this.accept(";")) body = this.add(NodeKind.BlockStatement, this.previous(), this.previous());
     else { const open: ParserToken = this.expect("{"); body = this.withPatterns(result, this.block(open)); }
+    this.generatorBody = outerGenerator;
     this.edge(result, EdgeRole.Body, body); this.setEnd(result, this.node(body).end); return result;
   }
   classDeclaration(keyword: ParserToken, allowAnonymous: boolean): number {
@@ -1599,6 +1606,12 @@ export class Parser {
   }
   unary(): number {
     const op: ParserToken = this.peek(0);
+    // #240: yield valor dentro de un function* (UnaryExpression con operador yield).
+    if (this.generatorBody && op.kind == "identifier" && op.lexeme == "yield") {
+      this.take(); if (this.check("*")) { this.report("yield* todavía no está soportado"); this.take(); }
+      const result: number = this.add(NodeKind.UnaryExpression, op, op); this.attr(result, AttributeKind.Operator, "yield");
+      const operand: number = this.expression(); this.edge(result, EdgeRole.Operand, operand); this.setEnd(result, this.node(operand).end); return result;
+    }
     if (op.kind == "++" || op.kind == "--") {
       this.take(); this.skipNewlines();
       if (!this.enter()) return this.add(NodeKind.ErrorNode,op,op);
