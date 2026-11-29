@@ -1638,6 +1638,14 @@ export class Parser {
       if (!this.enter()) return this.add(NodeKind.ErrorNode,op,op);
       const target: number = this.unary(); this.leave(); return this.update(target,op,true);
     }
+    // #413: <T>x es la forma antigua de x as T (las flechas genéricas <T>(…) => ya se reconocieron antes).
+    if (op.kind == "<") {
+      this.take(); const annotation: string = this.typeName(); this.closeAngle();
+      if (!this.enter()) return this.add(NodeKind.ErrorNode, op, op);
+      const operand: number = this.unary(); this.leave();
+      const result: number = this.add(NodeKind.AsExpression, op, this.node(operand).end);
+      this.attr(result, AttributeKind.TargetType, annotation); this.edge(result, EdgeRole.Expression, operand); return result;
+    }
     if (op.kind == "!" || op.kind == "-" || op.kind == "+" || op.kind == "~" || op.kind == "typeof" || op.kind == "await") {
       this.take(); if (!this.enter()) return this.add(NodeKind.ErrorNode, op, op);
       const operand: number = this.unary(); this.leave();

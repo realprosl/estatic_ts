@@ -466,8 +466,6 @@ Estas formas estaban antes en la tabla de rechazos y pasan a implementarse:
   estáticamente en compilación.
 - **Generadores**: hechos (`function*`, `yield*`, `async function*`, `for await` y `next(v)` con `Generator<T, void, N>`).
 - **`arguments`**.
-- **Type assertions en forma angle-bracket**: `<T>x`. La forma `expr as T` sí
-  está soportada.
 
 ### Límites del dialecto que no son features pendientes
 

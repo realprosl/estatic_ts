@@ -380,6 +380,11 @@ test("bootstrap parser: >>> y >>>= (#412)", () => {
   assert.ok(result.nodes.some(n => n.kind === "BinaryExpression" && n.attributes.some(a => a.name === "operator" && a.value === ">>>")));
   assert.ok(result.nodes.some(n => n.kind === "CompoundAssignmentExpression" && n.attributes.some(a => a.name === "operator" && a.value === ">>>=")));
 });
+test("bootstrap parser: aserción <T>x (#413)", () => {
+  const result = native("const a = <number>x; const b = <Array<string>>y.z;");
+  assert.deepEqual(result.diagnostics, []);
+  assert.deepEqual(result.nodes.filter(n => n.kind === "AsExpression").map(n => n.attributes.find(a => a.name === "targetType")?.value), ["number","string[]"]);
+});
 test("bootstrap parser: object spread (#409)", () => {
   const result = native("const q: P = { ...p, y: 3, ...otro };");
   assert.deepEqual(result.diagnostics, []);
