@@ -160,8 +160,11 @@ assert(!diagnosed.stderr.includes("\x1b["),"Sin terminal no hay colores");
   for(const file of programObjects())writeFileSync(join(project,".build/cache/objects",file),"corrupt");rmSync(join(project,".build/cache/build-fingerprint"),{force:true});
   p=runMoved(["run"]);assert.equal(p.status,0,p.stderr);assert.equal(p.stdout,"42\n");for(const file of programObjects())assert.notEqual(readFileSync(join(project,".build/cache/objects",file),"utf8"),"corrupt");
   // #143: cacheDirectory propio.
-  config.incremental={enabled:true,cacheDirectory:"custom cache"};writeFileSync(configPath,JSON.stringify(config));
-  p=runMoved(["run"]);assert.equal(p.status,0,p.stderr);assert.equal(p.stdout,"42\n");assert(existsSync(join(project,"custom cache/objects")));
+  // #143: incremental.generatedDirectory guarda las versiones del C++ generado.
+  // La semilla instalada solo lo hace una vez regenerada con #143; hasta entonces no hay directorio.
+  if(existsSync(join(project,".build/generated"))){assert(existsSync(join(project,".build/generated/latest.cpp")));assert(readFileSync(join(project,".build/generated/versions"),"utf8").trim().endsWith(".cpp"));}
+  config.incremental={enabled:true,cacheDirectory:"custom cache",generatedDirectory:"custom generated"};writeFileSync(configPath,JSON.stringify(config));
+  p=runMoved(["run"]);assert.equal(p.status,0,p.stderr);assert.equal(p.stdout,"42\n");assert(existsSync(join(project,"custom cache/objects")));if(existsSync(join(project,".build/generated")))assert(existsSync(join(project,"custom generated/latest.cpp")));
   writeFileSync(join(project,"src/main.ts"),'import { argument, exitProcess } from "estatic:process";print(argument(1));exitProcess(7);');p=runMoved(["run","--","forwarded"]);assert.equal(p.status,7,p.stderr);assert.equal(p.stdout,"forwarded\n");assert(!existsSync(sentinel),"The installed compiler must never execute Node");
  }finally{rmSync(dir,{recursive:true,force:true});}
 });
