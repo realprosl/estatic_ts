@@ -173,7 +173,7 @@ jobs:
           ESTATIC_IR_BINARY: ${{ github.workspace }}/scripts/selfhost-ir-frontend.sh
           ESTATIC_SELFHOST_COMPILER: ${{ github.workspace }}/build/ets-compiler/etsc-stage2
           ESTATIC_NATIVE_COMPILER: ${{ github.workspace }}/build/ets-compiler/etsc-stage2
-        run: node --experimental-strip-types --test compiler/ir/native-annotations.test.ts
+        run: node --experimental-strip-types --test compiler/ir/native-annotations.test.ts compiler/driver/convert.test.ts
       - name: Verify stage 1
         run: bash scripts/check-ets-compiler.sh build/ets-compiler/etsc
       - name: Verify stage 2 without Node

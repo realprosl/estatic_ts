@@ -16,6 +16,11 @@ export function escapeLiteralValue(value: string): string {
   return result;
 }
 
+// etsc convert (#161): una función o un método sin `: Tipo` de retorno no da
+// E1002; queda vacío y el checker lo infiere de sus return.
+let inferReturnTypes: boolean = false;
+export function setInferReturnTypes(value: boolean): void { inferReturnTypes = value; }
+
 export class ParserToken {
   kind: string; lexeme: string;
   offset: number; line: number; column: number;
@@ -171,6 +176,7 @@ export class Parser {
   // falta, en vez de "Se esperaba ':'" seguido de "Se esperaba un tipo".
   returnType(subject: string): string {
     if (this.accept(":")) return this.typeName();
+    if (inferReturnTypes) return "";
     this.report(this.missingReturnType(subject)); return "<error>";
   }
   missingReturnType(subject: string): string {
@@ -1140,7 +1146,7 @@ export class Parser {
           this.setKind(item, NodeKind.ClassMethod); if (isAsync) this.attr(item, AttributeKind.Async, "true"); this.typeParameters(item, false); this.parametersInto(item, false, member.lexeme == "constructor" && !isStatic);
           let returnType: string = "void";
           if (this.accept(":")) returnType = this.typeName();
-          else if (member.lexeme != "constructor") this.report(this.missingReturnType("El método '" + member.lexeme + "'"));
+          else if (member.lexeme != "constructor") { if (inferReturnTypes) returnType = ""; else this.report(this.missingReturnType("El método '" + member.lexeme + "'")); }
           this.attr(item, AttributeKind.ReturnType, returnType);
           const open: ParserToken = this.expect("{"); this.argumentOwners.push(item); const body: number = this.withPatterns(item, this.block(open)); this.argumentOwners.pop();
           this.edge(item, EdgeRole.Body, body); this.setEnd(item, this.node(body).end);
