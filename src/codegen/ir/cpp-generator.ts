@@ -489,7 +489,8 @@ export class IrCppGenerator {
     const declarations=this.declarations(),prototypes=this.project.functions.map((f,k)=>this.signature(f,k)+";"),bodies=this.project.functions.map((f,k)=>this.functionBody(f,k));
     const globals=this.project.globals.map((p,k)=>`ets::ir::Slot<${this.type(p.typeId)}> ir_g${k};`);
     const run=(id:number)=>this.project.functions[id].asynchronous?`ets::syncWait(ir_f${id}());`:`ir_f${id}();`;
-    const main=`int main(int argc,char** argv){ets_argc=argc;ets_argv=argv;${this.project.initializationOrder.map(run).join("")}${this.backends.libuv?"ets::defaultEventLoop.drainDetached();":""}${this.project.runtimeContracts.some(c=>["builtin.watchFs","builtin.setInterval"].includes(c.name))?"ets::defaultEventLoop.run();":""}${this.project.finalizationOrder.map(run).join("")}return 0;}`;
+    // #430: el cuerpo corre con ets_run_main, en un hilo con pila grande.
+    const main=`static int ets_program(){${this.project.initializationOrder.map(run).join("")}${this.backends.libuv?"ets::defaultEventLoop.drainDetached();":""}${this.project.runtimeContracts.some(c=>["builtin.watchFs","builtin.setInterval"].includes(c.name))?"ets::defaultEventLoop.run();":""}${this.project.finalizationOrder.map(run).join("")}return 0;}\nint main(int argc,char** argv){ets_argc=argc;ets_argv=argv;return ets_run_main(ets_program);}`;
     const forwards=this.project.typeDefinitions.flatMap((s,k)=>this.record(k)||sumKinds.has(s.kind)?[`struct ir_t${k};`]:[]);
     const printable=this.project.typeDefinitions.flatMap((s,k)=>s.kind==="variant"||sumKinds.has(s.kind)?[k]:[]);
     const printerPrototypes=printable.map(k=>`inline std::ostream& operator<<(std::ostream& out,const ir_t${k}& value);`);
