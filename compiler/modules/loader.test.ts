@@ -6,7 +6,6 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, symlinkSyn
 import { join, basename, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import { buildLoader, root } from "./build.ts";
-import { loadModuleGraph } from "../../src/modules/module-loader.ts";
 
 const workspace = mkdtempSync(join(root, "build-modules-test-"));
 let binary: string;
@@ -29,11 +28,10 @@ function hash(text: string | Buffer) { return createHash("sha256").update(text).
 function stable(graph: any) { return {entry:graph.entry,success:graph.success,diagnostics:graph.diagnostics,modules:graph.modules.map(({reused,metadata,...m}: any)=>m)}; }
 function record(f: ReturnType<typeof fixture>, name = "main.ets") { return join(f.cache, hash(join(f.directory, name)) + ".record"); }
 
-test("native graph: dependency order, diamond dedup and repeated requests", async () => {
+test("native graph: dependency order, diamond dedup and repeated requests", () => {
   const f=fixture({"main.ets":'import "./left"; import "./right"; import "./left.ets";',"left.ets":'export * from "./leaf";',"right.ets":'import "./leaf";',"leaf.ets":'export const x=1;'});
   const native=run(f);assert.equal(native.success,true);assert.deepEqual(names(native),["leaf.ets","left.ets","right.ets","main.ets"]);
   assert.equal(native.cache.misses,4);assert.equal(native.modules.at(-1).requests.length,3);assert.equal(native.modules.at(-1).dependencies.length,2);
-  const reference=await loadModuleGraph(f.entry);assert.deepEqual(native.modules.map((m:any)=>m.file),reference.modules.map(m=>m.file));
 });
 test("native graph: all import/reexport forms preserve AST metadata and type edges",()=>{
   const f=fixture({"main.ets":'import Main,{type Shape as View,value as local} from "./lib"; import * as ns from "./lib"; import type {Shape} from "./types"; export {local as answer}; export {value as renamed} from "./lib"; export * as all from "./lib"; export type {Shape as Other} from "./types";',"lib.ets":'export default function f():void{} export const value=1;',"types.ets":'export interface Shape{x:number;}'});

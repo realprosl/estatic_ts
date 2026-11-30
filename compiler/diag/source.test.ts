@@ -1,54 +1,46 @@
 import {assertDiagnostic} from "./diagnostic-contract.ts";
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync, readFileSync, rmSync, readdirSync, mkdirSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join, relative, resolve } from "node:path";
+import { mkdtempSync, readFileSync, rmSync, readdirSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
-import { compileFile, loadModuleGraph } from "../../src/modules/module-loader.ts";
-import { Lexer } from "../../src/lexer/lexer.ts";
-import { Parser } from "../../src/parser/parser.ts";
-import { DiagnosticError } from "../../src/core/diagnostic.ts";
-import { prepareParserTokens } from "../parser/template-tokens.ts";
+import { buildLoader } from "../modules/build.ts";
+import { prepareParserTokens, lex, useLexer } from "../parser/template-tokens.ts";
 import { transportTokens } from "../parser/token-transport.ts";
 import { templateCases, invalidTemplateCases } from "../../test/fixtures/templates.ts";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
-const directory = mkdtempSync(join(tmpdir(), "estatic-bootstrap-frontend-"));
-const binary = join(directory, "frontend-demo"), parserBinary = join(directory, "parser-demo");
-let graph: Awaited<ReturnType<typeof loadModuleGraph>>;
+const directory = mkdtempSync(join(root, "build-frontend-test-"));
+let binary = "", parserBinary = "";
 type NativeResult = { file: string; parsed: boolean; success: boolean; tokens: any[]; ast: { root: number; nodes: any[]; diagnostics: any[] }; diagnostics: any[] };
 
 before(async () => {
-  const entry = join(root, "compiler/diag/demo.ts");
-  graph = await loadModuleGraph(entry);
-  // Complete asynchronous source reads before building executable fixtures.
-  const frontend = await compileFile(entry, { baseDirectory: root });
-  const parser = await compileFile(join(root,"compiler/parser/demo.ts"), { baseDirectory: root });
-  assert.deepEqual(frontend.moduleNames.map(file => relative(root,file)), ["compiler/lexer/lexer.ts","compiler/lexer/index.ts","compiler/parser/ast-schema.ts","compiler/parser/parser.ts","compiler/parser/index.ts","compiler/diag/source.ts","compiler/diag/demo.ts"]);
-  assert.equal(parser.moduleNames.length, 3);
-  for (const [name, result, executable] of [["frontend",frontend,binary],["parser",parser,parserBinary]] as const) {
-    const build = join(directory,name); mkdirSync(build);
-    writeFileSync(join(build,"estatic_common.hpp"),result.header);
-    const units = result.modules.map((module,index) => { const file=join(build,`unit-${index}.cpp`);writeFileSync(file,module.cpp);return file; });
-    execFileSync(process.env.CXX??"g++",["-std=c++20","-O0","-pthread","-fno-exceptions",`-I${root}`,`-I${build}`,...units,"-o",executable],{encoding:"utf8",timeout:120000,env:{...process.env,TMPDIR:directory}});
-  }
+  // La cadena nativa completa frente a sus fases por separado (lexer nativo +
+  // preparación de plantillas + parser aislado), todo construido con la semilla.
+  binary = await buildLoader(join(directory, "frontend"), "compiler/diag/demo.ts", true);
+  parserBinary = await buildLoader(join(directory, "parser"), "compiler/parser/demo.ts", true);
+  useLexer(await buildLoader(join(directory, "lexer"), "compiler/lexer/demo.ts", true, "-O2"));
 });
+// Con la pila de 8 MiB el C++ que emite la semilla actual revienta antes del
+// límite de anidamiento del parser (#430): se sube al máximo del sistema.
+function run(executable: string, args: string[]): string {
+  return execFileSync("sh", ["-c", 'ulimit -s "$(ulimit -H -s)" 2>/dev/null; exec "$0" "$@"', executable, ...args], { encoding: "utf8", timeout: 20000, maxBuffer: 64 * 1024 * 1024 });
+}
 after(() => rmSync(directory,{recursive:true,force:true}));
 
 function nativeMany(inputs: [string,string][]): NativeResult[] {
   // Un argumento de argv tiene como mucho 128 KiB: los fuentes largos van en trozos.
   const args=inputs.flatMap(([source,file]) => { if (source.length <= 30000) return [source,file]; const chunks: string[]=[]; for (let at=0; at<source.length; at+=30000) chunks.push(source.slice(at,at+30000)); return [`@chunks:${chunks.length}`,...chunks,file]; });
-  const output=execFileSync(binary,args,{encoding:"utf8",timeout:20000,maxBuffer:64*1024*1024});
+  const output=run(binary,args);
   return output.trim().split("\n").map(line => {const result=JSON.parse(line);result.diagnostics.forEach(assertDiagnostic);return result;});
 }
 function native(source:string,file="test.ets"): NativeResult { return nativeMany([[source,file]])[0]; }
 function parity(source:string,file="test.ets"): NativeResult {
-  const result=native(source,file), expected=prepareParserTokens(new Lexer(source).tokenize());
+  const result=native(source,file), expected=prepareParserTokens(lex(source));
   assert.equal(result.file,file); assert.equal(result.parsed,true);
   assert.deepEqual(result.tokens,expected,"expanded tokens, decoded lexemes and all UTF-16 coordinates");
-  const isolated=JSON.parse(execFileSync(parserBinary,transportTokens(expected),{encoding:"utf8",timeout:20000,maxBuffer:64*1024*1024}));
+  const isolated=JSON.parse(run(parserBinary,transportTokens(expected)));
   assert.deepEqual(result.ast,isolated,"the native chain and isolated parser produce the exact same arena");
   // El frontend separa el código del catálogo ("E1004: ...") del mensaje; el parser aislado lo deja delante.
   assert.deepEqual(result.diagnostics.map(({file,phase,message,span}:any)=>({file,phase,message,span})),isolated.diagnostics.map(d=>({...d,file,message:d.message.replace(/^[A-Z][A-Z0-9_]*: /,"")})));
@@ -107,18 +99,16 @@ test("bootstrap frontend preserves module syntax without resolving files or merg
 });
 for(const file of ['compiler/lexer/lexer.ts','compiler/parser/ast-schema.ts','compiler/parser/parser.ts','compiler/diag/source.ts','compiler/diag/demo.ts'])
   test(`bootstrap frontend parses real source with exact token/AST parity: ${file}`,()=>{assert.deepEqual(parity(readFileSync(join(root,file),"utf8"),file).diagnostics,[]);});
-test("bootstrap frontend graph integrates exactly seven ETS modules (with the lexer and parser index.ts) and leaves isolated phases independent",()=>{
-  assert.equal(graph.modules.length,7);const module=(suffix:string)=>graph.modules.find((m:any)=>m.file.endsWith(suffix));assert.deepEqual(module("/lexer/lexer.ts").dependencies,[]);assert.deepEqual(module("/parser/ast-schema.ts").dependencies,[]);
+test("bootstrap frontend graph integrates only the lexer, the parser and the source frontend, and leaves isolated phases independent",()=>{
+  const imports=(file:string)=>[...readFileSync(join(root,file),"utf8").matchAll(/^import .* from "([^"]+)";/gm)].map(m=>m[1]).filter(m=>!m.startsWith("estatic:"));
+  assert.deepEqual(imports("compiler/lexer/lexer.ts"),[]);assert.deepEqual(imports("compiler/parser/ast-schema.ts"),[]);
+  assert.deepEqual(imports("compiler/diag/source.ts").sort(),["../lexer/index","../parser/index"]);
   const host=readFileSync(join(root,'compiler/diag/run.ts'),'utf8');assert.doesNotMatch(host,/src\/(?:lexer|parser)|template-tokens|token-transport/);
 });
-test("bootstrap frontend accepts repository examples accepted by the direct stage 0 parser",t=>{
-  const files=readdirSync(join(root,"examples"),{recursive:true}).map(String).filter(f=>f.endsWith('.ts')).sort();let count=0;const excluded:string[]=[],failures:string[]=[];
-  for(const file of files){const source=readFileSync(join(root,"examples",file),'utf8');try{new Parser(new Lexer(source).tokenize()).parseProgram();}catch(error){if(!(error instanceof DiagnosticError))throw error;excluded.push(file);continue;}
-    const result=native(source,file);if(!result.success)failures.push(file+': '+JSON.stringify(result.diagnostics.slice(0,3)));count++;
-  }
-  // Con import por defecto de estatic:* (#310), que el parser directo de stage 0 no acepta.
-  assert.deepEqual(excluded,["exports-demo.ts","express-style-server.ts","generated-module-exports/index.ts","generated-module-exports/main.ts","generated-module-exports/producer.ts","imports-as/main.ts","module-exports/counter.ts","module-exports/index.ts","module-exports/main.ts","node-api-demo.ts","todo-project/server.ts"]);
-  assert.ok(count>=120);assert.deepEqual(failures,[]);t.diagnostic(`${count}/${files.length} examples accepted directly by stage 0 also pass the native chain`);
+test("bootstrap frontend accepts the repository examples",t=>{
+  const files=readdirSync(join(root,"examples"),{recursive:true}).map(String).filter(f=>f.endsWith('.ts')).sort();const failures:string[]=[];
+  for(const file of files){const result=native(readFileSync(join(root,"examples",file),'utf8'),file);if(!result.success)failures.push(file+': '+JSON.stringify(result.diagnostics.slice(0,3)));}
+  assert.ok(files.length>=120);assert.deepEqual(failures,[]);t.diagnostic(`${files.length} examples pass the native chain`);
 });
 test("bootstrap frontend lexical and parser nesting remain bounded",()=>{
   const lexical=native('`${'.repeat(140)+'1'+'}`'.repeat(140),'deep-template.ets');assert.equal(lexical.parsed,false);assert.ok(lexical.diagnostics.some(d=>d.message.includes('Límite de anidamiento')));

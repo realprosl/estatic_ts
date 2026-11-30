@@ -1,90 +1,51 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync, readFileSync, rmSync, readdirSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join, relative, resolve } from "node:path";
+import { mkdtempSync, readFileSync, rmSync, readdirSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
-import { compileFile, loadModuleGraph } from "../../src/modules/module-loader.ts";
-import { Lexer } from "../../src/lexer/lexer.ts";
-import { Parser } from "../../src/parser/parser.ts";
-import { scanModuleSyntax } from "../../src/modules/module-syntax.ts";
 import { transportTokens } from "./token-transport.ts";
-import { prepareParserTokens, type ParserInputToken } from "./template-tokens.ts";
+import { prepareParserTokens, lex, useLexer, LexError, type ParserInputToken } from "./template-tokens.ts";
 import { templateCases } from "../../test/fixtures/templates.ts";
-import { DiagnosticError } from "../../src/core/diagnostic.ts";
-import type { Token } from "../../src/lexer/token.ts";
+import { buildLoader } from "../modules/build.ts";
+import { golden as compareGolden } from "../build/golden.ts";
+type Token = ParserInputToken;
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
-const entry = join(root, "compiler/parser/demo.ts");
-const directory = mkdtempSync(join(tmpdir(), "estatic-bootstrap-parser-"));
-const binary = join(directory, "parser-demo");
-let graph: Awaited<ReturnType<typeof loadModuleGraph>>;
+const directory = mkdtempSync(join(root, "build-parser-test-"));
+let binary = "";
 type NativeNode = { kind: string; span: any; attributes: { name: string; value: string }[]; edges: { role: string; node: number }[] };
 type NativeResult = { root: number; nodes: NativeNode[]; diagnostics: { message: string; span: any }[] };
+// Formas de AST de referencia: antes se comparaban con el parser de stage 0 (#140).
+const GOLDEN = join(root, "compiler/parser/parser.golden.json");
+const golden = (name: string, value: unknown) => compareGolden(GOLDEN, name, value);
 
 before(async () => {
-  graph = await loadModuleGraph(entry);
-  const result = await compileFile(entry, { baseDirectory: root });
-  assert.deepEqual(result.moduleNames.map(file => relative(root, file)), ["compiler/parser/ast-schema.ts", "compiler/parser/parser.ts", "compiler/parser/demo.ts"]);
-  writeFileSync(join(directory, "estatic_common.hpp"), result.header);
-  const units = result.modules.map((module, index) => {
-    const file = join(directory, `unit-${index}.cpp`); writeFileSync(file, module.cpp); return file;
-  });
-  execFileSync(process.env.CXX ?? "g++", ["-std=c++20", "-O0", "-pthread", "-fno-exceptions", `-I${root}`, `-I${directory}`, ...units, "-o", binary], { encoding: "utf8", timeout: 120000, env: { ...process.env, TMPDIR: directory } });
+  // El parser recibe los tokens del lexer nativo (compiler/lexer/demo.ts).
+  // -O2: el lexer de -O0 tarda segundos con fuentes grandes (parser.ts).
+  useLexer(await buildLoader(join(directory, "lexer"), "compiler/lexer/demo.ts", true, "-O2"));
+  binary = await buildLoader(join(directory, "parser"), "compiler/parser/demo.ts", true);
 });
 after(() => rmSync(directory, { recursive: true, force: true }));
 
+// Con la pila de 8 MiB el C++ que emite la semilla actual revienta antes del
+// límite de anidamiento del parser (#430): se sube al máximo del sistema.
+function run(args: string[]): string {
+  return execFileSync("sh", ["-c", 'ulimit -s "$(ulimit -H -s)" 2>/dev/null; exec "$0" "$@"', binary, ...args], { encoding: "utf8", timeout: 15000, maxBuffer: 32 * 1024 * 1024 });
+}
 function transport(tokens: ParserInputToken[]): string[] {
   return transportTokens(tokens);
 }
 function nativeTokens(tokens?: ParserInputToken[]): NativeResult {
-  const result: NativeResult = JSON.parse(execFileSync(binary, tokens === undefined ? [] : transport(tokens), { encoding: "utf8", timeout: 15000, maxBuffer: 32 * 1024 * 1024 }));
+  const result: NativeResult = JSON.parse(run(tokens === undefined ? [] : transport(tokens)));
   assert.ok(Number.isInteger(result.root) && result.root >= 0 && result.root < result.nodes.length);
   for (const node of result.nodes) for (const edge of node.edges) assert.ok(Number.isInteger(edge.node) && edge.node >= 0 && edge.node < result.nodes.length);
   return result;
 }
-function native(source: string): NativeResult { return nativeTokens(new Lexer(source).tokenize()); }
+function native(source: string): NativeResult { return nativeTokens(lex(source)); }
 
-// Compare every supported semantic field/edge, independently of arena order.
-// Spans have dedicated tests: stage 0 has historical differences for classes
-// and synthetic nodes. This projection never evaluates or parses expressions.
-const scalarKeys = new Set(["name", "mutable", "declaredType", "async", "returnType", "type", "constraint", "default", "literalType", "raw", "operator", "prefix", "callee", "member", "method", "optional", "className", "targetType", "isAsync", "await", "variadic", "readonly", "access", "isStatic", "exported", "key", "value", "underlying", "payload", "field", "property"]);
-const roleKinds: Record<string, string> = { params: "Parameter", typeParameters: "TypeParameter", fields: "ClassField", methods: "ClassMethod", properties: "ObjectProperty", decorators: "Decorator", members: "EnumMember", variants: "UnionVariant", discriminator: "Discriminator" };
-const excludedRoles = new Set(["span", "typeArguments", "generatedSources"]);
-function hostShape(node: any, forcedKind?: string): any {
-  const kind = node.kind ?? forcedKind;
-  const attributes: Record<string, string[]> = {}, edges: Record<string, any[]> = {};
-  for (const [key, value] of Object.entries(node)) {
-    if (key === "kind" || excludedRoles.has(key) || value === undefined || (value === false && key !== "value")) continue;
-    if (key === "variadicTypeParameters") {
-      if ((value as string[]).length) attributes.variadicTypeParameter = [...(value as string[])];
-    } else if (key === "parts" && kind === "TemplateLiteralExpression") {
-      edges.parts = (value as string[]).map(value => ({ kind: "TemplatePart", attributes: { value: [value] }, edges: {} }));
-    } else if (scalarKeys.has(key) && (typeof value === "string" || typeof value === "number" || typeof value === "boolean")) {
-      if (key === "value" && node.literalType === "number" && node.raw !== undefined) continue;
-      attributes[key] = [String(value)];
-    } else if (Array.isArray(value)) {
-      if (value.length) edges[key] = value.map(item => {
-        const projected = hostShape(item, key === "arrayBindings" ? "ArrayBinding" : key === "objectBindings" ? "ObjectBinding" : kind === "InterfaceDeclaration" && (key === "fields" || key === "methods") ? (key === "fields" ? "InterfaceField" : "InterfaceMethod") : roleKinds[key]);
-        if (key === "typeParameters" && node.variadicTypeParameters?.includes((item as any).name)) projected.attributes.variadic = ["true"];
-        return projected;
-      });
-    } else if (value && typeof value === "object") {
-      // The for-of/in binding initializer is synthetic in stage 0.
-      if ((kind === "ForOfStatement" || kind === "ForInStatement") && key === "binding") {
-        const { initializer, ...binding } = value as any; edges[key] = [hostShape(binding)];
-      } else edges[key] = [hostShape(value, roleKinds[key])];
-    }
-  }
-  if (node.mutable === false) attributes.mutable = ["false"];
-  if (node.typeArguments?.length) attributes.typeArgument = node.typeArguments;
-  if (node.arrayBindings !== undefined) attributes.pattern = ["array"];
-  if (node.objectBindings !== undefined) attributes.pattern = ["object"];
-  if (kind === "Discriminator") attributes.literalType = [typeof node.value];
-  if (kind === "Parameter" && (node.access !== undefined || node.readonly === true)) attributes.parameterProperty = ["true"];
-  return { kind, attributes, edges };
-}
+// Forma semántica del AST, independiente del orden de la arena. Los spans
+// tienen pruebas propias.
 function nativeShape(result: NativeResult, id = result.root, visiting = new Set<number>()): any {
   assert.ok(!visiting.has(id), "AST has no cycles"); visiting.add(id);
   const item = result.nodes[id], attributes: Record<string, string[]> = {}, edges: Record<string, any[]> = {};
@@ -106,11 +67,11 @@ function nativeShape(result: NativeResult, id = result.root, visiting = new Set<
   }
   visiting.delete(id); return { kind: item.kind, attributes, edges };
 }
-function parity(source: string): NativeResult {
-  const tokens = new Lexer(source).tokenize();
-  const expected = new Parser(tokens).parseProgram(); const result = nativeTokens(tokens);
+// Sin diagnósticos y con la forma de AST de referencia `name`.
+function parity(source: string, name: string = source): NativeResult {
+  const result = native(source);
   assert.deepEqual(result.diagnostics, [], JSON.stringify(result.diagnostics));
-  assert.deepEqual(nativeShape(result), hostShape(expected)); return result;
+  golden(name, nativeShape(result)); return result;
 }
 // #369: `>=>` cierra el tipo genérico y deja la flecha (stage 0 no lo admite: sin paridad).
 test("bootstrap parser: generic return type closes before an arrow without space (#369)", () => {
@@ -130,7 +91,6 @@ for (const source of ['for(let i=0;i<3;1++){}', '++(1+2);', 'f()--;']) test(`boo
   assert.equal(result.diagnostics[0].span.start.offset, start);
   assert.equal(result.diagnostics[0].span.end.offset, start + 2);
   assert.match(result.diagnostics[0].message, /debe ser una variable, campo o índice/);
-  assert.throws(() => new Parser(new Lexer(source).tokenize()).parseProgram(), (error:any) => error instanceof DiagnosticError && error.diagnostics.length === 1 && error.diagnostics[0].span.start.offset === start);
 });
 
 const fixtures: [string, string][] = [
@@ -325,7 +285,7 @@ const fixtures: [string, string][] = [
   ["declaration decorator", "@trace('value')\nfunction f():void{}"],
   ["unicode strings positions", "const text='España 🙂';\nprint(text);"],
 ];
-for (const [name, source] of fixtures) test(`bootstrap parser native parity: ${name}`, () => { parity(source); });
+for (const [name, source] of fixtures) test(`bootstrap parser AST: ${name}`, () => { parity(source, name); });
 
 test("bootstrap parser: keyof T y T[clave] en tipos (#224, #225)", () => {
   const result = native('interface U { a: number } type K = keyof U | string; type A = U["a"]; type B = U[keyof U]; type C = number[][number]; type D = number[3];');
@@ -335,13 +295,12 @@ test("bootstrap parser: keyof T y T[clave] en tipos (#224, #225)", () => {
 });
 test("bootstrap parser: newlines do not replace object property commas", () => {
   const source = 'const x={\n first:1\n second:2\n};';
-  assert.throws(() => new Parser(new Lexer(source).tokenize()).parseProgram(), DiagnosticError);
   assert.ok(native(source).diagnostics.length > 0);
 });
 
 test("bootstrap parser: demo executes fixed tokens without a lexer", () => {
   const result = nativeTokens(); assert.deepEqual(result.diagnostics, []);
-  assert.deepEqual(nativeShape(result), hostShape(new Parser(new Lexer("1 + 2 * 3;").tokenize()).parseProgram()));
+  assert.deepEqual(nativeShape(result), nativeShape(native("1 + 2 * 3;")));
 });
 for (const source of [
   "const [a,a]=values;", "const {x:a,y:a}=source;", "const {x,x}=source;",
@@ -669,43 +628,35 @@ test("bootstrap parser malformed generic token corpus terminates", () => {
     const result = native("function f<"+tokens.join(" ")+">():void{} function after():void{}"); assert.ok(result.diagnostics.length<=100);
   }
 });
-test("bootstrap parser: every expression span matches stage 0", () => {
+test("bootstrap parser: every expression span is pinned", () => {
   const source = "const text='🙂';\nprint((1+2)*3, text.length);";
-  const result = parity(source); const expected = new Parser(new Lexer(source).tokenize()).parseProgram();
-  const spans: any[] = [];
-  function visit(node: any): void { if (!node || typeof node !== "object") return; if (node.kind && node.span) spans.push([node.kind, node.span]); for (const [key, value] of Object.entries(node)) if (key !== "span") { if (Array.isArray(value)) value.forEach(visit); else if (value && typeof value === "object") visit(value); } }
-  visit(expected);
+  const result = parity(source);
   const actual: any[] = [];
   function nativeSpans(id: number): void { const item = result.nodes[id]; actual.push([item.kind, item.span]); for (const edge of item.edges) nativeSpans(edge.node); }
   nativeSpans(result.root);
   const sort = (a: any, b: any) => JSON.stringify(a).localeCompare(JSON.stringify(b));
-  assert.deepEqual(actual.sort(sort), spans.sort(sort));
+  golden("spans: " + source, actual.sort(sort));
 });
-test("bootstrap parser: parses the complete isolated lexer source", () => { parity(readFileSync(join(root, "compiler/lexer/lexer.ts"), "utf8")); });
+// Fuentes reales: sin diagnósticos y con un AST bien formado (no se congelan).
+test("bootstrap parser: parses the complete isolated lexer source", () => { const result = native(readFileSync(join(root, "compiler/lexer/lexer.ts"), "utf8")); assert.deepEqual(result.diagnostics, []); nativeShape(result); });
 test("bootstrap parser: parses its own complete ETS source", () => {
   const source = readFileSync(join(root, "compiler/parser/parser.ts"), "utf8");
-  assert.deepEqual(native(source).diagnostics, []);
-  // Stage 0 erases imports into placeholders; compare the same module-free
-  // source in both parsers. Import metadata has its own native tests below.
-  parity(scanModuleSyntax(source).source);
+  const result = native(source); assert.deepEqual(result.diagnostics, []); nativeShape(result);
 });
-test("bootstrap parser: accepts repository examples accepted by the stage 0 grammar", t => {
+test("bootstrap parser: accepts the repository examples", t => {
   const files = readdirSync(join(root, "examples"), { recursive: true }).map(String).filter(file => file.endsWith(".ts")).sort();
-  let accepted = 0; const failures: string[] = [], excluded: string[] = [];
+  const failures: string[] = [];
   for (const file of files) {
-    const source = readFileSync(join(root, "examples", file), "utf8");
-    try { new Parser(new Lexer(source).tokenize()).parseProgram(); }
-    catch (error) { if (!(error instanceof DiagnosticError)) throw error; excluded.push(file); continue; }
-    const result = native(source); accepted++;
+    const result = native(readFileSync(join(root, "examples", file), "utf8"));
     if (result.diagnostics.length) failures.push(`${file}: ${JSON.stringify(result.diagnostics.slice(0, 3))}`);
   }
-  t.diagnostic(`${accepted}/${files.length} examples accepted by stage 0; excluded with stage 0 diagnostics: ${excluded.join(", ")}`);
-  assert.deepEqual(excluded, ["exports-demo.ts", "express-style-server.ts", "generated-module-exports/index.ts", "generated-module-exports/main.ts", "generated-module-exports/producer.ts", "imports-as/main.ts", "module-exports/counter.ts", "module-exports/index.ts", "module-exports/main.ts", "node-api-demo.ts", "todo-project/server.ts"], "a new stage 0 rejection must not silently remove an example from the audit");
-  assert.ok(accepted >= 120); assert.deepEqual(failures, []);
+  t.diagnostic(`${files.length - failures.length}/${files.length} examples`);
+  assert.ok(files.length >= 120); assert.deepEqual(failures, []);
 });
 test("bootstrap parser: graph contains only schema, parser and its driver", () => {
-  assert.equal(graph.modules.length, 3); assert.deepEqual(graph.modules[0].dependencies, []);
-  assert.ok(graph.modules.every(module => module.file.includes("compiler/parser/")));
+  const imports = (file: string) => [...readFileSync(join(root, "compiler/parser", file), "utf8").matchAll(/^import .* from "([^"]+)";/gm)].map(m => m[1]).filter(m => !m.startsWith("estatic:"));
+  assert.deepEqual(imports("ast-schema.ts"), []); assert.deepEqual(imports("parser.ts"), ["./ast-schema"]);
+  assert.ok(imports("demo.ts").every(m => m === "./parser" || m === "./ast-schema"), JSON.stringify(imports("demo.ts")));
 });
 
 for (const [name, source] of [
@@ -728,7 +679,7 @@ test("bootstrap parser: bare return and recovery keep subsequent statements", ()
   const returns = result.nodes.filter(node => node.kind === "ReturnStatement"); assert.equal(returns.length, 1); assert.equal(returns[0].edges.length, 0);
 });
 test("bootstrap parser: missing EOF token streams terminate", () => {
-  const tokens = new Lexer("1;").tokenize().slice(0, -1); const result = nativeTokens(tokens);
+  const tokens = lex("1;").slice(0, -1); const result = nativeTokens(tokens);
   assert.ok(result.diagnostics.some(item => item.message.includes("eof final")));
 });
 test("bootstrap parser: empty token input has an explicit diagnostic", () => {
@@ -737,7 +688,7 @@ test("bootstrap parser: empty token input has an explicit diagnostic", () => {
   assert.ok(result.diagnostics.some(item => item.message.includes("eof final")));
 });
 test("bootstrap parser: early EOF is rejected", () => {
-  const tokens = new Lexer("1;").tokenize(); const result = nativeTokens([tokens.at(-1)!, ...tokens]);
+  const tokens = lex("1;"); const result = nativeTokens([tokens.at(-1)!, ...tokens]);
   assert.ok(result.diagnostics.some(item => item.message.includes("solo puede aparecer al final")));
 });
 test("bootstrap parser: precedence is independently pinned", () => {
@@ -788,7 +739,7 @@ const declarationFixtures: [string, string][] = [
   ["union false non-ok discriminant", "union Flags={enabled:false} | {enabled:true};"],
   ["union comma bindings", "union Entry={kind:'Entry',key:string,value:number};"],
 ];
-for (const [name, source] of declarationFixtures) test(`bootstrap parser native declarations parity: ${name}`, () => { parity(source); });
+for (const [name, source] of declarationFixtures) test(`bootstrap parser declarations AST: ${name}`, () => { parity(source, "declaration: " + name); });
 
 function fields(node: NativeNode): Record<string, string> { return Object.fromEntries(node.attributes.map(field => [field.name, field.value])); }
 function children(result: NativeResult, node: NativeNode, role: string): NativeNode[] { return node.edges.filter(edge => edge.role === role).map(edge => result.nodes[edge.node]); }
@@ -998,10 +949,9 @@ const moduleFixtures: [string, string][] = [
   ["empty reexport", "export {} from './setup';"],
   ["unicode source", "import {value as local} from './España-🙂';"],
 ];
-for (const [name, source] of moduleFixtures) test(`bootstrap parser native module metadata parity: ${name}`, () => {
+for (const [name, source] of moduleFixtures) test(`bootstrap parser module metadata: ${name}`, () => {
   const result = native(source); assert.deepEqual(result.diagnostics, [], JSON.stringify(result.diagnostics));
-  const expected = scanModuleSyntax(source);
-  assert.deepEqual(moduleMetadata(result), { requests: expected.requests, exports: expected.exports.map(({name,exported}) => ({name,exported})) });
+  golden("module: " + name, moduleMetadata(result));
 });
 
 const defaultFixtures: [string, string][] = [
@@ -1017,11 +967,11 @@ const defaultFixtures: [string, string][] = [
   ["variable declaration compatibility", "export default const answer:number=42;"],
   ["decorated named function", "@trace('f') export default function f():void{}"],
 ];
-for (const [name, source] of defaultFixtures) test(`bootstrap parser native default export parity: ${name}`, () => { parity(source); });
+for (const [name, source] of defaultFixtures) test(`bootstrap parser default export AST: ${name}`, () => { parity(source, "default export: " + name); });
 
 test("bootstrap parser: module AST is pinned independently including alias token kind", () => {
   const source = "import {value as local} from './m'; export {local as publicValue};";
-  assert.equal(new Lexer(source).tokenize().find(token => token.lexeme === "as")!.kind, "as");
+  assert.equal(lex(source).find(token => token.lexeme === "as")!.kind, "as");
   const result = native(source); assert.deepEqual(result.diagnostics, []);
   assert.deepEqual(nativeShape(result), shape("Program", {}, { statements: [
     shape("ImportDeclaration", { source: "./m" }, { specifiers: [shape("ImportSpecifier", { imported: "value", local: "local", form: "named" })] }),
@@ -1186,41 +1136,41 @@ test("bootstrap parser templates accept hand-prepared tokens without lexer depen
   assert.ok(limited.diagnostics.length <= 100);
 });
 test("bootstrap parser template adapter is idempotent and retains original tokens", () => {
-  const tokens = new Lexer('`x=${name}`;').tokenize(); const saved = JSON.stringify(tokens);
+  const tokens = lex('`x=${name}`;'); const saved = JSON.stringify(tokens);
   const prepared = prepareParserTokens(tokens); assert.deepEqual(prepareParserTokens(prepared), prepared);
   assert.equal(JSON.stringify(tokens), saved);
 });
 for (const omitted of ["template-text", "interpolation-end", "template-end"])
   test(`bootstrap parser templates diagnose missing prepared ${omitted}`, () => {
-    const tokens = prepareParserTokens(new Lexer('`x=${name}`; print(7);').tokenize());
+    const tokens = prepareParserTokens(lex('`x=${name}`; print(7);'));
     tokens.splice(tokens.findIndex(token => token.kind === omitted), 1);
     const result = nativeTokens(tokens); assert.ok(result.diagnostics.length > 0 && result.diagnostics.length <= 100);
   });
 test("bootstrap parser templates diagnose unprepared raw token", () => {
-  const tokens = new Lexer('`hello`;').tokenize().map(t => t.kind === "template" ? { ...t, kind: "raw-template" } : t);
+  const tokens = lex('`hello`;').map(t => t.kind === "template" ? { ...t, kind: "raw-template" } : t);
   // Bypass host preparation by changing the packed kind after encoding.
   const args = transportTokens(tokens).map(s => s.replace("12:raw-template", "8:template"));
-  const result: NativeResult = JSON.parse(execFileSync(binary, args, { encoding: "utf8", timeout: 15000 }));
+  const result: NativeResult = JSON.parse(run(args));
   assert.ok(result.diagnostics.some(d => d.message.includes("preparación léxica")));
 });
 test("bootstrap parser templates diagnose missing closing brace in raw input", () => {
-  const tokens = new Lexer('`hello`;').tokenize(); tokens[0] = { ...tokens[0], lexeme: '${name' };
+  const tokens = lex('`hello`;'); tokens[0] = { ...tokens[0], lexeme: '${name' };
   const result = nativeTokens(tokens); assert.ok(result.diagnostics.some(d => d.message.includes("sin cerrar")));
 });
 test("bootstrap parser template preparation bounds nested lexical scanning", () => {
-  const tokens = new Lexer('`hello`;').tokenize();
+  const tokens = lex('`hello`;');
   tokens[0] = { ...tokens[0], lexeme: '${`'.repeat(200) + 'name' + '`}'.repeat(200) };
   assert.ok(prepareParserTokens(tokens).some(token => token.kind === "template-error"));
 });
 test("bootstrap parser template preparation keeps empty segments and spans", () => {
-  const source = '`${a}${b}`'; const tokens = prepareParserTokens(new Lexer(source).tokenize());
+  const source = '`${a}${b}`'; const tokens = prepareParserTokens(lex(source));
   const parts = tokens.filter(t => t.kind === "template-text");
   assert.deepEqual(parts.map(t => t.lexeme), ["", "", ""]);
   assert.deepEqual(parts.map(t => [t.span.start.offset, t.span.end.offset]), [[1, 1], [5, 5], [9, 9]]);
 });
 test("bootstrap parser template adapter rebases lexical diagnostics", () => {
   const source = 'const s=`🙂\n${$}`;';
-  assert.throws(() => prepareParserTokens(new Lexer(source).tokenize()), (error: any) => error instanceof DiagnosticError && error.diagnostics[0].span.start.offset === source.lastIndexOf("$") && error.diagnostics[0].span.start.line === 2);
+  assert.throws(() => prepareParserTokens(lex(source)), (error: any) => error instanceof LexError && error.diagnostics[0].span.start.offset === source.lastIndexOf("$") && error.diagnostics[0].span.start.line === 2);
 });
 test("bootstrap parser templates: truncated calls, arrays and objects terminate with diagnostics", () => {
   for (const source of ['`${foo(}`;', '`${[1,}`;', '`${({a:})}`;']) {
@@ -1228,11 +1178,11 @@ test("bootstrap parser templates: truncated calls, arrays and objects terminate 
   }
 });
 test("bootstrap parser: packed transport uses UTF-8 lengths and one argument per token", () => {
-  const tokens = new Lexer("'🙂:España'").tokenize(); const args = transportTokens(tokens);
+  const tokens = lex("'🙂:España'"); const args = transportTokens(tokens);
   assert.equal(args.length, tokens.length + 1); assert.ok(args[1].startsWith("6:string12:🙂:España"));
   assert.deepEqual(nativeTokens(tokens).diagnostics, []);
 });
-for (const record of ["", "x:bad", "999:a", "6:number1:10:1:11:11:11:11:1", transportTokens(new Lexer("1").tokenize())[1] + "junk"])
+for (const record of ["", "x:bad", "999:a", "6:number1:10:1:11:11:11:11:1", transportTokens([{ kind: "number", lexeme: "1", span: { start: { offset: 0, line: 1, column: 1 }, end: { offset: 1, line: 1, column: 2 } } }])[1] + "junk"])
   test(`bootstrap parser: malformed token frame is rejected ${record}`, () => {
     assert.throws(() => execFileSync(binary, ["--tokens", record], { encoding: "utf8", timeout: 5000 }), (error: any) => error.status === 2 && error.stdout.includes("Invalid token transport"));
   });
@@ -1281,7 +1231,7 @@ test("bootstrap parser default anonymous declarations retain inline decorators w
   }
 });
 test("bootstrap parser truncation at every token boundary of decorated modules is bounded", () => {
-  const tokens = prepareParserTokens(new Lexer('@include("x.hpp") @link("m") @first export @second class @third C{@field value:number=1; @method run(x:number):void{print(x);}} const after=2;').tokenize());
+  const tokens = prepareParserTokens(lex('@include("x.hpp") @link("m") @first export @second class @third C{@field value:number=1; @method run(x:number):void{print(x);}} const after=2;'));
   for (let end = 0; end < tokens.length; end++) {
     const result = nativeTokens(tokens.slice(0,end)); assert.ok(result.diagnostics.length > 0 && result.diagnostics.length <= 100, `prefix ${end}`);
   }
@@ -1303,7 +1253,7 @@ for (const [name, change] of [
   ["backward line", (t:any[]) => { t[1].span.start.line=2; t[1].span.end.line=1; }],
   ["nonempty eof", (t:any[]) => { t.at(-1).span.end.offset++; t.at(-1).span.end.column++; }],
 ] as const) test(`bootstrap parser validates supplied token positions: ${name}`, () => {
-  const tokens = new Lexer('1;').tokenize(); change(tokens); const result = nativeTokens(tokens);
+  const tokens = lex('1;'); change(tokens); const result = nativeTokens(tokens);
   assert.ok(result.diagnostics.some(d => /coordenadas|span|ordenados/.test(d.message)));
 });
 

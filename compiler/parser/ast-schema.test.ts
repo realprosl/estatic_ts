@@ -2,13 +2,10 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { join, relative } from "node:path";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { root, buildLoader } from "../modules/build.ts";
-import { compile } from "../../src/compiler.ts";
-import { DiagnosticError } from "../../src/core/diagnostic.ts";
 
 const schema = readFileSync(join(root, "compiler/parser/ast-schema.ts"), "utf8");
-const parser = readFileSync(join(root, "compiler/parser/parser.ts"), "utf8").replace(/^import .*\n/, "");
 const vocabularies = [
   ["NodeKind", "nodeKindName", "parseNodeKind"],
   ["EdgeRole", "edgeRoleName", "parseEdgeRole"],
@@ -49,5 +46,12 @@ for (const [name, source] of [
   ["attribute constructor", 'const a = new AstAttribute("name","x");'],
   ["attribute accessor", 'const t = new ParserToken("eof","",0,1,1,0,1,1); const n = new AstNode(NodeKind.Program,t,t); n.get("name");']
 ]) test(`AST schema rejects ${name}`, () => {
-  assert.throws(() => compile(`${schema}\n${parser}\n${source}`), DiagnosticError);
+  // El compilador nativo (la semilla) rechaza el programa en --check.
+  const file = join(directory, "reject-" + name.replaceAll(" ", "-") + ".ets");
+  writeFileSync(file, `import { NodeKind, EdgeRole, AttributeKind } from "../compiler/parser/ast-schema";\nimport { ParserToken, AstNode, AstEdge, AstAttribute } from "../compiler/parser/parser";\n${source}\n`);
+  const seed = process.env.ESTATIC_SEED ?? "";
+  assert.ok(seed !== "", "ESTATIC_SEED");
+  const result = spawnSync(seed, [file, "--check", "--no-progress"], { encoding: "utf8", timeout: 120000, env: { ...process.env, ESTC_ROOT: root } });
+  assert.notEqual(result.status, 0, result.stdout + result.stderr);
+  assert.match(result.stdout + result.stderr, /error/);
 });
