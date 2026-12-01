@@ -745,58 +745,23 @@ función `async`) que reciba por valor lo que necesita.
 
 ## 12. Red: TCP, DNS, HTTP, TLS
 
-V30 añadió el runtime async sobre libuv. Las funciones de red
-(`readTcp`, `writeTcp`, `acceptTcp`, `listenTcp`, `closeTcp`,
-`resolveDns`, `http.get`, `createTlsServer`, etc.) están en el dialecto
-y se compilan a corutinas C++20 sobre el event loop. Sin embargo,
-**los tests e2e de red todavía usan la API sync de bajo nivel**
-(`tcpListen`, `tcpRead`, `etsNetSyncEcho`) porque los helpers
-proporcionan un roundtrip determinista y libre de timing.
+La red son librerías `estatic:`: `estatic:net` (TCP), `estatic:dns`, `estatic:http`,
+`estatic:fetch` y `estatic:tls`. Todas devuelven `Result` o `Promise<Result>` sobre
+el event loop de libuv.
 
-> **Estado V30.6.0:** la API async (`readTcp`/`writeTcp` en
-> `examples/http-server.ts`, `examples/tls-server.ts`) **funciona y
-> compila**, pero los tests e2e verifican la API sync. Ambos
-> coexisten; los ejemplos `examples/*.ts` muestran el uso async
-> (ver `examples/http-server.ts`, `examples/tls-server.ts`,
-> `examples/async-await.ts`).
-
-**TCP básico** ([`test/e2e/networking/tcp-port-error/`](test/e2e/networking/tcp-port-error/)):
+**TCP básico** ([`test/e2e/networking/tcp-port-error/`](../test/e2e/networking/tcp-port-error/)):
 
 ```ets
-// tcp-port-error — abrir dos listeners en el mismo puerto.
-// El segundo debe fallar porque el puerto ya está en uso.
-let fd1: number = tcpListen("127.0.0.1", 19110);
-let fd2: number = tcpListen("127.0.0.1", 19110);
-if (fd2 < 0) {
-  print("error:port-in-use");
-} else {
-  print("unexpected:ok");
-}
+import { listen } from "estatic:net";
+
+const first = listen(19110, "127.0.0.1");
+const second = listen(19110, "127.0.0.1");   // el puerto ya está en uso
+print(first.isOk() && !second.isOk() ? "error:port-in-use" : "ok:port-not-in-use");
+if (first.isOk()) first.value().close();
 ```
 
-Output esperado:
-
-```
-error:port-in-use
-```
-
-**Roundtrip TCP** ([`test/e2e/networking/tcp-echo/`](test/e2e/networking/tcp-echo/)):
-
-```ets
-// tcp-echo — Issue #14: servidor y cliente en el mismo proceso.
-// El runtime `etsNetSyncEcho` levanta un server en background, hace listen en
-// puerto 0 (kernel asigna), acepta una conexión, lee un mensaje, lo escribe
-// de vuelta, cierra. El cliente se conecta y verifica. Puerto alto fijo
-// (19100) para evitar conflictos entre tests.
-let result: string = etsNetSyncEcho("127.0.0.1", 19100, "hello", 1024);
-print(result);
-```
-
-Output:
-
-```
-world
-```
+El servidor y el cliente en el mismo programa están en
+[`test/e2e/networking/tcp-echo/`](../test/e2e/networking/tcp-echo/).
 
 **DNS** ([`test/e2e/dns/resolve-basic/`](test/e2e/dns/resolve-basic/)):
 

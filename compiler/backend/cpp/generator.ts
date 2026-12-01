@@ -182,7 +182,7 @@ return `ets::${s.kind}<${_cppLoop76Result.join(",")}>`;}
         if(name=="Request"||name=="Response"){this.httpServer();return name=="Request"?"const ets::HttpRequest*":"ets::HttpResponse*";}
         if(name=="HttpClientResponse"){this.headers.add("runtime/ets_http_curl_async.hpp");this.backends.libuv=true;this.backends.curl=true;return "ets::HttpClientResponse";}
         if(name=="Timer"){this.headers.add("runtime/ets_timer.hpp");this.backends.libuv=true;return "ets::Timer";}
-        if(["JsonValue","Console","Regex","Request","Response","HttpClientResponse","TcpListener","TcpConnection","TlsContext","TlsConnection","CancellationSource","CancellationToken","Server","Timer","FsWatcher","FsEvent","ProcessReadable","ProcessWritable","ChildProcess"].includes(name)) {
+        if(["JsonValue","Console","Regex","Request","Response","HttpClientResponse","TcpListener","TcpConnection","TlsContext","TlsConnection","CancellationSource","CancellationToken","Server","Timer","ProcessReadable","ProcessWritable","ChildProcess"].includes(name)) {
           if(["ProcessReadable","ProcessWritable","ChildProcess"].includes(name)){this.headers.add("runtime/ets_child_process.hpp");this.backends.libuv=true;}
            if(name=="TlsContext"||name=="TlsConnection"){this.backends.tls=true;this.headers.add("runtime/ets_tls.hpp");}
            if(name=="Regex")this.headers.add("runtime/ets_regex.hpp");
