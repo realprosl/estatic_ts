@@ -37,7 +37,7 @@ const rules = [
   { area: "modules", match: /^compiler\/modules\//, tests: ["compiler/modules/loader.test.ts", "compiler/install.test.ts"] },
   { area: "ir", match: /^compiler\/ir\//, tests: ["compiler/ir/ir.test.ts", "compiler/ir/readonly-verifier.test.ts", "compiler/ir/cpp.test.ts"] },
   { area: "backend", match: /^compiler\/backend\//, tests: ["compiler/ir/cpp.test.ts", "compiler/ir/native-annotations.test.ts"] },
-  { area: "driver", match: /^compiler\/(driver|native)\//, tests: ["compiler/install.test.ts", "compiler/native-progress.test.ts", "compiler/notification-project.test.ts"] },
+  { area: "driver", match: /^compiler\/(driver|native)\//, tests: ["compiler/install.test.ts", "compiler/native-progress.test.ts", "compiler/notification-project.test.ts", "compiler/driver/watch.test.ts"] },
   { area: "diag", match: /^compiler\/diag\//, tests: ["compiler/diag/source.test.ts"] },
   { area: "audit", match: /^compiler\/audit\//, tests: ["compiler/audit/layers.test.ts"] },
   { area: "prelude", match: /^runtime\/prelude\//, tests: ["compiler/install.test.ts", "compiler/checker/checker.test.ts", "compiler/ir/cpp.test.ts"] },

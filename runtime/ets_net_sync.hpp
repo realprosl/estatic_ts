@@ -62,20 +62,6 @@ inline std::string etsNetRead(int fd, double max_bytes) { return ets::net_sync::
 inline bool etsNetWrite(int fd, const std::string& data) { return ets::net_sync::tcpWriteSync(fd, data); }
 inline void etsNetClose(int fd) { ets::net_sync::tcpCloseSync(fd); }
 
-// Helper de alto nivel para tests E2E: cliente + servidor en el mismo proceso.
-// 1. Lanza un thread que escucha en (host, port), acepta UNA conexión, lee
-//    hasta max_bytes, escribe "world", cierra.
-// 2. Desde el hilo principal se conecta, envía `request`, lee la respuesta.
-// 3. Devuelve la respuesta del servidor.
-//
-// En V1 (tagged unions) este helper se reemplaza por una API más rica.
-ETS_API std::string etsNetSyncEcho(const std::string& host, double port, const std::string& request, double max_bytes);
-
-// Variante de etsNetSyncEcho para mensajes grandes. El server responde con
-// una cadena de `payload_bytes` bytes (rellenada con 'A'). El cliente la lee
-// completa y la devuelve.
-ETS_API std::string etsNetSyncLarge(const std::string& host, double port, double payload_bytes);
-
 #if !defined(ETS_RUNTIME_PRECOMPILED)
 #include "runtime/ets_net_sync.cpp"
 #endif

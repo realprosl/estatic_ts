@@ -22,6 +22,7 @@
 #include <list>
 #include <memory>
 #include <mutex>
+#include <string>
 #include <unordered_map>
 #include <vector>
 
@@ -41,6 +42,22 @@ struct UserTimer {
     LibuvEventLoop* loop = nullptr;
     bool repeat = false;
     bool closing = false;
+};
+
+// Un watchFs en marcha: un handle por directorio (con `recursive`, también los
+// subdirectorios y los que se creen). Igual que UserTimer: lo conserva el bucle.
+struct UserWatch {
+    struct Entry {
+        uv_fs_event_t handle{};
+        std::string directory;  // ruta vigilada
+        std::string prefix;     // relativa a la raíz: "" o "sub/"
+        std::shared_ptr<UserWatch> owner;
+    };
+    std::function<void(const std::string&, int)> callback;
+    LibuvEventLoop* loop = nullptr;
+    bool recursive = false;
+    bool closing = false;
+    std::list<Entry*> entries;
 };
 
 class LibuvEventLoop final : public IEventLoop {
@@ -77,6 +94,10 @@ public:
     // setTimeout / setInterval (runtime/ets_timer.hpp).
     std::shared_ptr<UserTimer> startUserTimer(std::function<void()> callback, uint64_t ms, bool repeat);
     void closeUserTimer(UserTimer* timer) noexcept;
+    // watchFs / unwatchFs (runtime/ets_fs_watcher.hpp). nullptr si no se puede vigilar.
+    std::shared_ptr<UserWatch> startUserWatch(const std::string& path,
+        std::function<void(const std::string&, int)> callback, bool recursive);
+    void closeUserWatch(UserWatch* watch) noexcept;
     // Sigue mientras queden temporizadores (o tareas que lancen); stop() lo corta.
     void runTimers();
     // V26: solicita a run() que termine tras el `it` ciclo de eventos.
@@ -122,6 +143,10 @@ private:
     static void onWake(uv_async_t* h);
     static void onUserTimer(uv_timer_t* h);
     static void onUserTimerClosed(uv_handle_t* h);
+    static void onUserWatch(uv_fs_event_t* h, const char* filename, int events, int status);
+    static void onUserWatchClosed(uv_handle_t* h);
+    bool addWatchEntry(const std::shared_ptr<UserWatch>& watch, const std::string& directory, const std::string& prefix);
+    static void closeWatchEntry(UserWatch::Entry* entry) noexcept;
 
     TimerEntry* createTimer();
     void closeTimer(TimerEntry* timer) noexcept;
@@ -138,6 +163,7 @@ private:
     std::list<std::unique_ptr<PollState>> closingPolls_;
     std::list<std::unique_ptr<TimerEntry>> timers_;
     std::list<std::shared_ptr<UserTimer>> userTimers_;
+    std::list<std::shared_ptr<UserWatch>> userWatches_;
     std::vector<DetachedEntry> detached_;
     std::mutex postedMutex_;
     std::vector<std::coroutine_handle<>> posted_;

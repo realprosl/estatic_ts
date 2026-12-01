@@ -30,7 +30,6 @@ export function nativeBuiltinSignatures(key: string): string[] {
   if (size == 10) {
     if (key == "!Math.ceil") return ["(number)=>number"];
     if (key == "!Math.sqrt") return ["(number)=>number"];
-    if (key == "compileCpp") return ["(string,string,string,string,string,ref<string>)=>boolean"];
     if (key == "printError") return ["()=>void"];
     if (key == "Server.get") return ["(string,(Request,Response)=>void)=>void"];
     if (key == "Server.put") return ["(string,(Request,Response)=>void)=>void"];
@@ -54,7 +53,6 @@ export function nativeBuiltinSignatures(key: string): string[] {
     if (key == "!Math.random") return ["()=>number"];
     if (key == "compilerRoot") return ["()=>string"];
     if (key == "Console.rows") return ["()=>number"];
-    if (key == "FsEvent.path") return ["()=>string"];
     if (key == "Request.body") return ["()=>string"];
     if (key == "Request.path") return ["()=>string"];
     if (key == "Server.patch") return ["(string,(Request,Response)=>void)=>void"];
@@ -70,7 +68,6 @@ export function nativeBuiltinSignatures(key: string): string[] {
     if (key == "Console.reset") return ["()=>boolean"];
     if (key == "Console.style") return ["(string)=>boolean"];
     if (key == "Console.write") return ["(string)=>boolean"];
-    if (key == "FsEvent.flags") return ["()=>number"];
     if (key == "Response.json") return ["(string)=>Response"];
     if (key == "Response.send") return ["(string)=>Response"];
     if (key == "Server.delete") return ["(string,(Request,Response)=>void)=>void"];
@@ -84,22 +81,17 @@ export function nativeBuiltinSignatures(key: string): string[] {
   if (size == 14) {
     if (key == "Console.moveBy") return ["(number,number)=>boolean"];
     if (key == "Console.moveTo") return ["(number,number)=>boolean"];
-    if (key == "etsNetSyncEcho") return ["(string,number,string,number)=>string"];
     if (key == "numberToString") return ["(number)=>string"];
     if (key == "Request.method") return ["()=>string"];
     if (key == "string.indexOf") return ["(string,number)=>number"];
     if (key == "string.replace") return ["(string,string)=>string"];
     if (key == "string.trimEnd") return ["()=>string"];
-    if (key == "syntaxTreeJson") return ["(string,ref<string>,ref<string>)=>boolean"];
-    if (key == "validateSyntax") return ["(string,ref<string>)=>boolean"];
     return [];
   }
   if (size == 15) {
     if (key == "!JSON.stringify") return ["(string)=>string"];
     if (key == "ChildProcess.on") return ["(string,(number)=>void)=>ChildProcess","(string,(string)=>void)=>ChildProcess"];
     if (key == "Console.columns") return ["()=>number"];
-    if (key == "etsNetSyncLarge") return ["(string,number,number)=>string"];
-    if (key == "FsWatcher.valid") return ["()=>boolean"];
     if (key == "Response.header") return ["(string,string)=>Response"];
     if (key == "Response.status") return ["(number)=>Response"];
     if (key == "string.endsWith") return ["(string)=>boolean"];
@@ -119,12 +111,10 @@ export function nativeBuiltinSignatures(key: string): string[] {
     if (key == "cancellationToken") return ["(CancellationSource)=>CancellationToken"];
     if (key == "Console.clearLine") return ["()=>boolean"];
     if (key == "Console.writeLine") return ["(string)=>boolean"];
-    if (key == "estaticAstRecords") return ["(string,ref<string>,ref<string>)=>boolean"];
     if (key == "resolveImportPath") return ["(string,string)=>string"];
     if (key == "string.charCodeAt") return ["(number)=>number"];
     if (key == "string.replaceAll") return ["(string,string)=>string"];
     if (key == "string.startsWith") return ["(string)=>boolean"];
-    if (key == "syntaxTreeRecords") return ["(string,ref<string>,ref<string>)=>boolean"];
     return [];
   }
   if (size == 18) {
@@ -141,7 +131,6 @@ export function nativeBuiltinSignatures(key: string): string[] {
   }
   if (size == 19) {
     if (key == "!JSON.stringifyBool") return ["(boolean)=>string"];
-    if (key == "estaticTypedAstJson") return ["(string,ref<string>,ref<string>)=>boolean"];
     if (key == "ProcessWritable.end") return ["()=>void"];
     return [];
   }
@@ -156,10 +145,6 @@ export function nativeBuiltinSignatures(key: string): string[] {
     if (key == "ProcessWritable.write") return ["(string)=>boolean"];
     return [];
   }
-  if (size == 22) {
-    if (key == "estaticTypedAstRecords") return ["(string,ref<string>,ref<string>)=>boolean"];
-    return [];
-  }
   if (size == 23) {
     if (key == "HttpClientResponse.body") return ["()=>string"];
     return [];
@@ -172,8 +157,8 @@ export function nativeBuiltinSignatures(key: string): string[] {
   return [];
 }
 export function nativeBuiltinNames(): string[] {
-  return ["cancel","cancelTimer","cancellationToken","compileCpp","compilerRoot","comptime","createCancellation","err","estaticAstRecords","estaticTypedAstJson","estaticTypedAstRecords","etsNetSyncEcho","etsNetSyncLarge","isCancelled","numberToString","ok","optionalAndThen","optionalMap","print","printError","promiseAll","promiseRace","resolveImportPath","resolveProjectPath","retry","setInterval","setTimeout","sleep","spawn","stopLoop","syntaxTreeJson","syntaxTreeRecords","timeout","validateSyntax","write","writeError"];
+  return ["cancel","cancelTimer","cancellationToken","compilerRoot","comptime","createCancellation","err","isCancelled","numberToString","ok","optionalAndThen","optionalMap","print","printError","promiseAll","promiseRace","resolveImportPath","resolveProjectPath","setInterval","setTimeout","sleep","spawn","stopLoop","write","writeError"];
 }
 export function nativeBuiltinTypes(): string[] {
-  return ["ChildProcess","FsEvent","FsWatcher","HttpClientResponse","ProcessReadable","ProcessWritable","Promise","Request","Response","Server","Timer"];
+  return ["ChildProcess","HttpClientResponse","ProcessReadable","ProcessWritable","Promise","Request","Response","Server","Timer"];
 }

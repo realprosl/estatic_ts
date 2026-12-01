@@ -36,3 +36,15 @@ productor de confianza; la frontera del host no sustituye al verificador.
 
 Este recorrido emite una unidad C++ del proyecto y reutiliza su objeto cuando
 las entradas y dependencias de la caché siguen siendo válidas.
+
+## Modo watch
+
+```sh
+etsc watch                         # reconstruye el proyecto al cambiar una fuente
+etsc watch run src/main.ts -- a b  # además lanza el programa, y lo relanza
+```
+
+`etsc watch [build|run] [entrada] [opciones de build]` vigila los módulos que usa el
+programa y su configuración. Si la construcción falla, espera al siguiente cambio
+(también a que se cree un módulo que falta). Con `run`, detiene el programa en marcha
+antes de relanzarlo. Se termina con Ctrl+C. No admite `--check` ni `--from-ir`.
