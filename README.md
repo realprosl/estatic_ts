@@ -800,6 +800,16 @@ for (const par of "k1=v1&k2=v2".matchAll(/(\w+)=(\w+)/g)) print(par[1]);
     `JsonValue`, uniones, `Map` o escapes `\uXXXX` se parsea al ejecutar (ya
     comprobado).
 
+### `estatic:async`: plazos y reintentos
+
+```ts
+import { timeout, retry } from "estatic:async";
+const texto = await timeout(descargar(), 2000, "");   // "" si no acaba en 2 s
+const n = await retry(intentar, 3, 100, -1);          // hasta 3 intentos, 100 ms entre ellos
+```
+
+El fallo se expresa con un valor (el último argumento), sin excepciones.
+
 ## Errores: `Error` sin excepciones
 
 `Error`, `TypeError`, `RangeError`, `SyntaxError`, `ReferenceError`, `EvalError` y

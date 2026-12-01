@@ -10,6 +10,11 @@
 // si cambia una librería, se regenera (`npm run generate:estatic-dts`) y
 // `test/unit/estatic-modules-dts.test.ts` falla si el `.d.ts` está viejo.
 
+declare module "estatic:async" {
+  export function timeout<T>(task: Promise<T>, ms: number, sentinel: T): Promise<T>;
+  export function retry<T>(factory: () => Promise<T>, times: number, delayMs: number, sentinel: T): Promise<T>;
+}
+
 declare module "estatic:child_process" {
   export interface SpawnSyncOptions { input?: string }
   export class SpawnSyncReturns {
