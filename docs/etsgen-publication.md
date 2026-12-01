@@ -1,5 +1,8 @@
 # Publicación, módulo de definición y archivos de @etsgen
 
+> **Histórico:** describe la implementación de stage 0 (`src/`), retirada en #140. El
+> comportamiento vigente es el del compilador de `compiler/`.
+
 El contrato sigue siendo Estatic generado → parser → AST normal → checker →
 C++. Estas APIs se escriben en el texto ETS retornado por el generador.
 

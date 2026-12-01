@@ -33,6 +33,7 @@ LibuvEventLoop::~LibuvEventLoop() {
     // sobrevivir hasta su callback de cierre. closeTimer/closePoll mueven o
     // conservan el ownership y los callbacks eliminan finalmente el objeto.
     for (auto& timer : timers_) closeTimer(timer.get());
+    while (!userTimers_.empty()) closeUserTimer(userTimers_.front().get());
     while (!polls_.empty()) {
         auto it = polls_.begin();
         closePoll(it->first, it->second.get());
@@ -201,6 +202,56 @@ void LibuvEventLoop::run() {
     stop_.store(false, std::memory_order_release);
     blockWhenIdle_ = true;
     while (!stop_.load(std::memory_order_acquire)) {
+        runOne();
+    }
+    blockWhenIdle_ = false;
+}
+
+std::shared_ptr<UserTimer> LibuvEventLoop::startUserTimer(std::function<void()> callback, uint64_t ms, bool repeat) {
+    auto timer = std::make_shared<UserTimer>();
+    if (uv_timer_init(&loop_, &timer->handle) != 0) return nullptr;
+    timer->callback = std::move(callback);
+    timer->loop = this;
+    timer->repeat = repeat;
+    timer->handle.data = timer.get();
+    userTimers_.push_back(timer);
+    // Un intervalo de 0 ms no se repite en libuv: como en Node, el mínimo es 1.
+    if (repeat && ms == 0) ms = 1;
+    if (uv_timer_start(&timer->handle, onUserTimer, ms, repeat ? ms : 0) != 0) closeUserTimer(timer.get());
+    return timer;
+}
+
+void LibuvEventLoop::onUserTimer(uv_timer_t* h) {
+    auto* timer = static_cast<UserTimer*>(h->data);
+    // El callback puede cancelar su propio temporizador: la memoria (y la
+    // clausura en marcha) viven hasta onUserTimerClosed.
+    if (timer->callback) timer->callback();
+    if (!timer->repeat) timer->loop->closeUserTimer(timer);
+}
+
+void LibuvEventLoop::closeUserTimer(UserTimer* timer) noexcept {
+    if (timer->closing) return;
+    timer->closing = true;
+    auto found = std::find_if(userTimers_.begin(), userTimers_.end(),
+        [timer](const auto& entry) { return entry.get() == timer; });
+    if (found == userTimers_.end()) std::abort();
+    // libuv usa el handle hasta el callback de cierre: hasta entonces lo retiene.
+    timer->handle.data = new std::shared_ptr<UserTimer>(std::move(*found));
+    userTimers_.erase(found);
+    uv_timer_stop(&timer->handle);
+    uv_close(reinterpret_cast<uv_handle_t*>(&timer->handle), onUserTimerClosed);
+}
+
+void LibuvEventLoop::onUserTimerClosed(uv_handle_t* h) {
+    auto* owner = static_cast<std::shared_ptr<UserTimer>*>(h->data);
+    (*owner)->callback = nullptr;
+    delete owner;
+}
+
+void LibuvEventLoop::runTimers() {
+    while ((!userTimers_.empty() || !detached_.empty() || !detached_to_reap_.empty()) &&
+           !stop_.load(std::memory_order_acquire)) {
+        blockWhenIdle_ = ready_.empty();
         runOne();
     }
     blockWhenIdle_ = false;

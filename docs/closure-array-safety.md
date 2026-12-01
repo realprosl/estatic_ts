@@ -1,5 +1,8 @@
 # Procedencia de closures en arrays dinámicos
 
+> **Histórico:** describe la implementación de stage 0 (`src/`), retirada en #140. El
+> comportamiento vigente es el del compilador de `compiler/`.
+
 La protección parcial `CLOSURE_REFERENCE_RETURN` (`E4210`) sigue la procedencia
 de closures a través de arrays dinámicos, además de valores de tipo función.
 Un array con una closure conocida por capturar locales por referencia no puede

@@ -1,5 +1,5 @@
 {
-  "_comment": "Ejemplos que NO se ejecutan en el harness de tests: solo se verifica que transpilen, compilen y enlacen sin errores. Toman rutas del usuario, escriben en /tmp/ o abren puertos TCP/TLS, por lo que no pueden correr de forma determinista.",
+  "_comment": "skip: ejemplos que solo se construyen (toman rutas del usuario, escriben en /tmp o abren puertos). unsupported: ejemplos que el compilador nativo aún no admite, con el motivo; test/runner.ts exige que sigan fallando.",
   "skip": [
     "async-files",
     "cancellation",
@@ -9,15 +9,5 @@
     "result-files",
     "tls-server"
   ],
-  "_nativeOnly": "Ejemplos que usan sintaxis que la etapa 0 (src/) no soporta: este harness no los transpila; los cubre el compilador nativo (compiler/ir/cpp.test.ts y la suite nativa).",
-  "nativeOnly": [
-    "node-api-demo",
-    "async-files",
-    "cancellation",
-    "fs-demo",
-    "http-server",
-    "native-io",
-    "result-files",
-    "tls-server"
-  ]
+  "unsupported": {}
 }

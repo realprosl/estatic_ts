@@ -1,5 +1,8 @@
 # Presupuesto de valores de `comptime`
 
+> **Histórico:** describe la implementación de stage 0 (`src/`), retirada en #140. El
+> comportamiento vigente es el del compilador de `compiler/`.
+
 El límite `maxValueBytes` del intérprete principal ya no trata cualquier string
 como una constante de ocho bytes. Cuenta su payload UTF-8 y el de las claves de
 objetos. También comprueba argumentos, resultados y crecimiento de colecciones,

@@ -1,5 +1,8 @@
 # Límites del mini-evaluador de `@etsgen`
 
+> **Histórico:** describe la implementación de stage 0 (`src/`), retirada en #140. El
+> comportamiento vigente es el del compilador de `compiler/`.
+
 `evalEtsgenCalls` mantiene su evaluador reducido, pero ya no permite recursión
 estática sin límite ni parsea texto generado de tamaño arbitrario. Cada
 generación raíz tiene contadores independientes; sus llamadas y expresiones

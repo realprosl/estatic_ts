@@ -6,15 +6,13 @@ runtime. Útiles como referencia y como entrada rápida para experimentar.
 ## Cómo correr uno
 
 ```bash
-npm start -- examples/hello.ts -o /tmp/hello.cpp
-g++ -std=c++20 -fno-exceptions -pthread -I. /tmp/hello.cpp -o /tmp/hello
-/tmp/hello
+etsc run examples/hello.ts
 ```
 
 O con la configuración del proyecto (modo incremental):
 
 ```bash
-npm start -- --config estatic.config.ts
+etsc run --config estatic.config.ts
 ```
 
 ## Índice por característica

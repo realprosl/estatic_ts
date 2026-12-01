@@ -14,7 +14,7 @@
 //   ...
 //   ets::cancelTimer(t);
 //
-// El handle se mantiene vivo mientras no se cancele. Los callbacks
+// El temporizador sigue en marcha hasta que termina o se cancela. Los callbacks
 // se llaman desde el loop principal (no thread-safe).
 //
 // Compilacion: linka libuv (-luv). Sin flags extra.
@@ -25,6 +25,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <utility>
 
 
@@ -32,78 +33,44 @@
 
 namespace ets {
 
-// Forward declaration: la factory detail::makeTimer asigna al campo
-// privado handle_, asi que la declaramos antes de la class Timer
-// para que el friend la vea.
-class Timer;
-namespace detail { inline Timer makeTimer(std::function<void()> cb, uint64_t ms, bool repeat); }
-
+// Referencia a un temporizador del bucle de eventos. Se copia libremente y no es
+// su dueña: como en JavaScript, descartarla no lo cancela (cancelTimer sí), y
+// deja de ser válida cuando el temporizador termina o se cancela.
 class Timer {
 public:
     Timer() = default;
-    explicit Timer(uv_timer_t* handle) : handle_(handle) {}
-    Timer(const Timer&) = delete;
-    Timer& operator=(const Timer&) = delete;
-    Timer(Timer&& other) noexcept : handle_(other.handle_) {
-        other.handle_ = nullptr;
-    }
-    Timer& operator=(Timer&& other) noexcept {
-        if (this != &other) {
-            reset();
-            handle_ = other.handle_;
-            other.handle_ = nullptr;
-        }
-        return *this;
-    }
-    ~Timer() { reset(); }
+    explicit Timer(std::weak_ptr<UserTimer> timer) : timer_(std::move(timer)) {}
 
-    void reset() {
-        if (!handle_) return;
-        uv_timer_stop(handle_);
-        uv_close(reinterpret_cast<uv_handle_t*>(handle_), [](uv_handle_t* h) {
-            auto* timer = reinterpret_cast<uv_timer_t*>(h);
-            // handle->data pertenece al Timer. Liberarlo aqui garantiza que
-            // la std::function y todos sus captures mueran tras uv_close.
-            delete static_cast<std::function<void()>*>(timer->data);
-            timer->data = nullptr;
-            delete timer;
-        });
-        handle_ = nullptr;
+    void reset() const {
+        auto timer = timer_.lock();
+        if (timer && !timer->closing) timer->loop->closeUserTimer(timer.get());
     }
-
-    bool valid() const noexcept { return handle_ != nullptr; }
+    bool valid() const noexcept {
+        auto timer = timer_.lock();
+        return timer && !timer->closing;
+    }
 
 private:
-    friend Timer detail::makeTimer(std::function<void()> cb, uint64_t ms, bool repeat);
-    friend Timer setTimeout(std::function<void()> cb, uint64_t timeoutMs);
-    friend Timer setInterval(std::function<void()> cb, uint64_t intervalMs);
-    friend void cancelTimer(Timer& t);
-    uv_timer_t* handle_ = nullptr;
+    std::weak_ptr<UserTimer> timer_;
 };
 
 namespace detail {
-
-// Crea y arranca un uv_timer_t ligado al loop por defecto.
-// Devuelve un Timer invalido si falla la inicializacion.
+// Arranca un temporizador en el bucle por defecto (un Timer no válido si falla).
 ETS_API Timer makeTimer(std::function<void()> cb, uint64_t ms, bool repeat);
-
 }  // namespace detail
 
-// setTimeout — programa cb() para que se ejecute una vez
-// despues de timeoutMs milisegundos. Devuelve un Timer que el
-// caller debe mantener vivo (o cancel()).
+// setTimeout: ejecuta cb() una vez, después de timeoutMs milisegundos.
 inline Timer setTimeout(std::function<void()> cb, uint64_t timeoutMs) {
     return detail::makeTimer(std::move(cb), timeoutMs, /*repeat=*/false);
 }
 
-// setInterval — programa cb() para que se ejecute cada intervalMs
-// milisegundos hasta que se cancele. Devuelve un Timer.
+// setInterval: ejecuta cb() cada intervalMs milisegundos hasta que se cancele.
 inline Timer setInterval(std::function<void()> cb, uint64_t intervalMs) {
     return detail::makeTimer(std::move(cb), intervalMs, /*repeat=*/true);
 }
 
-// cancelTimer — alias de reset() para simetria con la API JS.
-inline void cancelTimer(Timer& t) { t.reset(); }
+// cancelTimer: idempotente; libera el callback cuando uv_close termina.
+inline void cancelTimer(const Timer& t) { t.reset(); }
 
 }  // namespace ets
 

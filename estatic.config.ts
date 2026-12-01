@@ -1,5 +1,3 @@
-import type { EstaticConfig } from "./src/config/project-config.ts";
-
 export default {
   entry: "examples/modules/main.ts",
   moduleRoots: ["examples/modules"],
@@ -21,4 +19,4 @@ export default {
     file: "build/.estatic/transpiler-report.json",
     level: "debug"
   }
-} satisfies EstaticConfig;
+};

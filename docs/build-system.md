@@ -1,5 +1,8 @@
 # Build System — Guía actual (V30.6.0)
 
+> **Histórico:** describe la implementación de stage 0 (`src/`), retirada en #140. El
+> comportamiento vigente es el del compilador de `compiler/`.
+
 Este documento describe cómo se compila un proyecto Ts2cpp hoy. Es la
 realidad del sistema a partir de V30.6.0 (PRs #169, #170, #171, #172).
 

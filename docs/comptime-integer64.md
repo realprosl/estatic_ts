@@ -1,5 +1,8 @@
 # Operaciones i64/u64 en comptime
 
+> **Histórico:** describe la implementación de stage 0 (`src/`), retirada en #140. El
+> comportamiento vigente es el del compilador de `compiler/`.
+
 El intérprete principal usa `BigInt` internamente para los operadores `+`,
 `-`, `*`, `/`, `%`, `&`, `|`, `^`, `<<`, `>>` y los unarios `+`, `-`, `~`
 cuando el checker ha anotado un tipo `i64` o `u64`. Las asignaciones compuestas

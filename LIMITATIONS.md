@@ -13,37 +13,10 @@ sin herencia y sin tipos dinámicos generales). Algunos nodos internos usan
 `any` como recurso de implementación, pero no equivale al `any` abierto de
 TypeScript.
 
-Hay dos implementaciones del dialecto y este documento las distingue:
-
-- **stage 0 (`src/`)** — compilador en TypeScript. **Es un bootstrap**: su función
-  es compilar el dialecto a nativo, no ser un TypeScript completo. Construye los
-  ejecutables C++20 del frontend nativo y del runtime; el análisis del proyecto
-  solicitado lo hace el frontend nativo. Su CLI histórico y su caché incremental
-  se conservan, pero no son el camino de producción.
-- **frontend nativo (`compiler/`)** — lexer, parser, cargador, binder, checker,
-  seguridad, efectos y comptime reescritos en el propio dialecto Estatic. **Es la
-  implementación de referencia** del dialecto.
-
-Las secciones generales de CLI/emisión y evaluador principal describen stage 0
-(`src/`), salvo indicación contraria. El frontend ETS tiene su propio
-[inventario auditado](./compiler/PENDING.md) y
-[revisión reproducible](./compiler/audit/FRONTEND-REVIEW.md): incluye switch,
-consultas typeof cualificadas, expansión higiénica y un único evaluador nativo
-para comptime/@etsgen. No se deduce la cobertura ETS de los límites del backend TS.
-
-El frontend nativo tiene además un IR propio, `ets-ir-2`, con lowering y
-verificador, y un backend C++20 que consume ese IR y produce ejecutables. Esa
-cadena **está implementada**; lo que no lo está son el autoalojamiento del
-backend, el cierre global del lenguaje y algunas capacidades concretas, todas
-enumeradas en la sección «Estado del frontend nativo». Ver
-[`compiler/ir/README.md`](./compiler/ir/README.md) y
-[`compiler/ir/CPP.md`](./compiler/ir/CPP.md).
-
-> **Las diferencias entre ambos pipelines son esperadas, no errores.** Stage 0 no
-> tiene que alcanzar la cobertura del frontend nativo: su trabajo termina en
-> producir el compilador nativo. Cuando este documento describa un
-> comportamiento, indica a qué pipeline se refiere; si no lo indica, es el del
-> frontend nativo.
+El compilador es el de `compiler/`, escrito en el propio dialecto. Se construye
+desde la semilla C++ de `native-cpp/`. El compilador de arranque en TypeScript
+(`src/`, stage 0) se retiró en #140: las menciones a stage 0 que quedan más abajo
+son históricas.
 
 Este documento está dividido en cuatro secciones:
 
@@ -61,10 +34,12 @@ Este documento está dividido en cuatro secciones:
 ## ✅ Implementado
 
 Lista no exhaustiva — ver `README.md`, `examples/` y los nodos AST en
-`src/ast/nodes.ts` para la cobertura completa.
+`compiler/parser/ast-schema.ts` para la cobertura completa.
 
 ### Sistema de tipos
 
+- Condicionales, `infer`, mapped, plantillas, `as const`, `never`, `<const T>`,
+  predicados `x is T`, index signatures y tuplas variádicas (#226–#238).
 - Tipos primitivos: `number`, `string`, `boolean`, `void` y `symbol` (#221:
   `Symbol(desc)`, `Symbol.for`, `Symbol.keyFor`, `description`, `toString()`, como
   clave de `Map`/`Record`; no se convierte solo a string).
@@ -198,7 +173,7 @@ Lista no exhaustiva — ver `README.md`, `examples/` y los nodos AST en
 - `export` de declaraciones top-level.
 - `export default` de funciones/clases nombradas o anónimas y expresiones.
 - `export { x as y }` resuelve la identidad local, incluidos imports reenviados.
-- Sistema de módulos con `moduleRoots` y aliases (`src/modules/`).
+- Sistema de módulos con `moduleRoots` y aliases (`compiler/modules/`).
 - `import` interno para resolver referencias (no dinámico).
 - `import { X as Y }` e `import type { X as Y }` resuelven aliases en el AST.
 - `import * as model` permite miembros, tipos y constructores estáticos; no
@@ -291,24 +266,12 @@ que el dialecto aún no implementa. **Se aceptan contribuciones** en estas
 
 ### Sistema de tipos avanzado
 
-- `const` type parameters (`<const T>`). El modificador va **antes** del nombre,
-  igual que los packs (`<...T>`); la forma `<T const>` no la acepta ningún
-  pipeline.
-- Conditional types (`T extends U ? X : Y`) en tipos.
-- Mapped types (`{ [K in keyof T]: V }`).
-- Template literal types (`` `prefix_${T}` ``).
-- `infer U` en conditional types.
-- Variadic tuple types (`[...T, ...U]`).
-- Tuples con spread variádico (`[T, ...U]`).
 - Narrowing por tipo sobre primitivos en **stage 0**:
   `if (typeof x == "string") { x.toUpperCase() }`. El frontend nativo sí lo
   implementa —narrowing por `typeof`, por `instanceof` y por discriminador—, pero
   stage 0 solo cubre tagged unions con discriminador literal (V1.4). La
   comparación es con `==`: el dialecto rechaza `===` por diseño.
 - Exhaustiveness checking con `never` — el dialecto no valida la rama `_ =>` por cobertura exhaustiva; sigue siendo pattern matching por igualdad.
-- Type predicates `x is T`.
-- `as const` (assertion de literal). Rechazada por los dos parsers:
-  `PARSER_ERROR: Se esperaba un tipo`.
 
 ### Clases y objetos
 
@@ -316,7 +279,6 @@ que el dialecto aún no implementa. **Se aceptan contribuciones** en estas
 - Clases y métodos `abstract` — sin herencia no tienen utilidad: una clase abstracta
   no se puede instanciar y sus métodos no tienen cuerpo. Depende de una decisión
   sobre la herencia.
-- Index signatures `[key: string]: T`.
 - Override de métodos (no aplica — sin herencia).
 
 ### Memory Model v2 — límites pendientes
@@ -346,7 +308,6 @@ transfiere con `move`. Siguen pendientes:
 
 ### Módulos y tooling
 
-- Dynamic imports.
 - El análisis todavía usa un AST combinado con nombres internos normalizados,
   sin identidades de símbolo universales en todas las APIs. Los homónimos fuente
   ya se aíslan, incluidos los privados. Las publicaciones generadas sin reserva
@@ -521,10 +482,6 @@ completo: `E4101` tiene 14 variantes, `E4204` ocho y `E4300` siete. El conjunto
 exacto de mensajes está en `compiler/checker/checker.ts` y
 `compiler/checker/safety.ts`.
 
-`COMPTIME_OVERLOAD_UNRESOLVED` y `MODULE_SYMBOL_COLLISION` pertenecen a stage 0
-(`src/codegen/comptime-functions.ts` y `src/modules/module-symbols.ts`): no los
-emite el frontend nativo.
-
 El evaluador de comptime y la expansión `@etsgen` tienen además familias
 propias de diagnósticos: `COMPTIME_*` cubre aridad, conversiones, división,
 overflow, precisión, rangos, budgets (`COMPTIME_INSTRUCTION_LIMIT`,
@@ -547,10 +504,9 @@ El IR `ets-ir-2` está implementado en ETS dentro de `compiler/ir/`, con
 lowering desde el grafo de módulos y el `CheckResult`, y un verificador
 (`verifyIr`) que comprueba tablas, shapes, promociones, firmas, proyecciones,
 dominancia, inicialización por punto fijo, rutas de ownership y duración de
-préstamos. El emisor `src/codegen/ir/cpp-generator.ts` consume **exclusivamente**
-IR nativo verificado: no reconstruye un AST ni llama al codegen histórico. La
-implementación nativa está en `src/codegen/ir/native/` y el driver en
-`compiler/native/`; `install.sh` instala `etsc`, que recorre
+préstamos. El emisor `compiler/backend/cpp/generator.ts` consume **exclusivamente**
+IR nativo verificado: no reconstruye un AST ni llama al codegen histórico. El
+driver está en `compiler/driver/`; `install.sh` instala `etsc`, que recorre
 `.ets → IR → C++ → binario` sin Node en tiempo de uso.
 
 Un productor debe exigir `success: true`: un proyecto fallido puede contener IR
@@ -558,11 +514,10 @@ parcial. La entrada `--from-ir` presupone IR verificado de un productor de
 confianza y no es un deserializador para entradas hostiles.
 
 El backend C++ rechaza explícitamente `backendEscape` (`@cppgen`), los
-decoradores de ABI externo (`@cpp_name`, `@cpp_type`, `@cpp_header`,
+decoradores de ABI externo (`@cpp_name` en métodos, `@cpp_type`, `@cpp_header`,
 `@cpp_include`, `@cpp_link`), las capacidades de runtime sin
-binding explícito como `io_uring`, y `Timer` no copiable hasta que se cierre su
-contrato de ownership. El CLI histórico de `src/` y su caché incremental no se
-sustituyen.
+binding explícito como `io_uring`. `@cpp_name` en una función equivale a
+`@cpp_native`, que es el nombre vigente.
 
 ### Evidencia
 
@@ -582,8 +537,7 @@ Las cuatro fuentes válidas aún rechazadas son `comptime-overloads/main`
 resultados de ejecución se verifican en las pruebas del backend, incluidos los
 servidores y el cliente HTTP locales.
 
-Las obligaciones de referencia (`npm run audit:bootstrap`) y los contratos de
-sintaxis (`npm run audit:bootstrap:syntax`) son la fuente reproducible de esta
+Las obligaciones de referencia (`npm run audit:bootstrap`) son la fuente reproducible de esta
 sección.
 
 ---
@@ -592,8 +546,8 @@ sección.
 
 `scripts/check-docs-sync.ts` realiza comprobaciones heurísticas sobre:
 
-- Nodos AST exportados en `src/ast/nodes.ts`.
-- `TokenKind` y `KEYWORDS` en `src/lexer/token.ts`.
+- Nodos AST de `compiler/parser/ast-schema.ts`.
+- Palabras clave de `compiler/lexer/lexer.ts`.
 - Ejemplos en `examples/*.ts`.
 - Afirmaciones en este `LIMITATIONS.md`.
 

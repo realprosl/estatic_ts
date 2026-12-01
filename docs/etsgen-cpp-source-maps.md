@@ -1,5 +1,8 @@
 # Origen C++ de fragmentos @etsgen
 
+> **Histórico:** describe la implementación de stage 0 (`src/`), retirada en #140. El
+> comportamiento vigente es el del compilador de `compiler/`.
+
 El CLI materializa automáticamente el ETS original y emite directivas C++
 `#line` cuando hay expansiones. Los diagnósticos nativos pueden señalar
 `etsgen-0.ets`, `etsgen-1.ets`, etc. en vez de quedar únicamente en el C++ final.

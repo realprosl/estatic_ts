@@ -1,5 +1,8 @@
 # Ámbitos de `comptime`
 
+> **Histórico:** describe la implementación de stage 0 (`src/`), retirada en #140. El
+> comportamiento vigente es el del compilador de `compiler/`.
+
 El evaluador utiliza una cadena de ámbitos para distinguir una declaración
 local de una asignación a un nombre exterior:
 

@@ -1,5 +1,8 @@
 # Contrato de diagnósticos del frontend nativo
 
+> **Histórico:** las comparaciones con stage 0 (`src/`) describen el compilador de
+> arranque retirado en #140.
+
 Los puntos de entrada de fuentes, cargador, binder, checker y auditoría emiten
 el mismo contrato `ets-diagnostic-1`. La función ETS `formatDiagnostic` es el
 único serializador. [diagnostic.ts](diagnostic.ts) publica el tipo del JSON

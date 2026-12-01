@@ -1,5 +1,8 @@
 # Validación del texto generado por `@etsgen`
 
+> **Histórico:** describe la implementación de stage 0 (`src/`), retirada en #140. El
+> comportamiento vigente es el del compilador de `compiler/`.
+
 La salida de `@etsgen` sigue siendo texto Estatic. El pipeline actual es:
 
 1. Evaluar el generador y comprobar sus límites.

@@ -2,11 +2,18 @@
 //
 // Verifica que fileAppend concatena al final del archivo.
 
+import fs from "estatic:fs";
+
+function readText(path: string): string {
+  const r = fs.readFileSync(path);
+  return r.isOk() ? r.value() : "";
+}
+
 let path: string = "filesystem-append.txt";
 let contents: string = "";
-fileWrite(path, "primera");
-fileAppend(path, " segunda");
-fileAppend(path, " tercera");
-contents = fileRead(path);
+fs.writeFileSync(path, "primera");
+fs.appendFileSync(path, " segunda");
+fs.appendFileSync(path, " tercera");
+contents = readText(path);
 print("contenido:[" + contents + "]");
-fileRemove(path);
+fs.unlinkSync(path);

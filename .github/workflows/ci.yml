@@ -138,6 +138,10 @@ jobs:
           set -o pipefail
           node --experimental-strip-types --test --test-concurrency=1 ${{ matrix.tests }} 2>&1 | tee unit-test.log
 
+      - name: Anotar los fallos
+        if: failure()
+        run: node scripts/ci-annotate.mjs unit-test.log
+
       - name: Preserve test log
         if: always()
         uses: actions/upload-artifact@v4
@@ -193,10 +197,21 @@ jobs:
       - name: Install project (precompiles the C++ runtime)
         run: npm install
 
+      - name: Build the native compiler (seed)
+        run: bash native-cpp/build-all.sh --out "$RUNNER_TEMP/seed"
+
       - name: End-to-end suite (compiles and runs real programs)
         env:
+          ESTATIC_SEED: ${{ runner.temp }}/seed/etsc
           SKIP_NETWORK: '1'
-        run: npm run test:e2e
+        shell: bash
+        run: |
+          set -o pipefail
+          npm run test:e2e 2>&1 | tee e2e-test.log
+
+      - name: Anotar los fallos
+        if: failure()
+        run: node scripts/ci-annotate.mjs e2e-test.log
 
   install:
     name: Instalación sin Node

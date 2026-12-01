@@ -1,5 +1,8 @@
 # Aliases bajo arrays anidados
 
+> **Histórico:** describe la implementación de stage 0 (`src/`), retirada en #140. El
+> comportamiento vigente es el del compilador de `compiler/`.
+
 La expansión de tipos desciende bajo todas las dimensiones de arrays dinámicos.
 `type Scalar = number; Scalar[][]` se normaliza a `number[][]`, y el mismo
 recorrido admite cadenas de aliases, aliases genéricos y aliases de funciones.

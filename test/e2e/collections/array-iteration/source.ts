@@ -10,4 +10,4 @@ for (const x of arr) {
 }
 
 print(numberToString(total));
-print(numberToString(length(arr)));
+print(numberToString(arr.length));

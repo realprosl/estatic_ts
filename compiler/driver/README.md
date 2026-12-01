@@ -2,15 +2,14 @@
 
 `main.ts` reúne el cargador de módulos, expansión, binder, checker, análisis de
 seguridad, lowering a `ets-ir-2`, backend C++ y coordinador de construcción. El
-proceso no ejecuta Node, `src/`, el frontend auxiliar ni el generador C++ anterior.
+proceso no ejecuta Node.
 Invoca el compilador C++ del sistema para construir el programa final.
 
 Las fuentes canónicas permanecen en `compiler/`. `native-cpp/` es la semilla C++
 y contiene únicamente el C++ generado (frontend, tablas y plantillas); no alberga
-una segunda copia de los módulos ETS ni del runtime. El runtime (`runtime/`), el
-coordinador (`compiler/native/`) y el emisor IR (`src/codegen/ir/native/`) se
-comparten desde su ubicación canónica. `src/` se conserva como implementación de
-referencia.
+una segunda copia de los módulos ETS ni del runtime. El runtime (`runtime/`) y las
+cabeceras de frontera (`compiler/modules/`) se comparten desde su ubicación
+canónica.
 
 Desde la raíz del repositorio:
 

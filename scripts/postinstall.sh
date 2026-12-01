@@ -211,36 +211,4 @@ done
 
 echo ""
 echo "==> Ts2cpp postinstall completo."
-echo "    Ahora puedes ejecutar 'npm start' o 'npm test' o usar la CLI directamente."
-
-# ──────────────────────────────────────────────────────────────────
-# 4. Ofrecer instalar el CLI globalmente con `npm link` (opcional).
-#    Solo en TTY. Si el usuario acepta, crea un symlink en
-#    $(npm prefix -g)/bin/estatic para que `estatic` esté disponible
-#    en cualquier proyecto sin tener que ejecutar `tsx src/cli.ts`.
-#    En CI / no-TTY / --yes=no, se omite y se imprime cómo hacerlo.
-# ──────────────────────────────────────────────────────────────────
-
-if [[ -t 1 && -t 0 ]]; then
-  # Comprobar si el comando `etsc` ya esta disponible globalmente.
-  if command -v etsc >/dev/null 2>&1; then
-    echo "==> El comando 'etsc' ya esta disponible en PATH (link global existente). Saltando."
-  else
-    echo ""
-    read -r -p "¿Instalar el comando 'etsc' globalmente con npm link? (y/n) " REPLY
-    if [[ "${REPLY}" =~ ^[YySs]$ ]]; then
-      echo "==> Ejecutando 'npm link'..."
-      if npm link 2>&1 | tail -10; then
-        echo "==> Listo. Ahora puedes usar 'etsc' desde cualquier directorio."
-      else
-        echo "WARN: 'npm link' fallo. Para hacerlo manualmente: 'npm run setup:link'."
-      fi
-    else
-      echo "==> OK. Para instalar el comando 'etsc' mas tarde: 'npm run setup:link'"
-    fi
-  fi
-else
-  echo ""
-  echo "INFO: no TTY detectado; saltando prompt de 'npm link'."
-  echo "      Para usar 'etsc' globalmente ejecuta: 'npm run setup:link'"
-fi
+echo "    Para instalar etsc: ./install.sh. Pruebas: npm test."

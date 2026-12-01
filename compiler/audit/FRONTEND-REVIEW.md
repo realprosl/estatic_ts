@@ -1,5 +1,8 @@
 # Revisión del estado del frontend bootstrap
 
+> **Histórico:** describe la implementación de stage 0 (`src/`), retirada en #140. El
+> comportamiento vigente es el del compilador de `compiler/`.
+
 Fecha: **2026-10-24**. Código revisado:
 [`24e32ac005586e738c179472d41f031d265a8b47`](https://github.com/realprosl/estatic_ts/commit/24e32ac005586e738c179472d41f031d265a8b47).
 Esta revisión contrasta código, contratos y pruebas; no modifica la semántica ni

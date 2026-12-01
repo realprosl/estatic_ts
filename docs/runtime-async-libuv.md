@@ -1,5 +1,8 @@
 # Runtime async sobre libuv (V30.6.0)
 
+> **Histórico:** describe la implementación de stage 0 (`src/`), retirada en #140. El
+> comportamiento vigente es el del compilador de `compiler/`.
+
 Este documento describe cómo el dialecto Estatic mapea a operaciones
 async sobre **libuv** (el único backend, desde V29.3). A diferencia
 de V26 (que tenía un "reactor" propio sobre libuv + poll dual-backend),

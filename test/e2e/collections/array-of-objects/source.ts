@@ -24,4 +24,4 @@ for (const p of people) {
 
 print(numberToString(totalAge));
 print(names);
-print(numberToString(length(people)));
+print(numberToString(people.length));

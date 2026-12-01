@@ -25,7 +25,6 @@ const shards = Math.max(1, Number(option("--shards") ?? 4));
 
 const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
 const all = pkg.scripts.test.split(/\s+/).filter((part) => /\.ts$/.test(part));
-const unit = all.filter((file) => file.startsWith("test/"));
 
 // Zona → tests. El orden importa: gana la primera regla que encaje.
 const rules = [
@@ -36,19 +35,17 @@ const rules = [
   { area: "binder", match: /^compiler\/binder\//, tests: ["compiler/binder/binder.test.ts", "compiler/checker/checker.test.ts"] },
   { area: "checker", match: /^compiler\/checker\//, tests: ["compiler/checker/checker.test.ts", "compiler/ir/ir.test.ts"] },
   { area: "modules", match: /^compiler\/modules\//, tests: ["compiler/modules/loader.test.ts", "compiler/install.test.ts"] },
-  { area: "ir", match: /^compiler\/ir\//, tests: ["compiler/ir/ir.test.ts", "compiler/ir/readonly-verifier.test.ts", "compiler/ir/cpp.test.ts", "compiler/ir/native.test.ts"] },
-  { area: "backend", match: /^compiler\/backend\//, tests: ["compiler/ir/cpp.test.ts", "compiler/ir/native.test.ts", "compiler/ir/native-annotations.test.ts"] },
-  { area: "driver", match: /^compiler\/(driver|native)\//, tests: ["compiler/install.test.ts", "compiler/cli.test.ts", "compiler/native-progress.test.ts"] },
+  { area: "ir", match: /^compiler\/ir\//, tests: ["compiler/ir/ir.test.ts", "compiler/ir/readonly-verifier.test.ts", "compiler/ir/cpp.test.ts"] },
+  { area: "backend", match: /^compiler\/backend\//, tests: ["compiler/ir/cpp.test.ts", "compiler/ir/native-annotations.test.ts"] },
+  { area: "driver", match: /^compiler\/(driver|native)\//, tests: ["compiler/install.test.ts", "compiler/native-progress.test.ts", "compiler/notification-project.test.ts"] },
   { area: "diag", match: /^compiler\/diag\//, tests: ["compiler/diag/source.test.ts"] },
   { area: "audit", match: /^compiler\/audit\//, tests: ["compiler/audit/layers.test.ts"] },
   { area: "prelude", match: /^runtime\/prelude\//, tests: ["compiler/install.test.ts", "compiler/checker/checker.test.ts", "compiler/ir/cpp.test.ts"] },
-  { area: "runtime", match: /^runtime\//, tests: ["compiler/ir/cpp.test.ts", "test/unit/runtime-backends.test.ts", "test/unit/terminal.test.ts"] },
-  { area: "types", match: /^types\//, tests: ["test/unit/docs-sync.test.ts"] },
-  { area: "seed", match: /^(native-cpp\/|install\.sh$|scripts\/(postinstall|build-ets-compiler|check-ets-compiler)\.sh$)/, tests: ["compiler/install.test.ts", "compiler/cli.test.ts"] },
+  { area: "runtime", match: /^runtime\//, tests: ["compiler/ir/cpp.test.ts", "test/unit/runtime-sources.test.ts", "test/unit/terminal.test.ts"] },
+  { area: "types", match: /^types\//, tests: ["test/unit/docs-sync.test.ts", "test/unit/estatic-dts.test.ts"] },
+  { area: "seed", match: /^(native-cpp\/|install\.sh$|scripts\/(postinstall|build-ets-compiler|check-ets-compiler)\.sh$)/, tests: ["compiler/install.test.ts"] },
   { area: "ci", match: /^(\.github\/|scripts\/ci-tests\.mjs$)/, tests: ["compiler/audit/layers.test.ts"] },
-  { area: "examples", match: /^examples\//, tests: ["compiler/checker/checker.test.ts", "compiler/notification-project.test.ts"] },
-  // src/ está de salida: sus tests son los de test/unit.
-  { area: "src", match: /^src\//, tests: unit },
+  { area: "examples", match: /^examples\//, tests: ["compiler/checker/checker.test.ts", "compiler/notification-project.test.ts", "test/runner.ts"] },
   // Un test tocado se corre a sí mismo (lo añade abajo).
   { area: "tests", match: /\.test\.ts$|^test\//, tests: [] },
 ];
@@ -83,12 +80,10 @@ if (args.includes("--full")) {
 // Reparto voraz por peso: los tests que compilan C++ pesan más.
 const heavy = new Map([
   ["compiler/ir/cpp.test.ts", 8],
-  ["compiler/ir/native.test.ts", 6],
   ["compiler/checker/checker.test.ts", 5],
   ["compiler/install.test.ts", 5],
   ["compiler/notification-project.test.ts", 4],
   ["compiler/ir/native-annotations.test.ts", 3],
-  ["compiler/cli.test.ts", 3],
   ["test/runner.ts", 4],
 ]);
 const count = Math.min(shards, Math.max(1, selected.length));

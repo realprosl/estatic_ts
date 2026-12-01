@@ -1,5 +1,8 @@
 # Binding nativo del proyecto (v61)
 
+> **Histórico:** las comparaciones con stage 0 (`src/`) describen el compilador de
+> arranque retirado en #140.
+
 ```bash
 npm run bootstrap:binder -- examples/todo-project/main.ts --cache build/project-cache
 npm run bootstrap:binder -- compiler/binder/demo.ts

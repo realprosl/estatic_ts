@@ -3,17 +3,19 @@
 // Verifica que tras remove, fileExists devuelve false y que fileRemove
 // sobre un archivo inexistente devuelve false (sin abortar).
 
+import fs from "estatic:fs";
+
 let path: string = "filesystem-remove.txt";
 let existsBefore: boolean = false;
 let removed: boolean = false;
 let existsAfter: boolean = false;
 let secondRemove: boolean = false;
 
-fileWrite(path, "adios");
-existsBefore = fileExists(path);
-removed = fileRemove(path);
-existsAfter = fileExists(path);
-secondRemove = fileRemove(path);
+fs.writeFileSync(path, "adios");
+existsBefore = fs.existsSync(path);
+removed = fs.unlinkSync(path).isOk();
+existsAfter = fs.existsSync(path);
+secondRemove = fs.unlinkSync(path).isOk();
 
 print("existe_antes=" + numberToString(existsBefore ? 1 : 0));
 print("borrado=" + numberToString(removed ? 1 : 0));

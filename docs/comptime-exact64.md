@@ -1,5 +1,8 @@
 # Valores exactos de 64 bits
 
+> **Histórico:** describe la implementación de stage 0 (`src/`), retirada en #140. El
+> comportamiento vigente es el del compilador de `compiler/`.
+
 El intérprete principal almacena los valores i64/u64 como `bigint` de JS.
 Los operandos, resultados intermedios, bindings, argumentos, arrays y retornos
 modelados ya no necesitan caber en los 53 bits seguros de un `number`.

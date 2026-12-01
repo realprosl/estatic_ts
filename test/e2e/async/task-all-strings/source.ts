@@ -10,12 +10,12 @@ async function delayStr(ms: number, value: string): Promise<string> {
 }
 
 async function collectStrings(): Promise<string> {
-  const parts: Promise<string>[] = [
+  let parts: Promise<string>[] = [
     delayStr(1, "alpha"),
     delayStr(1, "beta"),
     delayStr(1, "gamma")
   ];
-  const results: string[] = all(parts);
+  const results: string[] = all(move(parts));
   let acc: string = "";
   for (const s of results) {
     acc = acc + s + " ";

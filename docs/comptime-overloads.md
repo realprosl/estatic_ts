@@ -1,5 +1,8 @@
 # Sobrecargas en evaluación estática
 
+> **Histórico:** describe la implementación de stage 0 (`src/`), retirada en #140. El
+> comportamiento vigente es el del compilador de `compiler/`.
+
 `compile` y `compileFile` validan primero el AST fuente. El checker guarda qué
 declaración eligió para cada llamada; `comptime`, `@comptime`, `@cppgen` y el
 mini-evaluador de `@etsgen` reutilizan esa selección.

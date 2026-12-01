@@ -1,5 +1,8 @@
 # Conversiones implícitas a enteros en comptime
 
+> **Histórico:** describe la implementación de stage 0 (`src/`), retirada en #140. El
+> comportamiento vigente es el del compilador de `compiler/`.
+
 El intérprete principal convierte al tipo entero de destino antes de almacenar
 o entregar el valor. Usa las mismas reglas que los casts explícitos: módulo
 2^N entre enteros, interpretación firmada para i8/i16/i32/i64 y truncado hacia

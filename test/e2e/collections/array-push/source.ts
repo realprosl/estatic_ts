@@ -10,7 +10,7 @@ let arr: number[] = [1, 2, 3];
 arr = [...arr, 4];
 arr = [...arr, 5];
 
-print(numberToString(length(arr)));
+print(numberToString(arr.length));
 print(numberToString(arr[0]));
 print(numberToString(arr[1]));
 print(numberToString(arr[2]));

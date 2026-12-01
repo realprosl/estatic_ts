@@ -69,11 +69,10 @@ test("installed etsc initializes, builds and runs independently of the clone wit
  const dir=temporary(),prefix=join(dir,"prefix"),project=join(dir,"project with spaces"),cache=join(dir,"user-cache");
  try{
   const seed=testSeed();
-  // An npm-linked stage-0 launcher from this checkout is safe to replace.
+  // El lanzador de stage 0 que dejaba npm link apunta a un fichero retirado (#140): se sustituye.
   mkdirSync(join(prefix,"bin"),{recursive:true});symlinkSync(join(root,"src/cli.ts"),join(prefix,"bin/etsc"));
-  const sourceBefore=readFileSync(join(root,"src/cli.ts"),"utf8");
   const installed=install(prefix,["--seed",seed]);
-  assert.equal(readFileSync(join(root,"src/cli.ts"),"utf8"),sourceBefore);assert.equal(installed.status,0,installed.stderr+installed.stdout);
+  assert.equal(installed.status,0,installed.stderr+installed.stdout);
   const bin=join(prefix,"bin/etsc"),home=realpathSync(join(prefix,"lib/estc/current"));if(process.platform==="linux")assert.equal(readFileSync(bin).subarray(0,4).toString(),"\x7fELF");
   // Installed use must not import the stage-0 compiler or build its frontend.
   assert(!existsSync(join(home,"src")));

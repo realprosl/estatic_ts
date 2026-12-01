@@ -1,5 +1,8 @@
 # Cargador nativo y registro sintáctico por archivo (v60)
 
+> **Histórico:** las comparaciones con stage 0 (`src/`) describen el compilador de
+> arranque retirado en #140.
+
 ```bash
 npm run bootstrap:modules -- examples/todo-project/main.ts --cache build/project-cache
 npm run bootstrap:modules -- examples/todo-project/main.ts --cache build/project-cache

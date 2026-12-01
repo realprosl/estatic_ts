@@ -181,10 +181,10 @@ return `ets::${s.kind}<${_cppLoop76Result.join(",")}>`;}
         if(name=="Server"){this.httpServer();return "ets::Server";}
         if(name=="Request"||name=="Response"){this.httpServer();return name=="Request"?"const ets::HttpRequest*":"ets::HttpResponse*";}
         if(name=="HttpClientResponse"){this.headers.add("runtime/ets_http_curl_async.hpp");this.backends.libuv=true;this.backends.curl=true;return "ets::HttpClientResponse";}
-        if(name=="Timer")this.fail("runtime:Timer necesita un contrato de ownership/copia en el IR para reutilizar el Timer no copiable de C++");
+        if(name=="Timer"){this.headers.add("runtime/ets_timer.hpp");this.backends.libuv=true;return "ets::Timer";}
         if(["JsonValue","Console","Regex","Request","Response","HttpClientResponse","TcpListener","TcpConnection","TlsContext","TlsConnection","CancellationSource","CancellationToken","Server","Timer","FsWatcher","FsEvent","ProcessReadable","ProcessWritable","ChildProcess"].includes(name)) {
           if(["ProcessReadable","ProcessWritable","ChildProcess"].includes(name)){this.headers.add("runtime/ets_child_process.hpp");this.backends.libuv=true;}
-           if(name=="TlsContext"||name=="TlsConnection")this.backends.tls=true;
+           if(name=="TlsContext"||name=="TlsConnection"){this.backends.tls=true;this.headers.add("runtime/ets_tls.hpp");}
            if(name=="Regex")this.headers.add("runtime/ets_regex.hpp");
           else if(!["JsonValue","Console","ProcessReadable","ProcessWritable","ChildProcess"].includes(name)){this.headers.add("runtime/ets_runtime_full.hpp");this.backends.libuv=true;}
           return cppType(name);
@@ -254,7 +254,9 @@ this.headers.add(_cppLoop51Result?"runtime/ets_http_drogon.hpp":"runtime/ets_htt
     if(name=="i64")return raw=="-9223372036854775808"?"(-9223372036854775807LL-1LL)":raw+"LL";
     if(name=="u64")return raw+"ULL";
     if(s.numericKind=="float"){
-      let floating=raw;if(numericBase(raw)==10&&!floating.includes(".")&&!floating.includes("e")&&!floating.includes("E"))floating+=".0";
+      // C++ escribe los octales sin la o (0o77 es 077); sin ".0", que lo haría decimal.
+      let floating=raw;if(numericBase(raw)==8){const sign:number=raw.startsWith("-")?1:0;return "static_cast<"+this.cppTypeId(id)+">("+raw.slice(0,sign+1)+raw.slice(sign+2,raw.length)+")";}
+      if(numericBase(raw)==10&&!floating.includes(".")&&!floating.includes("e")&&!floating.includes("E"))floating+=".0";
       return "static_cast<"+this.cppTypeId(id)+">("+floating+")";
     }
     let cppRaw=raw;const pos=raw.startsWith("-")?1:0;
@@ -1078,6 +1080,8 @@ let  T=this.cppTypeId(i.typeId);
     if(name=="BigInt"){this.headers.add("runtime/ets_bigint.hpp");return `ets::bigint_from(${this.runtimeArguments(f,i)})`;}
     if(name=="booleanToString")return `std::string(${this.operand(f,i,0)}?"true":"false")`;
     if(name=="optionalOrElse")return `(${this.operand(f,i,0)}).orElse(${this.operand(f,i,1)})`;
+    if(name=="console")return "ets_console{}";
+    if(name=="resultValueOr")return `(${this.operand(f,i,0)}).valueOr(${this.operand(f,i,1)})`;
     if(name=="resultIsOk")return `(${this.operand(f,i,0)}).isOk()`;
     if(globalCalls(name)) {
       return `${name}(${this.runtimeArguments(f,i)})`;
@@ -1092,6 +1096,7 @@ let  T=this.cppTypeId(i.typeId);
       return `ets::${name}(${this.runtimeArguments(f,i)})`;
     }
     const builtinDot=name.lastIndexOf(".");const builtinBase=name.slice(0,builtinDot);const builtinMethod=name.slice(builtinDot+1,name.length);
+    if(builtinBase=="Timer"&&builtinMethod=="valid")return `(${this.operand(f,i,0,false)}).valid()`;
     if(builtinBase=="ChildProcess"&&["stdin","stdout","stderr"].includes(builtinMethod)){this.headers.add("runtime/ets_child_process.hpp");this.backends.libuv=true;this.processIo=true;return `(${this.operand(f,i,0,false)}).${builtinMethod}Stream()`;}
     if(builtinBase=="ProcessReadable"&&builtinMethod=="on"){this.headers.add("runtime/ets_child_process.hpp");this.backends.libuv=true;this.processIo=true;return `(${this.operand(f,i,0,false)}).on(${this.operand(f,i,1)},${this.callback(f,i,2)})`;}
     if(builtinBase=="ProcessWritable"&&(builtinMethod=="write"||builtinMethod=="end")){this.headers.add("runtime/ets_child_process.hpp");this.backends.libuv=true;this.processIo=true;return `(${this.operand(f,i,0,false)}).${builtinMethod}(${builtinMethod=="write"?this.operand(f,i,1):""})`;}
@@ -1116,6 +1121,7 @@ _cppLoop45Result.push(this.operand(f,i,k+1));continue;
 }
 return `(${receiver}).listen(${_cppLoop45Result.join(",")})`;}
   }
+  if(base=="Timer"&&method=="valid")return `(${this.operand(f,i,0,false)}).valid()`;
   if(base=="Response"&&["status","header","send","json"].includes(method)){this.httpServer();{
 let _cppLoop46Result:string[]=[];
 const _cppLoop46Input:number[]=i.operands.slice(1,i.operands.length);
@@ -1412,7 +1418,7 @@ let _cppLoop20Result:boolean=false;
 const _cppLoop20Input:IrRuntimeContract[]=this.project.runtimeContracts;
 for(let _cppLoop20Index:number=0;_cppLoop20Index<_cppLoop20Input.length;_cppLoop20Index=_cppLoop20Index+1){
 const c:IrRuntimeContract=_cppLoop20Input[_cppLoop20Index];
-if(c.name=="builtin.setInterval"){_cppLoop20Result=true;break;}continue;
+if(c.name=="builtin.setInterval"||c.name=="builtin.setTimeout"){_cppLoop20Result=true;break;}continue;
 }
 
 let _cppLoop71Result:string[]=[];
@@ -1429,7 +1435,7 @@ const id:number=_cppLoop72Input[_cppLoop72Index];
 _cppLoop72Result.push(this.project.functions[id].asynchronous?`ets::syncWait(${this.functionName(id)}());`:`${this.functionName(id)}();`);continue;
 }
 // #430: el cuerpo corre con ets_run_main, en un hilo con pila grande.
-const main=`static int ets_program(){${_cppLoop71Result.join("")}${this.backends.libuv?"ets::defaultEventLoop.drainDetached();":""}${_cppLoop20Result?"ets::defaultEventLoop.run();":""}${_cppLoop72Result.join("")}${this.processIo?"ets::runProcessIo();":""}return 0;}\nint main(int argc,char** argv){ets_argc=argc;ets_argv=argv;return ets_run_main(ets_program);}`;
+const main=`static int ets_program(){${_cppLoop71Result.join("")}${this.backends.libuv?"ets::defaultEventLoop.drainDetached();":""}${_cppLoop20Result?"ets::defaultEventLoop.runTimers();":""}${_cppLoop72Result.join("")}${this.processIo?"ets::runProcessIo();":""}return 0;}\nint main(int argc,char** argv){ets_argc=argc;ets_argv=argv;return ets_run_main(ets_program);}`;
     
 let _cppLoop18Result:string[]=[];
 const _cppLoop18Input:IrType[]=this.project.typeDefinitions;

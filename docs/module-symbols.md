@@ -1,5 +1,8 @@
 # Identidad de bindings entre módulos
 
+> **Histórico:** describe la implementación de stage 0 (`src/`), retirada en #140. El
+> comportamiento vigente es el del compilador de `compiler/`.
+
 `compileFile` aísla los nombres fuente top-level que aparecen en varios módulos
 antes de combinar los AST y ejecutar checker, `comptime` o `@etsgen`.
 

@@ -18,14 +18,14 @@ let arr: number[] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 
 // filter: solo pares
 let evens: number[] = arr.filter((x: number): boolean => x % 2 == 0);
-print(numberToString(length(evens)));        // 5
+print(numberToString(evens.length));        // 5
 print(numberToString(evens[0]));             // 2
-print(numberToString(evens[length(evens) - 1])); // 10
+print(numberToString(evens[evens.length - 1])); // 10
 
 // map: cada número a string
 let strings: string[] = arr.map<string>((x: number): string => numberToString(x));
 print(strings[0]);                            // "1"
-print(strings[length(strings) - 1]);          // "10"
+print(strings[strings.length - 1]);          // "10"
 
 // reduce: suma
 let total: number = arr.reduce<number>((acc: number, x: number): number => acc + x, 0);
@@ -40,5 +40,5 @@ print(numberToString(emptyTotal));            // 42
 let sumLengths: number = arr
   .filter((x: number): boolean => x % 2 == 0)
   .map<string>((x: number): string => numberToString(x))
-  .reduce<number>((acc: number, s: string): number => acc + length(s), 0);
+  .reduce<number>((acc: number, s: string): number => acc + s.length, 0);
 print(numberToString(sumLengths));            // 1+1+1+1+2 = 6

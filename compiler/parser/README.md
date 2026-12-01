@@ -1,5 +1,8 @@
 # Parser aislado: expresiones, declaraciones, módulos y control de flujo
 
+> **Histórico:** las comparaciones con stage 0 (`src/`) describen el compilador de
+> arranque retirado en #140.
+
 Este módulo está escrito en Estatic y se ejecuta como C++20 generado. No importa
 el lexer, el checker, el sistema de tipos ni otros módulos ETS. Con v58 se cierra
 la primera etapa del parser aislado para el contrato documentado aquí. No es

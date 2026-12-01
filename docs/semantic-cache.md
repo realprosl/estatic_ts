@@ -1,5 +1,8 @@
 # Caché de comprobación semántica (v48)
 
+> **Histórico:** describe la implementación de stage 0 (`src/`), retirada en #140. El
+> comportamiento vigente es el del compilador de `compiler/`.
+
 El incremental puede restaurar comprobaciones de cuerpos de funciones de un
 módulo intacto cuando cambia únicamente la implementación de otro. La caché
 es persistente, funciona entre procesos y se aplica por separado al checker

@@ -87,7 +87,7 @@ template<class T, class U> T cast(U value) {
         using Unsigned = std::make_unsigned_t<T>;
         return std::bit_cast<T>(static_cast<Unsigned>(value));
     } else if constexpr(std::is_integral_v<T> && !std::is_same_v<T,bool> && std::is_floating_point_v<U>) {
-        // Same representability rule as src/codegen/comptime-integer-cast.ts.
+        // Same representability rule as compiler/checker/comptime.ts.
         const long double truncated=std::trunc(static_cast<long double>(value));
         const long double upper=std::ldexp(1.0L,sizeof(T)*8-(std::is_signed_v<T>?1:0));
         const long double lower=std::is_signed_v<T>?-upper:0;

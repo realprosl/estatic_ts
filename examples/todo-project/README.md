@@ -33,14 +33,8 @@ SUMMARY checks=8 failures=0
 Con Drogon y sus dependencias instaladas:
 
 ```bash
-node --experimental-strip-types src/cli.ts \
-  examples/todo-project/server.ts \
-  -o build/todo-project-server.cpp
-
-g++ -std=c++20 -O3 -DNDEBUG -pthread -fexceptions -I. \
-  -I/usr/include/jsoncpp build/todo-project-server.cpp \
-  -ldrogon -ltrantor -ljsoncpp -lssl -lcrypto -lresolv \
-  -o build/todo-project-server
+etsc build examples/todo-project/server.ts \
+  -o build/todo-project-server.cpp --binary build/todo-project-server
 
 ./build/todo-project-server
 ```

@@ -231,7 +231,7 @@ caché. `npm run bootstrap:runtime` prepara la misma caché en el clon.
 
 ## Verificación
 
-`npm run test:bootstrap:ir:native` ejecuta la suite del backend con emisión y
+`npm run test:bootstrap:ir:cpp` ejecuta la suite del backend con emisión y
 build nativos. `npm run test:bootstrap:install` prueba la instalación aislada,
 creación de proyecto, async, actualización, traslado del prefijo, argumentos,
 códigos de salida y perfiles de runtime. En esa prueba, Node/nodejs/npm se
@@ -240,6 +240,6 @@ También se comprueba que no se instalan `src/` ni el driver TypeScript.
 
 Validación: **75/75** pruebas del backend, **4/4** de instalación/caché y
 migración de nombre, **19/19** regresiones de proyectos, versión y documentación.
-El [audit nativo](compiler/ir/audit-native.ts) compila **126/131 ejemplos válidos**
+El audit nativo de esa revisión compiló **126/131 ejemplos válidos**
 (los mismos cinco rechazos explícitos de capacidades pendientes), sin ejecutar
 servidores ni operaciones de red. No se anuncia un total global nuevo.

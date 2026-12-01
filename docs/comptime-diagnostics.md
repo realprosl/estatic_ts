@@ -1,5 +1,8 @@
 # Ubicación de errores de `comptime`
 
+> **Histórico:** describe la implementación de stage 0 (`src/`), retirada en #140. El
+> comportamiento vigente es el del compilador de `compiler/`.
+
 El intérprete utiliza el mismo `Span` que el parser: inicio y fin con línea,
 columna y offset. Los errores ya no reconstruyen una posición artificial en
 línea cero ni utilizan el offset absoluto como columna.

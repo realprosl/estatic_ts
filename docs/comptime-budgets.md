@@ -1,5 +1,8 @@
 # Presupuestos por evaluación raíz
 
+> **Histórico:** describe la implementación de stage 0 (`src/`), retirada en #140. El
+> comportamiento vigente es el del compilador de `compiler/`.
+
 El intérprete principal ya no acumula instrucciones, profundidad de llamadas y
 estimación de valores entre constantes independientes de todo el programa.
 Cada entrada raíz tiene presupuesto propio:

@@ -41,7 +41,7 @@ ETS_API bool removeFile(const std::string& path, std::string& error) noexcept;
 // Nombres con prefijo `etsFs` para evitar colisión con las versiones
 // `Result<T>` de arriba que tienen el mismo nombre base (`readFile`/
 // `writeFile`/etc.). El dialecto expone `fileRead`/`fileWrite`/... y el
-// codegen los traduce a estos `etsFs*` (ver src/codegen/cpp-generator.ts).
+// codegen los traduce a estos `etsFs*`.
 ETS_API std::string etsFsRead(const std::string& path);
 
 ETS_API bool etsFsWrite(const std::string& path, const std::string& contents);
