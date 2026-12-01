@@ -1068,8 +1068,6 @@ let  T=this.cppTypeId(i.typeId);
     if(["optionalMap","optionalAndThen"].includes(name))return `${name}(${this.operand(f,i,0)},${this.callback(f,i,1)})`;
 
     if(name=="stopLoop"){this.headers.add("runtime/ets_async.hpp");this.backends.libuv=true;return "ets::defaultEventLoop.stop()";}
-    if(["process.stdin","process.stdout","process.stderr"].includes(name)){this.headers.add("runtime/ets_child_process.hpp");this.backends.libuv=true;this.processIo=true;return `ets::processStdio.${name.slice(8,name.length)}.stream()`;}
-    if(name=="!child_process.spawn"){this.headers.add("runtime/ets_child_process.hpp");this.backends.libuv=true;this.processIo=true;return `ets::child_process.spawn(${this.runtimeArguments(f,i)})`;}
     if(name=="optionalSome")return `${T}::some(${this.operand(f,i,0)})`;
     if(name=="optionalNone")return `${T}::none()`;
     if(["ok","resultOk","err","resultErr"].includes(name))return `${T}::${["err","resultErr"].includes(name)?"failure":"success"}(${this.operand(f,i,0)})`;
@@ -1101,30 +1099,10 @@ let  T=this.cppTypeId(i.typeId);
     return this.fail(`Capacidad runtime no implementada: ${c.capability}`,i.source);
   }
   const dot=c.name.lastIndexOf(".");const  base=c.name.slice(0,dot);const  method=c.name.slice(dot+1,c.name.length);
-    if(base=="process"&&method=="argv")return "ets::processArgv()";
-    if(base=="process"&&method=="argc")return "ets::processArgc()";
-    if(base=="process"&&["stdin","stdout","stderr"].includes(method)){this.headers.add("runtime/ets_child_process.hpp");this.backends.libuv=true;this.processIo=true;return `ets::processStdio.${method}.stream()`;}
-    if(base=="!child_process"&&method=="spawn"){this.headers.add("runtime/ets_child_process.hpp");this.backends.libuv=true;this.processIo=true;return `ets::child_process.spawn(${this.runtimeArguments(f,i)})`;}
     if(base=="ChildProcess"&&["stdin","stdout","stderr"].includes(method)){this.headers.add("runtime/ets_child_process.hpp");this.backends.libuv=true;this.processIo=true;return `(${this.operand(f,i,0,false)}).${method}Stream()`;}
     if(base=="ProcessReadable"&&method=="on"){this.headers.add("runtime/ets_child_process.hpp");this.backends.libuv=true;this.processIo=true;return `(${this.operand(f,i,0,false)}).on(${this.operand(f,i,1)},${this.callback(f,i,2)})`;}
     if(base=="ProcessWritable"&&(method=="write"||method=="end")){this.headers.add("runtime/ets_child_process.hpp");this.backends.libuv=true;this.processIo=true;return `(${this.operand(f,i,0,false)}).${method}(${method=="write"?this.operand(f,i,1):""})`;}
     if(base=="ChildProcess"&&method=="on"){this.headers.add("runtime/ets_child_process.hpp");this.backends.libuv=true;this.processIo=true;const callbackType=this.cppTypeId(f.values[i.operands[2]]);return `(${this.operand(f,i,0,false)}).on(${this.operand(f,i,1)},${callbackType}(${this.callback(f,i,2)}))`;}
-    if(base=="!http") {
-    if(["createServer","express","server"].includes(method)){this.httpServer();return "ets::Server{}";}
-    if(["param","query","header"].includes(method)){this.httpServer();return `ets::http_${method}(*(${this.operand(f,i,0,false)}),${this.operand(f,i,1)})`;}
-    if(["get","post"].includes(method)) {
-      this.headers.add("runtime/ets_http_curl_async.hpp");this.backends.curl=true;this.backends.libuv=true;
-      
-let _cppLoop69Result:string[]=[];
-const _cppLoop69Input:number[]=i.operands;
-for(let k:number=0;k<_cppLoop69Input.length;k=k+1){
-const _:number=_cppLoop69Input[k];
-_cppLoop69Result.push(this.operand(f,i,k));continue;
-}
-let values=_cppLoop69Result;if(method=="post"&&values.length==2)values.push('std::string("text/plain")');
-      return `ets::httpClient${method=="get"?"Get":"Post"}Async(${values.join(",")})`;
-    }
-  }
   if(base=="Request.property"&&["method","path","rawQuery","body"].includes(method)){this.httpServer();return `(${this.operand(f,i,0,false)})->${method}`;}
   if(base=="Server") {
     this.httpServer();const receiver=this.deref(this.operand(f,i,0,false),f.values[i.operands[0]]);
@@ -1178,7 +1156,6 @@ return `(${this.deref(this.operand(f,i,0,false),f.values[i.operands[0]])}).${met
   if(base=="bigint"&&method=="toString"){this.headers.add("runtime/ets_bigint.hpp");return `ets::bigint_toString(${this.runtimeArguments(f,i)})`;}
   if((base=="!Symbol"&&["for","keyFor"].includes(method))||(base=="symbol"&&["description","toString"].includes(method))){this.headers.add("runtime/ets_symbol.hpp");return `ets::symbol_${method}(${this.runtimeArguments(f,i)})`;}
   if(objectMethod(base,method)) {
-    if(["!path","!process"].includes(base)){this.headers.add("runtime/ets_runtime_full.hpp");this.backends.libuv=true;}
     const object=base=="Console"?"console":base.slice(1,base.length);
     {
 let _cppLoop43Result:string[]=[];
