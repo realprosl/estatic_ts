@@ -5,8 +5,7 @@
 //   process.cwd(), process.exit(1),
 //   process.stdin.on("data", ...), process.stdout.write("...")
 //
-// Son bindings al runtime C++ de siempre (runtime/lib/process.hpp). El builtin
-// global `process` sigue existiendo mientras compiler/ lo use.
+// Son bindings al runtime C++ de siempre (runtime/lib/process.hpp).
 
 @include("runtime/lib/process.hpp")
 import { argument as argumentOf, argumentCount as argumentTotal, exitProcess as exitWith } from "./process/args";

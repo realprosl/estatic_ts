@@ -64,7 +64,5 @@ if(base=="!Array")return ["isArray", "from", "of"].includes(method);
 if(base=="!Object")return ["keys", "values", "entries"].includes(method);
 if(base=="!Promise")return ["all", "race", "any", "allSettled", "resolve"].includes(method);
 if(base=="!JSON")return ["parse", "stringify", "parseValue", "stringifyBool", "stringifyNumber", "stringifyValue"].includes(method);
-if(base=="!path")return ["dirname", "basename", "extname", "join", "resolve", "normalize", "isAbsolute"].includes(method);
-if(base=="!process")return ["cwd", "exit"].includes(method);
 if(base=="Console")return ["log", "info", "debug", "trace", "warn", "error"].includes(method);
 return false;}
