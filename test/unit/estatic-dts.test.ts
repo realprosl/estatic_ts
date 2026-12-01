@@ -15,9 +15,11 @@ test("estatic.d.ts declara los built-ins del dialecto", () => {
     assert.match(dts, new RegExp(`\\bclass\\s+${symbol}\\b`), `falta class ${symbol}`);
   }
   // Modificadores de memoria V22 (4) + readonly (existente).
-  for (const symbol of ["ptr", "constPtr", "ref", "constRef", "readonly"]) {
+  for (const symbol of ["ptr", "constPtr", "ref", "constRef", "rc", "constRc", "readonly"]) {
     assert.match(dts, new RegExp(`\\btype\\s+${symbol}\\b`), `falta type ${symbol}`);
   }
+  // weak<T> (#244): solo deref(), sin los miembros de T.
+  assert.match(dts, /interface\s+weak<T>\s*\{\s*deref\(\): Optional<rc<T>>;\s*\}/);
   // Símbolos V22 eliminados: NO deben aparecer en el .d.ts.
   for (const removed of ["Unq", "Rc", "Mut", "MutRef"]) {
     assert.doesNotMatch(dts, new RegExp(`\\bclass\\s+${removed}\\b`), `${removed} NO debe declararse como class (eliminado en V22)`);
@@ -84,6 +86,8 @@ test("estatic.d.ts declara métodos de instancia de Optional<T>", () => {
     "Optional.value() no está declarado");
   assert.match(dts, /class\s+Optional<[^>]+>\s+(?:extends\s+\S+\s+)?\{[^}]*valueOr\([^)]+\):\s*T/s,
     "Optional.valueOr() no está declarado");
+  assert.match(dts, /class\s+Optional<[^>]+>\s+(?:extends\s+\S+\s+)?\{[^}]*take\(\):\s*Optional<T>/s,
+    "Optional.take() no está declarado");
 });
 
 test("estatic.d.ts declara métodos de Map<K, V> y Set<T>", () => {
