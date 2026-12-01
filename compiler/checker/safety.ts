@@ -74,7 +74,7 @@ export class SafetyAnalyzer {
   graph: ModuleGraph; binding: BindingResult; result: CheckResult; effects: EffectAnalyzer; arguments: SafetyArgument[];
   offsets: number[]; nodes: number; edges: SafetyEdge[]; seeds: number[]; escapes: EscapeSite[]; owners: number[]; trace: boolean; resourceTypes: Map<string,boolean>; resourceIndex: ResourceFields; valueTypes: Map<string,boolean>; carrierTypes: Map<string,boolean>; plainTypes: Map<string,boolean>; defaultReads: Map<number,boolean>; valueDefaults: Map<number,boolean>;
   substitutions: string[]; substitutionTypes: string[]; memoryPath: string[]; borrowSources: number[]; leases: BorrowLease[]; breaks: SafetyState[]; continues: SafetyState[]; returns: SafetyState[]; sites: SafetyCallSite[];
-  visits: number; crossContracts: number; rootModule: number; deferFlow: boolean; flowFailed: boolean; bodyDeps: Map<number,boolean>; collectFlow:boolean; findings:FlowFinding[]; moveLines: number[];
+  visits: number; traceContracts: boolean; crossContracts: number; rootModule: number; deferFlow: boolean; flowFailed: boolean; bodyDeps: Map<number,boolean>; collectFlow:boolean; findings:FlowFinding[]; moveLines: number[];
   // Índices para no recorrer todos los símbolos en cada llamada analizada:
   // símbolos de cada función (por vértice, en orden de sid) y nodos que son
   // ClassField. Se construyen en el primer uso.
@@ -91,7 +91,7 @@ export class SafetyAnalyzer {
     for (const s of binding.symbols) this.borrowSources.push(-1);
     this.owners = []; for (const scope of binding.scopes) this.owners.push(-2); this.trace = false; this.resourceTypes = new Map<string,boolean>(); this.resourceIndex = new ResourceFields(); this.valueTypes = new Map<string,boolean>(); this.carrierTypes = new Map<string,boolean>(); this.plainTypes = new Map<string,boolean>();
     this.defaultReads = new Map<number,boolean>(); this.valueDefaults = new Map<number,boolean>();
-    this.visits = 0; this.rootModule = -1; this.deferFlow = false; this.flowFailed = false; this.bodyDeps = new Map<number,boolean>(); this.crossContracts = environment("ESTATIC_FLOW_CONTRACTS") == "2" ? 2 : environment("ESTATIC_FLOW_CONTRACTS") == "1" ? 1 : 0; this.collectFlow=false;this.findings=[];
+    this.visits = 0; this.traceContracts = environment("ESTATIC_FLOW_CONTRACTS_TRACE") == "1"; this.rootModule = -1; this.deferFlow = false; this.flowFailed = false; this.bodyDeps = new Map<number,boolean>(); this.crossContracts = environment("ESTATIC_FLOW_CONTRACTS") == "2" ? 2 : environment("ESTATIC_FLOW_CONTRACTS") == "1" ? 1 : 0; this.collectFlow=false;this.findings=[];
     this.fieldScopes = []; this.indexed = false; this.ownedStart = []; this.ownedSymbols = []; this.classFieldNodes = []; this.fieldStart = []; this.fieldSymbols = [];
     this.readonlyReceivers = new Map<string,boolean>(); this.memoReceivers = false; this.classFieldSymbols = []; this.localSymbols = [];
     this.visibilityIndexed = false; this.publicSymbols = []; this.typeRefStart = []; this.typeRefs = [];
@@ -886,21 +886,42 @@ export class SafetyAnalyzer {
     return false;
   }
   summaryReason(summaryId: number, reason: string): boolean {
+    // ESTATIC_FLOW_CONTRACTS_TRACE=1: por qué una llamada a otro módulo crea una dependencia de cuerpo.
+    if (this.traceContracts && this.rootModule >= 0 && this.effects.summaries[summaryId].module != this.rootModule) printError("flow-contract "+this.graph.modules[this.rootModule].file+" <- "+this.graph.modules[this.effects.summaries[summaryId].module].file+":"+this.attributeOf(this.effects.summaries[summaryId].module,this.effects.summaries[summaryId].node,AttributeKind.Name)+" "+reason);
     if (this.trace && (this.visits) < 40) { const summary = this.effects.summaries[summaryId]; progressDetail("frontend: precise "+this.graph.modules[summary.module].file+":"+this.attributeOf(summary.module,summary.node,AttributeKind.Name)+" "+reason); }
     return false;
+  }
+  // Un parámetro constRef<T> de un T sin propiedad ni préstamos dentro está
+  // cubierto por el resumen: la función solo puede leerlo. La reproducción del
+  // cuerpo añadiría un préstamo de la raíz del argumento mientras dura la llamada,
+  // que solo importa si la función escribe en esa misma raíz.
+  readonlyArgument(summaryId: number, module: number, id: number, at: number, input: string): boolean {
+    if (memoryMode(input) != "constRef") return false;
+    const inner: string = memoryInner(input); if (memoryMode(inner) != "" || this.transferType(inner) || this.carrier(inner,[])) return false;
+    const summary = this.effects.summaries[summaryId];
+    if (summary.unknown || at >= summary.parameters.length || summary.parameters[at] < 0 || summary.retains.includes(summary.parameters[at])) return false;
+    // Declarado así: con un T genérico instanciado a constRef el cuerpo puede hacer más.
+    if (this.result.symbolTypes[summary.parameters[at]] != input) return false;
+    const argument: number = this.effects.actualInput(module,id,at); if (argument < 0) return false;
+    const root: number = this.root(module,argument); if (root < 0) return true;
+    for (const symbol of summary.writes) if (this.observable(summaryId,symbol,module,id) == root) return false;
+    return true;
   }
   valueSummary(summaryId: number, module: number, id: number, state: constRef<SafetyState>): boolean {
     const summary = this.effects.summaries[summaryId]; const call: rc<AstNode> = this.node(module,id);
     // Opaque calls still run unknown() through summary(); replaying a value-only
     // body cannot expose additional caller storage. Borrowed/resource inputs,
     // captures and defaults remain on the precise path below.
-    if (summary.invokes.length > 0 || summary.moves.length > 0 || call.kind == NodeKind.NewExpression) return this.summaryReason(summaryId,"effects invokes="+numberToString(summary.invokes.length)+" moves="+numberToString(summary.moves.length));
+    if (summary.invokes.length > 0 || summary.moves.length > 0 || (call.kind == NodeKind.NewExpression && summary.unknown)) return this.summaryReason(summaryId,"effects invokes="+numberToString(summary.invokes.length)+" moves="+numberToString(summary.moves.length));
     const frame: number = this.owner(this.binding.files[module].nodeScopes[id]);
     if (frame >= 0 && this.attributeOf(module,frame-this.offsets[module],AttributeKind.Name) == "constructor") {
       for (const field of this.constructorFields(module,id)) if (this.slot(state,field) != 1) return this.summaryReason(summaryId,"constructor fields pending");
     }
+    let parameterAt: number = -1;
     for (const input of functionParams(this.result.files[module].signatures[id])) {
+      parameterAt = parameterAt+1;
       const value: string = input.startsWith("...") ? input.slice(3,input.length) : input;
+      if (this.readonlyArgument(summaryId,module,id,parameterAt,value)) continue;
       if (borrowedType(value) || this.transferType(value) || this.carrier(value,[])) return this.summaryReason(summaryId,"parameter "+value);
     }
     const returns: string = this.result.files[module].types[id]; if (this.transferType(returns) || this.carrier(returns,[])) return this.summaryReason(summaryId,"result "+returns);
@@ -913,6 +934,8 @@ export class SafetyAnalyzer {
     for (const group of [summary.reads,summary.writes]) for (const symbol of group) {
       const root: number = this.observable(summaryId,symbol,module,id); if (root < 0) continue;
       const value: string = this.result.symbolTypes[root];
+      // Un constRef que se vuelve a pasar como constRef: leerlo es leer el original.
+      if (memoryMode(this.result.symbolTypes[symbol]) == "constRef" && this.borrowedSymbol(root) && this.borrowMode(root) == "constRef" && !this.transferType(memoryInner(value)) && !this.carrier(memoryInner(value),[])) { const at: number = summary.parameters.indexOf(symbol); if (at >= 0) continue; }
       // A method's receiver already denotes the caller's authorized handle.
       // summaryPosition preserves that expression, and summary() checks every
       // projected access. Other borrowed roots still require precise replay.
@@ -1375,7 +1398,7 @@ export class SafetyAnalyzer {
       const record = records[m]; if (record.semanticKey == "" || record.id == "") return cache;
       cache.ids[m] = record.id; byId.set(record.id,m);
       cache.tokens[m] = contentHash("ets-flow-body-1|"+record.sourceHash+"|"+record.interfaceHash);
-      cache.keys[m] = contentHash("ets-flow-1|"+record.semanticKey+"|"+this.graph.analysisKey+"|"+numberToString(this.crossContracts));
+      cache.keys[m] = contentHash("ets-flow-2|"+record.semanticKey+"|"+this.graph.analysisKey+"|"+numberToString(this.crossContracts));
     }
     cache.enabled = true;
     for (let m: number = 0; m < count; m = m+1) {

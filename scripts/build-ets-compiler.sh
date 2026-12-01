@@ -35,10 +35,13 @@ if [[ ! -x native-cpp/native/etsc || native-cpp/compiler/unity.cpp -nt native-cp
 fi
 # The seed is a complete ETS compiler (native-cpp/compiler/unity.cpp). Analysis
 # and C++ compilation run as separate steps so they are never in memory together.
+# ESTATIC_CI_CACHE: caché entre ejecuciones de la CI, solo para la generación 1 (la
+# hace la semilla, cuya identidad no cambia en cada PR). La 2 se hace siempre en frío.
+cache=(); if [[ -n ${ESTATIC_CI_CACHE:-} ]]; then mkdir -p "$ESTATIC_CI_CACHE"; cache=(--cache "$ESTATIC_CI_CACHE"); fi
 ETSC_LOG_FILE="$output/stage1-analysis.log" measure seed-analysis etsc_spin "Generación 1 · analizar fuentes ETS" native-cpp/native/etsc compiler/driver/main.ts --check \
-  --emit-ir "$output/stage1.ir.json" "${trace[@]}"
+  --emit-ir "$output/stage1.ir.json" ${cache[@]+"${cache[@]}"} "${trace[@]}"
 measure stage1-build etsc_step "Generación 1 · construir ejecutable" native-cpp/native/etsc --from-ir "$output/stage1.ir.json" --build \
-  -o "$output/stage1.cpp" --binary "$output/etsc" --cxx-flag "$optimization" \
+  -o "$output/stage1.cpp" --binary "$output/etsc" --cxx-flag "$optimization"  ${cache[@]+"${cache[@]}"} \
   --cxx-flag "-DESTATIC_FRONTEND_ID=\"$compiler_fingerprint\"" "${trace[@]}"
 if [[ "$stage" == stage2 ]]; then
   # This generation performs analysis, lowering, emission and orchestration in ETS.

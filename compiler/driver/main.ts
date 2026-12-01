@@ -444,7 +444,10 @@ function main():void{
  let config:JsonValue=JSON.parseValue("{}");let configText="";let base:string=".";if(configPath!=""){watchConfig=normalizePath(configPath);publishWatchList("");configText=checkedRead(configPath);config=parseConfig(configText);base=parent(configPath);}const configuredEntry=jsonAsString(jsonObjectGet(config,"entry"));if(entry==""&&fromIr==""&&configuredEntry!="")entry=pathAt(base,configuredEntry);if(entry==""&&fromIr=="")driverError(help(),2);
  const incremental=jsonObjectGet(config,"incremental");const cache=jsonAsString(jsonObjectGet(incremental,"cacheDirectory"));
  // incremental.enabled=false (#143): sin ninguna caché del proyecto, ni de sintaxis ni de objetos.
- const cacheEnabled=!jsonIsBool(jsonObjectGet(incremental,"enabled"))||jsonAsBool(jsonObjectGet(incremental,"enabled"));if(options.cacheDirectory==""&&cache!=""&&cacheEnabled)options.cacheDirectory=pathAt(base,cache);
+ const cacheEnabled=!jsonIsBool(jsonObjectGet(incremental,"enabled"))||jsonAsBool(jsonObjectGet(incremental,"enabled"));if(options.cacheDirectory==""&&cacheEnabled){
+  // Un proyecto con configuración usa la caché aunque no diga dónde (#344).
+  if(cache!="")options.cacheDirectory=pathAt(base,cache);else if(configPath!=""&&fromIr=="")options.cacheDirectory=pathAt(base,"build/.estatic/cache");
+ }
  for(const path of configStrings(jsonObjectGet(config,"moduleRoots")))options.roots.push(pathAt(base,path));const aliases=jsonObjectGet(config,"aliases");for(const name of objectKeys(aliases))options.aliases.push(new PathAlias(name,pathAt(base,jsonAsString(jsonObjectGet(aliases,name)))));
  // #192: alias de las librerías de `dependencies`, sus linkFlags y paths de tsconfig.json.
  if(configPath!=""){for(const alias of dependencyAliases(config,base,options.aliases))options.aliases.push(alias);for(const flag of dependencyLinkFlags(config,base))links.push(flag);syncTsconfig(base,config);libraryRoots=dependencyRoots(config,base);}

@@ -5,7 +5,7 @@
 #
 # Uso: native-cpp/build-compiler.sh --seed DIR --out BINARIO
 #                                   [--force] [--static] [--update-prebuilt]
-#                                   [--prebuilt-only]
+#                                   [--prebuilt-only] [--one-step]
 #
 #   --seed DIR         semilla ya construida (DIR/etsc)
 #   --out BINARIO      dónde dejar el compilador
@@ -17,6 +17,11 @@
 #   --prebuilt-only    solo usa el precompilado: si no vale, sale con 3 sin
 #                      compilar (no hace falta --seed). Lo usa install.sh para
 #                      saltarse la semilla cuando no hace falta (#151).
+#   --one-step         analiza y compila el C++ en un solo proceso, sin pasar por
+#                      el IR en disco: lo más rápido para iterar sobre compiler/
+#                      con un compilador reciente como semilla (#344)
+#
+# ESTATIC_COMPILER_JOBS=N: procesos de análisis (por defecto 1).
 #
 # Si native-cpp/prebuilt/<plataforma>/compiler/ existe y su huella (sha256 de
 # la semilla, compiler/ y runtime/) coincide con el checkout, se copia en vez
@@ -27,7 +32,7 @@ root="$(cd "$seed_dir/.." && pwd)"
 source "$root/compiler/native/progress.sh"
 ETSC_CLI_SCOPE=${ETSC_CLI_SCOPE:-compiler}
 
-seed="" out="" force=0 static=0 update_prebuilt=0 prebuilt_only=0 opt=-O1
+seed="" out="" force=0 static=0 update_prebuilt=0 prebuilt_only=0 one_step=0 opt=-O1
 while (($#)); do
   case "$1" in
     --seed) seed="$2"; shift 2 ;;
@@ -36,7 +41,8 @@ while (($#)); do
     --static) static=1; shift ;;
     --update-prebuilt) update_prebuilt=1; static=1; force=1; opt=-O2; shift ;;
     --prebuilt-only) prebuilt_only=1; shift ;;
-    --help) sed -n '2,24p' "$0"; exit 0 ;;
+    --one-step) one_step=1; shift ;;
+    --help) sed -n '2,29p' "$0"; exit 0 ;;
     *) echo "Opción desconocida: $1" >&2; exit 2 ;;
   esac
 done
@@ -95,11 +101,18 @@ printf 'extern "C" const char ets_frontend_id[] = "%s";\n' "$(compiler_fingerpri
 flags+=(--cxx-flag -DESTATIC_FRONTEND_ID_EXTERN --link-flag "$build_dir/frontend-id.o")
 # Análisis y compilación C++ en pasos separados: así no están los dos en memoria
 # a la vez (el análisis de compiler/ ocupa varios GB).
-etsc_spin "Semilla · analizar compiler/" "$seed/etsc" "$root/compiler/driver/main.ts" \
-  --check --emit-ir "$work/driver.ir.json" ${cache[@]+"${cache[@]}"} --no-progress
-etsc_spin "Semilla · construir el compilador" "$seed/etsc" \
-  --from-ir "$work/driver.ir.json" --build -o "$build_dir/etsc.cpp" --binary "$work/etsc" ${cache[@]+"${cache[@]}"} \
-  "${flags[@]}" --no-progress
+# Con --one-step van juntos (un compilador posterior a #344 ocupa 1 o 2 GB).
+if ((one_step)); then
+  etsc_spin "Analizar y construir el compilador" "$seed/etsc" "$root/compiler/driver/main.ts" \
+    --build -o "$build_dir/etsc.cpp" --binary "$work/etsc" ${cache[@]+"${cache[@]}"} --jobs "${ESTATIC_COMPILER_JOBS:-1}" \
+    "${flags[@]}" --no-progress
+else
+  etsc_spin "Semilla · analizar compiler/" "$seed/etsc" "$root/compiler/driver/main.ts" \
+    --check --emit-ir "$work/driver.ir.json" ${cache[@]+"${cache[@]}"} --jobs "${ESTATIC_COMPILER_JOBS:-1}" --no-progress
+  etsc_spin "Semilla · construir el compilador" "$seed/etsc" \
+    --from-ir "$work/driver.ir.json" --build -o "$build_dir/etsc.cpp" --binary "$work/etsc" ${cache[@]+"${cache[@]}"} \
+    "${flags[@]}" --no-progress
+fi
 [[ -x $work/etsc ]] || { echo "La generación 2 no produjo un ejecutable." >&2; exit 1; }
 cp "$work/etsc" "$out"; chmod +x "$out"
 
