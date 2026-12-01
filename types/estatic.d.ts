@@ -7,8 +7,6 @@
 declare global {
 
   /** Helpers internos de pruebas de transporte síncrono. */
-  function etsNetSyncEcho(host: string, port: number, request: string, maxBytes: number): string;
-  function etsNetSyncLarge(host: string, port: number, payloadBytes: number): string;
 
   // ─── Tipos numéricos concretos (V3) ──────────────────────────────────
   // El dialecto distingue anchos de bits. Para el editor son alias de
@@ -180,15 +178,6 @@ declare global {
   interface Timer {
     valid(): boolean;
   }
-  /** Handle movible de un watcher del filesystem. */
-  interface FsWatcher {
-    valid(): boolean;
-  }
-  /** Evento entregado por watchFs. */
-  interface FsEvent {
-    path(): string;
-    flags(): number;
-  }
   /** Tipos opacos del runtime de red, TLS y cancelación. */
   interface TcpListener { readonly __tcpListenerBrand: unique symbol; }
   interface TcpConnection { readonly __tcpConnectionBrand: unique symbol; }
@@ -256,13 +245,6 @@ declare global {
   function compilerRoot(): string;
   function resolveImportPath(from: string, specifier: string): string;
   function resolveProjectPath(root: string, path: string): string;
-  function compileCpp(source: string, output: string, compiler: string, flags: string, linkFlags: string, error: string): boolean;
-  function validateSyntax(source: string, error: string): boolean;
-  function syntaxTreeJson(source: string, output: string, error: string): boolean;
-  function syntaxTreeRecords(source: string, output: string, error: string): boolean;
-  function estaticAstRecords(source: string, output: string, error: string): boolean;
-  function estaticTypedAstJson(source: string, output: string, error: string): boolean;
-  function estaticTypedAstRecords(source: string, output: string, error: string): boolean;
 
   // ─── Transferencia de ownership (V22 Memory Model v2) ───────────────
   // move(x) es la única forma de transferir ownership de un 'ptrT' sin
@@ -346,8 +328,6 @@ declare global {
   function race<T>(tasks: Promise<T>[]): T;
   function promiseAll<T>(tasks: Promise<T>[]): Promise<T[]>;
   function promiseRace<T>(tasks: Promise<T>[]): Promise<T>;
-  function timeout<T>(task: Promise<T>, ms: number, sentinel: T): Promise<T>;
-  function retry<T>(factory: () => Promise<T>, times: number, delayMs: number, sentinel: T): Promise<T>;
 
   // Timers, watchers y DNS asíncrono sobre libuv.
   function setTimeout(callback: () => void, ms: number): Timer;

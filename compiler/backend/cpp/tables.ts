@@ -39,8 +39,6 @@ if(name=="ProcessReadable")return "ets::ProcessReadable";
 if(name=="ProcessWritable")return "ets::ProcessWritable";
 if(name=="ChildProcess")return "ets::ChildProcess";
 if(name=="CancellationToken")return "ets::CancellationToken";
-if(name=="FsWatcher")return "ets::FsWatcher";
-if(name=="FsEvent")return "ets::FsEvent";
 return "";
 }
 export function asyncCallee(name:string):string {
@@ -53,7 +51,7 @@ if(name=="isCancelled")return "ets::isCancelled";
 return "";
 }
 export function globalCalls(name:string):boolean{return ["compilerRoot","resolveImportPath","resolveProjectPath","numberToString"].includes(name);}
-export function asyncCalls(name:string):boolean{return ["sleep","delay","spawn","cancel","cancellationToken","createCancellation","isCancelled","taskResolve","promiseAll","promiseRace","all","race","timeout","retry"].includes(name);}
+export function asyncCalls(name:string):boolean{return ["sleep","delay","spawn","cancel","cancellationToken","createCancellation","isCancelled","taskResolve","promiseAll","promiseRace","all","race"].includes(name);}
 export function stringMethods(name:string):boolean{return ["charAt","charCodeAt","indexOf","lastIndexOf","includes","startsWith","endsWith","slice","substring","substr","split","trim","trimStart","trimEnd","toUpperCase","toLowerCase","repeat","padStart","padEnd","replace","replaceAll","match","matchAll","search","localeCompare","toString","at","codePointAt","concat","trimLeft","trimRight"].includes(name);}
 export function terminalMethods(name:string):boolean{return ["write","writeLine","flush","isTTY","supportsAnsi","columns","rows","color","background","style","reset","clear","clearLine","moveTo","moveBy","hideCursor","showCursor"].includes(name);}
 export function objectMethod(base:string,method:string):boolean {
