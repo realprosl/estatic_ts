@@ -30,6 +30,7 @@ const all = pkg.scripts.test.split(/\s+/).filter((part) => /\.ts$/.test(part));
 const rules = [
   // Solo documentación: no corre nada.
   { area: "docs", match: /^(docs\/|.*\.md$|LICENSE|\.gitignore$|\.vscode\/)/, tests: [] },
+  { area: "formatter", match: /^compiler\/driver\/format/, tests: ["compiler/driver/format.test.ts"] },
   { area: "lexer", match: /^compiler\/lexer\//, tests: ["compiler/lexer/lexer.test.ts", "compiler/parser/parser.test.ts", "compiler/modules/loader.test.ts"] },
   { area: "parser", match: /^compiler\/parser\//, tests: ["compiler/parser/parser.test.ts", "compiler/parser/ast-schema.test.ts", "compiler/binder/binder.test.ts"] },
   { area: "binder", match: /^compiler\/binder\//, tests: ["compiler/binder/binder.test.ts", "compiler/checker/checker.test.ts"] },
