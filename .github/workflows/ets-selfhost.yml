@@ -150,6 +150,15 @@ jobs:
           done
           rm -rf build/incremental/cache build/incremental/user-cache
           exit "$status"
+      - name: Baseline of main (temporal)
+        continue-on-error: true
+        run: |
+          git fetch -q --depth 1 origin main && git worktree add -q "$RUNNER_TEMP/base" FETCH_HEAD
+          bash "$RUNNER_TEMP/base/native-cpp/fetch-prebuilt.sh" --compiler-only --platform linux-x86_64
+          cp scripts/incremental-compiler.sh "$RUNNER_TEMP/base/scripts/"
+          bash "$RUNNER_TEMP/base/scripts/incremental-compiler.sh" --compiler "$RUNNER_TEMP/base/native-cpp/prebuilt/linux-x86_64/compiler/etsc" --out build/baseline --opt -O1 --no-verify || true
+          while IFS= read -r line; do echo "::notice title=Base (main)::$line"; done < build/baseline/report.txt
+          rm -rf build/baseline
       - name: Report build and execution timings
         if: always()
         shell: bash

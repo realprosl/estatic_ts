@@ -3,7 +3,7 @@
 # compiler/ (#344).
 #
 # Uso: scripts/incremental-compiler.sh --compiler ETSC [--out DIR] [--jobs N]
-#                                      [--opt -O1] [--budget SEGUNDOS]
+#                                      [--opt -O1] [--budget SEGUNDOS] [--no-verify]
 #
 #   1. construye compiler/ en frío, con una caché vacía;
 #   2. cambia el cuerpo de una función de compiler/checker/constant.ts y mide
@@ -13,10 +13,10 @@
 #      cambio de interfaz y con uno que no compila (mismos diagnósticos).
 #
 # Los fuentes se restauran al terminar. --budget hace fallar el guion si la
-# construcción tras el cambio de cuerpo supera esos segundos.
+# construcción tras el cambio de cuerpo supera esos segundos; --no-verify solo mide.
 set -euo pipefail
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-compiler="" out="" jobs=4 opt=-O1 budget=0
+compiler="" out="" jobs=4 opt=-O1 budget=0 verify=1
 while (($#)); do
   case "$1" in
     --compiler) compiler="$2"; shift 2 ;;
@@ -24,7 +24,8 @@ while (($#)); do
     --jobs) jobs="$2"; shift 2 ;;
     --opt) opt="$2"; shift 2 ;;
     --budget) budget="$2"; shift 2 ;;
-    --help|-h) sed -n '2,18p' "$0"; exit 0 ;;
+    --no-verify) verify=0; shift ;;
+    --help|-h) sed -n '2,19p' "$0"; exit 0 ;;
     *) echo "incremental-compiler: opción desconocida: $1" >&2; exit 2 ;;
   esac
 done
@@ -32,6 +33,8 @@ done
 if [ -z "$out" ]; then out="$(mktemp -d "${TMPDIR:-/tmp}/etsc-incremental.XXXXXX")"; else mkdir -p "$out"; fi
 compiler="$(cd "$(dirname "$compiler")" && pwd)/$(basename "$compiler")"
 out="$(cd "$out" && pwd)"; cache="$out/cache"; rm -rf "$cache"; mkdir -p "$cache"
+# Los tiempos por fase (si el entorno los pide) harían distintas las salidas.
+unset ESTATIC_PROFILE_ANALYSIS
 export ESTC_ROOT="$repo" XDG_CACHE_HOME="$out/user-cache"
 entry="$repo/compiler/driver/main.ts"
 body="$repo/compiler/checker/constant.ts" interface="$repo/compiler/driver/jsonedit.ts"
@@ -79,6 +82,7 @@ replace "$body" 'v.text = message; return v; }' 'const local = message; v.text =
 build cuerpo; body_seconds="$built"
 find "$cache" -name '*.o' | sort >"$out/objects.after"
 report "cuerpo: $(comm -13 "$out/objects.before" "$out/objects.after" | wc -l | tr -d ' ') objetos C++ recompilados"
+if [ "$verify" = 1 ]; then
 check cuerpo 1; check cuerpo-limpio 0; same cuerpo cuerpo-limpio
 # ESTATIC_VERIFY_CACHE=1 hace la misma comprobación dentro de etsc.
 ESTATIC_VERIFY_CACHE=1 check verificado 1; [ "$(cat "$out/verificado.status")" = 0 ] || { cat "$out/verificado.out" >&2; exit 1; }
@@ -88,6 +92,7 @@ check interfaz 1; check interfaz-limpio 0; same interfaz interfaz-limpio
 # Un error de tipos en un cuerpo: los diagnósticos no dependen de la caché.
 restore; replace "$body" 'v.text = message; return v; }' 'const local: number = message; v.text = message; return v; }'
 check error 1; check error-limpio 0; same error error-limpio
+fi
 if [ "$budget" != 0 ] && awk -v t="$body_seconds" -v b="$budget" 'BEGIN{exit !(t > b)}'; then
   echo "incremental-compiler: $body_seconds s supera el presupuesto de $budget s" >&2; exit 1
 fi

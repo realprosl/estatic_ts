@@ -45,7 +45,7 @@ function newClasses(classes: constRef<Map<number,number[]>>, declared: number): 
 const callbackMethods: string[] = ["map","filter","reduce","reduceRight","forEach","find","findIndex","findLast","findLastIndex","some","every","flatMap","sort","toSorted","andThen"];
 export class EffectAnalyzer {
   graph: ModuleGraph; binding: BindingResult; checked: CheckResult;
-  offsets: number[]; nodes: number; points: EffectPoint[]; summaries: EffectSummary[]; functionIndices: number[][];
+  offsets: number[]; nodes: number; points: EffectPoint[]; summaries: EffectSummary[]; functionIndices: number[];
   edges: EffectEdge[]; calls: EffectCall[]; changed: boolean; owners: number[]; trace: boolean;
   // originIndex: número de orden de cada parámetro (los únicos orígenes posibles).
   // borrowRoots: raíz del último préstamo de cada símbolo (-1 si no tiene).
@@ -55,7 +55,7 @@ export class EffectAnalyzer {
     this.points = []; this.summaries = []; this.edges = []; this.calls = []; this.changed = false; this.owners = []; this.trace = false; this.functionIndices = [];
     this.originIndex = []; this.originCount = 0; this.borrowRoots = []; for (const s of binding.symbols) { this.originIndex.push(-1); this.borrowRoots.push(-1); } for (const b of checked.borrows) if (b.symbol >= 0) this.borrowRoots[b.symbol] = b.root; this.outgoingHeads = []; this.outgoingNext = []; this.edgeQueued = []; this.agenda = new EffectAgenda(); this.deferredAgenda = new EffectAgenda(); this.propagating = false; this.edgeCursor = -1; this.edgeVisits = 0;
     for (const scope of binding.scopes) this.owners.push(-2);
-    for (const m of graph.modules) { this.offsets.push(this.nodes); this.nodes = this.nodes + m.cached.result.ast.nodes.length; let indices: number[] = []; for (let node: number = 0; node < m.cached.result.ast.nodes.length; node = node+1) indices.push(-1); this.functionIndices.push(indices); }
+    for (const m of graph.modules) { this.offsets.push(this.nodes); this.nodes = this.nodes + m.cached.result.ast.nodes.length; for (let node: number = 0; node < m.cached.result.ast.nodes.length; node = node+1) this.functionIndices.push(-1); }
   }
   node(module: number, id: number): rc<AstNode> { return this.graph.modules[module].cached.result.ast.nodes[id]; }
   // Lecturas de un nodo sin copiarlo: node() devuelve una copia del AstNode
@@ -84,8 +84,9 @@ export class EffectAnalyzer {
     } if (scope >= 0) this.owners[scope] = -1; return -1;
   }
   functionIndex(module: number, node: number): number {
-    if (module < 0 || module >= this.functionIndices.length || node < 0 || node >= this.functionIndices[module].length) return -1;
-    return this.functionIndices[module][node];
+    if (module < 0 || module >= this.offsets.length || node < 0) return -1;
+    const at: number = this.offsets[module]+node; const end: number = module+1 < this.offsets.length ? this.offsets[module+1] : this.nodes;
+    return at < end ? this.functionIndices[at] : -1;
   }
   opaque(module: number, id: number): boolean {
     for (const edge of this.node(module,id).edges) if (edge.role == EdgeRole.Decorators && this.attributeOf(module,edge.node,AttributeKind.Name) == "cppgen") return true;
@@ -350,7 +351,7 @@ export class EffectAnalyzer {
       if (this.binding.files[m].nodeScopes[id] >= 0 && isCallableNodeKind(this.kindOf(m,id))) {
         let summary: EffectSummary = new EffectSummary(m,id); summary.unknown = !this.implemented(m,id); summary.external = this.opaque(m,id) || !this.implemented(m,id) || this.native(m,id);
         for (const e of this.node(m,id).edges) if (e.role == EdgeRole.Params) summary.parameters.push(this.binding.files[m].declarations[e.node]);
-        this.functionIndices[m][id] = this.summaries.length; this.summaries.push(summary);
+        this.functionIndices[this.vertex(m,id)] = this.summaries.length; this.summaries.push(summary);
       }
     }
     const bodyCount: number = this.summaries.length;
