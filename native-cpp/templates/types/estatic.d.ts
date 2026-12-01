@@ -75,6 +75,21 @@ declare global {
   // con isPtr<T>(x) o usa los E4xxx del type-checker.
   type ptr<T> = T;
   type ref<T> = T;
+  // rc<T> (T^, #243): propiedad compartida. Copiar comparte y el objeto es
+  // mutable, así que se usa como T.
+  type rc<T> = T;
+  // constRc<T> (const T^): compartida de solo lectura, como constRef y constPtr.
+  // Un rc<T> se pasa a constRc<T>; al revés no (lo comprueba el type-checker).
+  type constRc<T> = T extends (...args: any[]) => any
+    ? T
+    : T extends object
+      ? { readonly [K in keyof T]: constRc<T[K]> }
+      : T;
+  /** weak<T> (T~, #244): referencia débil a un rc<T>. No mantiene vivo el objeto
+   *  ni da acceso a sus miembros: deref() lo sube a rc<T> si sigue vivo. */
+  interface weak<T> {
+    deref(): Optional<rc<T>>;
+  }
   /** Préstamos explícitos; el checker exige un lvalue y comprueba su duración. */
   function ref<T>(value: T): ref<T>;
   function constRef<T>(value: T): constRef<T>;
@@ -130,10 +145,8 @@ declare global {
   // Sin esto, el editor marca r.isOk() como error porque no está
   // declarado en ninguna parte.
   //
-  // V22 eliminó 'UnqT' (era el unique_ptr pre-V22) y deprecó 'RcT'.
-  // Ambos se sustituyen por 'ptrT' / 'constPtrT'; un reemplazo de
-  // 'RcT' (shared) está planeado en un PR futuro basado en 'weakT'.
-  // Por eso ya NO aparecen en esta plantilla.
+  // V22 eliminó 'UnqT' (era el unique_ptr pre-V22) y 'RcT': los sustituyen
+  // 'ptrT' / 'constPtrT' y, para compartir, 'rcT' / 'constRcT' / 'weakT'.
   //
   // Todas las clases del runtime llevan Sealed para que el LSP bloquee
   // extends. El type-checker de Estatic tambien lo rechaza en parser.
@@ -149,6 +162,8 @@ declare global {
     map<U>(callback: (value: T) => U): Optional<U>;
     andThen<U>(callback: (value: T) => Optional<U>): Optional<U>;
     orElse(other: Optional<T>): Optional<T>;
+    /** Devuelve el contenido y deja este Optional vacío (#246). */
+    take(): Optional<T>;
   }
   class Result<T, E = string> extends Sealed {
     readonly kind: "Ok" | "Err";
