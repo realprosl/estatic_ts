@@ -243,7 +243,6 @@ catálogo se muestran con el texto en español que escribe cada fase.
 `estatic.config.ts` centraliza la entrada, roots y aliases de módulos, salidas y compilación nativa directa. No utiliza CMake.
 
 ```typescript
-import type { EstaticConfig } from "./src/config/project-config.ts";
 
 export default {
   entry: "src/main.ts",
@@ -1335,15 +1334,15 @@ third_party/
 
 Cada fase depende de contratos de la fase anterior, y el generador solo recibe un AST que ya pasó el análisis semántico. Esto permite añadir arrays, clases o módulos sin mezclar parsing con emisión C++.
 
-Las reglas de arrays, tuplas, firmas de función e instancias genéricas están centralizadas en `src/types/type-system.ts`. Su representación C++ vive en `src/codegen/cpp-types.ts`; el parser solo construye tipos, el analizador semántico valida firmas, capturas, sustituciones e inferencia, y el backend únicamente emite las construcciones C++ correspondientes. Esto permite reparar o ampliar cada responsabilidad por separado.
+Los tipos viven en `compiler/checker/types.ts` y su representación C++ en `compiler/backend/cpp/tables.ts`; el parser solo construye el AST, el checker valida, y el backend emite C++ desde el IR verificado.
 
 ## Añadir una feature
 
-1. Agregar tokens, si hacen falta, en `src/lexer`.
-2. Modelar nodos sin lógica de backend en `src/ast/nodes.ts`.
-3. Reconocer la sintaxis en `src/parser/parser.ts`.
-4. Definir reglas de tipos y scopes en `src/semantic`.
-5. Traducir únicamente nodos válidos en `src/codegen/cpp-generator.ts`.
+1. Agregar tokens, si hacen falta, en `compiler/lexer/lexer.ts`.
+2. Modelar los nodos en `compiler/parser/ast-schema.ts`.
+3. Reconocer la sintaxis en `compiler/parser/parser.ts`.
+4. Definir reglas de tipos y ámbitos en `compiler/checker/`.
+5. Bajar a IR en `compiler/ir/lower.ts` y emitir C++ en `compiler/backend/cpp/generator.ts`.
 6. Añadir pruebas positivas y negativas para validar el cambio.
 
 ## Editor
@@ -1527,19 +1526,6 @@ Listo.
 
 ## Productividad del desarrollo (Fase 3)
 
-### Watch mode
-
-```bash
-$ npm run watch
-watch: vigilando /mi-proyecto
-cambio: src/main.ts
-→ re-compilando
-Build incremental (hit): 0 módulo(s) compilado(s), 2 reutilizado(s), 45ms
-✓ ok en 0.39s
-```
-
-Debounce 100ms para agrupar cambios rápidos. Filtra `.ets`/`.ts`. Spawn del CLI en subproceso para aislar el watcher del build.
-
 ### Tests en paralelo con worker pool
 
 ```bash
@@ -1593,12 +1579,8 @@ npm run demos
 Para ejecutar un ejemplo:
 
 ```bash
-node --experimental-strip-types src/cli.ts examples/hello.ts -o hello.cpp --unity
-g++ -std=c++20 -fno-exceptions -pthread -I. hello.cpp -o hello
-./hello
+etsc run examples/hello.ts
 ```
-
-O directamente con `npm start -- examples/<nombre>.ts -o <salida>.cpp` y luego compilar con `g++`.
 
 ## Dirección y estado del proyecto
 
@@ -1642,16 +1624,15 @@ constante manual en este README.
 
 El frontend nativo de [`compiler/`](./compiler/README.md) ya ejecuta lexer,
 parser, resolución de módulos, expansión @etsgen, binder, tipos,
-seguridad/efectos, comptime y procedencia por archivo. `src/` sigue siendo stage 0:
-construye los ejecutables nativos y conserva el CLI/codegen actual. El binario
-ETS analiza las fuentes solicitadas sin delegar ese análisis al checker TS.
+seguridad/efectos, comptime y procedencia por archivo. El
+compilador se construye a sí mismo desde la semilla C++ de `native-cpp/`; el
+compilador TypeScript de arranque (`src/`, stage 0) se retiró en #140.
 
 ```bash
 npm run bootstrap:lexer -- 'const x: number = 1;'
 npm run bootstrap:frontend -- --file examples/hello.ts
 npm run bootstrap:checker -- examples/hello.ts
 npm run audit:bootstrap
-npm run audit:bootstrap:syntax
 npm run audit:bootstrap:self
 ```
 
@@ -1674,17 +1655,14 @@ El [CLI general de bootstrap](./compiler/CLI.md) conecta el frontend nativo,
 el IR verificado y C++, reutilizando el runtime existente:
 
 ```sh
-npm run bootstrap -- examples/interface.ts --run
+etsc run examples/interface.ts
 ```
 
 Incluye métodos de interfaces/intersecciones y HTTP con cpp-httplib/Drogon y
 cliente libcurl. La selección `@cpp_drogon` y los wrappers son los existentes.
 
-El backend C++20 del IR ya está disponible mediante `npm run bootstrap:ir:cpp --
-examples/hello.ts --run`. Consume las tablas verificadas de `ets-ir-2` y
-reutiliza el runtime de `src/`, con capacidades y límites documentados en
-[`compiler/ir/CPP.md`](./compiler/ir/CPP.md). El CLI histórico permanece
-separado durante la validación de este recorrido.
+El backend C++20 consume las tablas verificadas de `ets-ir-2`, con capacidades y
+límites documentados en [`compiler/ir/CPP.md`](./compiler/ir/CPP.md).
 
 El [inventario vigente](./compiler/PENDING.md) separa implementación ejercitada,
 restricciones explícitas y obligaciones y límites del [IR común](./compiler/checker/IR.md).

@@ -963,12 +963,7 @@ backends desde el AST y los añade solo (V30.6.0).
 ### Compilar
 
 ```bash
-# Si tienes 'etsc' global (via npm link):
 etsc --build
-./build/app
-
-# Con el cli en desarrollo:
-node --experimental-strip-types ../Ts2cpp/src/cli.ts --config estatic.config.ts --build
 ./build/app
 ```
 

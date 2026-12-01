@@ -9,6 +9,8 @@
 // backend Drogon compila. El roundtrip end-to-end se valida con
 // `.scratch/ejemplo-server-drogon.ets` (manual).
 
+import http from "estatic:http";
+
 @cpp_drogon
 let server: Server = http.createServer()
 

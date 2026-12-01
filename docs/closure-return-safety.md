@@ -1,5 +1,8 @@
 # Protección parcial de retornos de closures
 
+> **Histórico:** describe la implementación de stage 0 (`src/`), retirada en #140. El
+> comportamiento vigente es el del compilador de `compiler/`.
+
 El diagnóstico `CLOSURE_REFERENCE_RETURN` (`E4210`) rechaza un retorno de
 tipo función o array dinámico de funciones cuando su procedencia conocida incluye una closure que el
 backend captura por referencia. No añade heap compartido ni cambia la

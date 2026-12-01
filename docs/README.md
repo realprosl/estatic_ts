@@ -6,7 +6,7 @@ Esta carpeta contiene la documentación técnica de Ts2cpp.
 
 | Doc | Para qué |
 |---|---|
-| [`../compiler/audit/FRONTEND-REVIEW.md`](../compiler/audit/FRONTEND-REVIEW.md) | Auditoría reproducible del frontend nativo y diferencias con stage 0. |
+| [`../compiler/audit/FRONTEND-REVIEW.md`](../compiler/audit/FRONTEND-REVIEW.md) | Auditoría del frontend nativo (2026-10-24). |
 | [`../compiler/ir/README.md`](../compiler/ir/README.md) | IR escalar nativo: contrato, lowering, verificador y CLI. |
 | [`../compiler/PENDING.md`](../compiler/PENDING.md) | Inventario vigente antes del IR: implementación, restricciones y obligaciones. |
 | [`../status.md`](../status.md) | Estado verificable, riesgos y prioridades actuales. |
@@ -17,7 +17,7 @@ Esta carpeta contiene la documentación técnica de Ts2cpp.
 | [`MEMORY-AUDIT.md`](./MEMORY-AUDIT.md) | Correcciones realizadas y riesgos de lifetime todavía abiertos. |
 | [`http-limits.md`](./http-limits.md) | Límites de recursos HTTP, configuración y regresiones por backend. |
 | [`comptime-scopes.md`](./comptime-scopes.md) | Ámbitos léxicos del evaluador, regresiones y límites pendientes. |
-| [`memory-model.md`](./memory-model.md) | Ownership, préstamos, punteros V22. Verificado contra `src/semantic/type-checker.ts`. |
+| [`memory-model.md`](./memory-model.md) | Ownership, préstamos, punteros V22. Verificado contra `compiler/checker/`. |
 | [`audit-object-passing.md`](./audit-object-passing.md) | Auditoría del paso de objetos en `compiler/`: cuántas copias evita `ref<T>`/`constRef<T>` y cuáles quedan. |
 | [`ts-vs-ets.md`](./ts-vs-ets.md) | TypeScript frente a ETS: qué se acepta igual, qué cambia y qué no tiene traducción; `etsc convert` (#161). |
 | [`match-syntax.md`](./match-syntax.md) | Sintaxis V23 única de `match` (V30.5.1+). |

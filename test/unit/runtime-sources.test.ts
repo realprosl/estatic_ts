@@ -1,0 +1,86 @@
+// Invariantes de las fuentes C++ del runtime.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+test("libuv lifetime: handles usan almacenamiento estable", () => {
+  const header = readFileSync("runtime/ets_event_loop_libuv_api.hpp", "utf8");
+  assert.match(header, /std::list<std::unique_ptr<TimerEntry>>\s+timers_/);
+  assert.match(header, /std::unordered_map<int,\s*std::unique_ptr<PollState>>\s+polls_/);
+  assert.match(header, /std::list<PollEntry>\s+entries/);
+  assert.doesNotMatch(header, /std::deque<TimerEntry>/);
+  assert.doesNotMatch(header, /std::vector<PollEntry>/);
+});
+
+test("libuv lifetime: timer y poll se liberan desde uv_close callback", () => {
+  const source = readFileSync("runtime/runtime_ets_libuv.cpp", "utf8");
+  assert.match(source, /uv_close\([^;]+onTimerClosed\)/s);
+  assert.match(source, /uv_close\([^;]+onPollClosed\)/s);
+  assert.match(source, /onTimerClosed[\s\S]+eraseClosedTimer/);
+  assert.match(source, /onPollClosed[\s\S]+eraseClosedPoll/);
+  assert.doesNotMatch(source, /timers_\.clear\(\)/);
+  assert.doesNotMatch(source, /polls_\.clear\(\)/);
+});
+
+test("race lifetime: transfiere al event loop los frames perdedores", () => {
+  const source = readFileSync("runtime/ets_async.hpp", "utf8");
+  assert.match(source, /auto handle = tasks\[loser\]\.release\(\)/);
+  assert.match(source, /defaultEventLoop\.detach\(handle\)/);
+  assert.doesNotMatch(source, /T race\(const std::vector<Task<T>>& tasks\)/);
+});
+
+test("timeout: construye candidatos validos y devuelve el resultado de race", () => {
+  const source = readFileSync("runtime/ets_async.hpp", "utf8");
+  assert.match(source, /std::vector<Task<T>> candidates/);
+  assert.match(source, /candidates\.push_back\(std::move\(task\)\)/);
+  assert.match(source, /co_return race<T>\(candidates\)/);
+  assert.doesNotMatch(source, /Task<T> winner = race<T>/);
+});
+
+test("Drogon: http_query usa lookup sin cache persistente", () => {
+  const source = readFileSync("runtime/ets_http_drogon.hpp", "utf8");
+  assert.match(source, /return detail::rawQueryValue\(req\.rawQuery, name\)/);
+  assert.doesNotMatch(source, /thread_local/);
+});
+
+test("HTTP query: lookup nativo conserva semantica con 100000 queries", () => {
+  const directory = mkdtempSync(join(tmpdir(), "ets-http-query-"));
+  try {
+    const binary = join(directory, "test_http_query");
+    execFileSync(process.env.CXX || "g++", [
+      "-std=c++20", "-O2", "-Wall", "-Wextra", "-Werror", "-fno-exceptions",
+      "-I.", "runtime/tests/test_http_query.cpp", "-pthread", "-o", binary,
+    ], { timeout: 30000 });
+    const output = execFileSync(binary, { encoding: "utf8", timeout: 30000 });
+    assert.match(output, /http-query: OK \(100000 queries, 4 threads\)/);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("HTTP limits: defaults aplican cola, payload y timeouts antes de listen", () => {
+  const source = readFileSync("runtime/ets_http_httplib.hpp", "utf8");
+  assert.match(source, /limits\.workers, limits\.workers, limits\.queuedConnections/);
+  assert.match(source, /set_payload_max_length\(limits\.bodyBytes\)/);
+  assert.match(source, /set_read_timeout\(limits\.readTimeoutSeconds\)/);
+  assert.match(source, /set_write_timeout\(limits\.writeTimeoutSeconds\)/);
+  assert.match(source, /set_keep_alive_timeout\(limits\.keepAliveTimeoutSeconds\)/);
+  assert.match(source, /set_keep_alive_max_count\(limits\.keepAliveRequests\)/);
+  assert.match(source, /if \(!limits\.valid\(\)\) std::abort\(\)/);
+});
+
+test("HTTP routing: los nombres de parametros son locales a cada ruta", () => {
+  const source = readFileSync("runtime/ets_http_httplib.hpp", "utf8");
+  assert.match(source, /std::vector<std::string> names;\s*std::string regex = pathToRegex\(path, &names\)/);
+  assert.doesNotMatch(source, /paramNames_/);
+});
+
+test("HTTP headers: lookup normaliza el nombre igual que el adaptador", () => {
+  const source = readFileSync("runtime/ets_http_httplib.hpp", "utf8");
+  const helper = source.slice(source.indexOf("inline std::string http_header"));
+  assert.match(helper, /tolower\(static_cast<unsigned char>\(c\)\)/);
+  assert.match(helper, /req\.headers\.find\(lower\)/);
+});

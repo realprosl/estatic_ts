@@ -18,7 +18,6 @@ on:
       - native-cpp/build-all.sh
       - compiler/**
       - native-cpp/build-compiler.sh
-      - src/codegen/ir/native/**
       - runtime/**
       - .github/workflows/seed-prebuilt.yml
   push:
@@ -28,7 +27,6 @@ on:
       - native-cpp/build-all.sh
       - compiler/**
       - native-cpp/build-compiler.sh
-      - src/codegen/ir/native/**
       - runtime/**
       - .github/workflows/seed-prebuilt.yml
 

@@ -1,5 +1,8 @@
 # Importar publicaciones de @etsgen
 
+> **Histórico:** describe la implementación de stage 0 (`src/`), retirada en #140. El
+> comportamiento vigente es el del compilador de `compiler/`.
+
 Un módulo puede exportar nombres que todavía no existen en el código fuente y
 que una expansión `@etsgen` publicará después. Debe declarar explícitamente
 su API con una lista de exports:

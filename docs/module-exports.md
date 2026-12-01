@@ -1,5 +1,8 @@
 # Default, reexports e imports multilínea
 
+> **Histórico:** describe la implementación de stage 0 (`src/`), retirada en #140. El
+> comportamiento vigente es el del compilador de `compiler/`.
+
 `compileFile` y el CLI resuelven una tabla de nombres públicos antes de combinar
 los AST. Cada export apunta a su declaración original o a un namespace estático.
 Los barrels no crean copias de símbolos ni convierten reexports en imports locales.

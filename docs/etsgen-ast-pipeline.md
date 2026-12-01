@@ -1,5 +1,8 @@
 # Estatic generado, AST normal y diagnóstico del fragmento
 
+> **Histórico:** describe la implementación de stage 0 (`src/`), retirada en #140. El
+> comportamiento vigente es el del compilador de `compiler/`.
+
 `@etsgen` produce Estatic. Su texto se parsea y el AST resultante se inserta
 en el programa, donde el type checker y el backend ordinarios lo gestionan.
 El autor sigue escribiendo Estatic; no necesita construir nodos manualmente.

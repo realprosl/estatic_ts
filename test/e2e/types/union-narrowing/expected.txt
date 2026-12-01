@@ -1,4 +1,4 @@
 0
-0
+1
 isString=0
-isString=0
+isString=1

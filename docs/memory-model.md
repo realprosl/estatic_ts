@@ -1,5 +1,8 @@
 # Memory Model (V30.6.0) — Estado actual verificado contra el type-checker
 
+> **Histórico:** describe la implementación de stage 0 (`src/`), retirada en #140. El
+> comportamiento vigente es el del compilador de `compiler/`.
+
 > ℹ️ **Versión verificada:** V30.6.0. Cada regla de este doc está respaldada
 > por una búsqueda en `src/semantic/type-checker.ts` (commit a la fecha
 > de este PR). Si encuentras una discrepancia, el código gana — abre

@@ -3,7 +3,7 @@
 La semilla es **el C++ que el propio compilador de `compiler/` genera de sí
 mismo**: `compiler/unity.cpp`. Compilada con cualquier compilador C++20 es un
 `etsc` completo, y su único trabajo es compilar `compiler/` para obtener el
-compilador que se instala. No hace falta Node ni `src/` (stage 0) para
+compilador que se instala. No hace falta Node para
 construirla, usarla ni regenerarla.
 
 ## Qué contiene

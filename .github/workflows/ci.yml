@@ -193,8 +193,12 @@ jobs:
       - name: Install project (precompiles the C++ runtime)
         run: npm install
 
+      - name: Build the native compiler (seed)
+        run: bash native-cpp/build-all.sh --out "$RUNNER_TEMP/seed"
+
       - name: End-to-end suite (compiles and runs real programs)
         env:
+          ESTATIC_SEED: ${{ runner.temp }}/seed/etsc
           SKIP_NETWORK: '1'
         run: npm run test:e2e
 

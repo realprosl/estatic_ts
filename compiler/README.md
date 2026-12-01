@@ -2,13 +2,7 @@
 
 Estado revisado: **2026-10-24**, base `24e32ac`. El recorrido nativo implementado
 es lexer/parser por archivo, cargador, expansión @etsgen, binder, checker,
-seguridad/efectos, comptime y registros semánticos por módulo. Stage 0 (`src/`)
-construye sus ejecutables C++20; el análisis del proyecto solicitado se hace
-nativamente. El [IR nativo `ets-ir-2`](./ir/README.md) añade lowering y verificador,
-agregados, clases, genéricos, closures, variantes, recursos y async.
-Esta revisión es del **2026-10-24**: el backend C++ que genera el programa
-desde las tablas ETS aterrizó después (PR #34) y se documenta en
-[ir/CPP.md](./ir/CPP.md).
+seguridad/efectos, comptime y registros semánticos por módulo. Se construye con la semilla C++ de `native-cpp/`; stage 0 (`src/`) se retiró en #140.
 
 La validación actual pasa **2182/2182** pruebas de frontend, **83/83** obligaciones
 de referencia y **75/75** contratos de sintaxis. El autoanálisis pasa con 23
@@ -76,15 +70,6 @@ El comando genera `build/compiler/lexer/demo.cpp`, compila el ejecutable y
 ejecuta la función de prueba. En el segundo ejemplo se obtienen los tipos de
 token `let, identifier, :, type, =, number, ;, eof`, con sus lexemas y spans.
 
-También se puede hacer cada paso explícitamente:
-
-```bash
-mkdir -p build/compiler/lexer
-node --experimental-strip-types src/cli.ts compiler/lexer/demo.ts -o build/compiler/lexer/demo.cpp
-g++ -std=c++20 -O0 -pthread -fno-exceptions -I. build/compiler/lexer/demo.cpp -o build/compiler/lexer/demo
-./build/compiler/lexer/demo 'const answer: number = 42;'
-```
-
 ### Comprobaciones
 
 ```bash
@@ -97,7 +82,7 @@ cadenas/escapes, números, operadores, templates crudos, newline significativo,
 CRLF, whitespace Unicode, recuperación tras errores y posiciones. Hay 40
 fuentes ASCII generadas de forma determinista dentro de una de las pruebas.
 Otra prueba tokeniza el propio `lexer.ts` y compara todos sus tokens con el
-lexer TypeScript de arranque. La prueba de aislamiento exige exactamente dos
+compilador de referencia (golden). La prueba de aislamiento exige exactamente dos
 fuentes ETS en su carpeta: lexer y demo. El grafo compilado sigue teniendo
 exactamente esos dos módulos aunque haya otros pasos en `compiler/`.
 
@@ -198,7 +183,7 @@ resuelve e infiere tipos mediante tablas separadas y comprueba expresiones,
 llamadas, retornos, miembros y compatibilidades entre módulos. La demo
 `npm run bootstrap:checker -- examples/hello.ts` conserva el AST sintáctico y
 entrega tipos, símbolos de miembros y firmas seleccionadas/instanciadas. Se
-construye el ejecutable con stage 0; el análisis solicitado se ejecuta en C++.
+construye el ejecutable con la semilla; el análisis solicitado se ejecuta en C++.
 
 La cobertura actual incorpora las extensiones documentadas en las capas
 siguientes y conserva límites explícitos; no anuncia paridad general con stage 0.
@@ -226,8 +211,3 @@ de cierre; `npm run audit:bootstrap` ejecuta la primera matriz de aceptación y
 rechazo. El contrato ejecutable `ets-ir-2` se documenta en [ir/README.md](./ir/README.md);
 la validación de un backend consumidor y las restricciones pendientes del
 frontend siguen abiertas.
-
-La [comparación de sintaxis con stage 0](./SYNTAX-PARITY.md) se reproduce con
-`npm run audit:bootstrap:syntax`. Distingue aceptación del parser, comprobación
-de tipos y seguridad de memoria; conserva también los resultados por caso en
-`audit/syntax-parity.json`.

@@ -1,5 +1,8 @@
 # Imports con as: resolución y alcance
 
+> **Histórico:** describe la implementación de stage 0 (`src/`), retirada en #140. El
+> comportamiento vigente es el del compilador de `compiler/`.
+
 La revisión encontró que el loader reconocía la línea `import {x as y}` pero
 guardaba únicamente `x`. El uso de `y` no tenía un binding. Las pruebas antiguas
 de `import-regex.test.ts` solo comprobaban el patrón de la línea, no compilaban

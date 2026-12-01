@@ -153,11 +153,6 @@ if [ -e "$destination" ]; then
     expected="$(sed -n 's/.*"commandHash"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$current/installation.json" | head -1)"
     [ "$expected" = "$(hash_file "$destination")" ] && owned=1
   fi
-  # Un enlace de npm hacia este checkout es un launcher propio, no otra herramienta.
-  if [ "$owned" -eq 0 ] && [ -L "$destination" ]; then
-    target="$(readlink -f "$destination" 2>/dev/null || true)"
-    [ "$target" = "$repo_dir/src/cli.ts" ] && owned=1
-  fi
   [ "$owned" -eq 1 ] || fail "No se sobrescribe un comando ajeno: $destination; usa otro --prefix"
 fi
 

@@ -35,18 +35,9 @@ programa usa `process.stdin/stdout/stderr` o `child_process.spawn`; `install.sh`
 publica este mismo directorio. El runtime de procesos se apoya
 en la instancia compartida de libuv.
 
-`CppGenerator.includes()` (`src/codegen/cpp-generator.ts:47-49`) decide según el
-AST:
-
-- `runtime/ets_runtime.hpp` siempre.
-- `runtime/ets_tls.hpp` solo si detecta usos de `TlsContext`/`TlsConnection`/
-  `createTlsServer`/`acceptTls`/`readTls`/`writeTls`/`closeTls` por regex sobre
-  el JSON del programa.
-- `runtime/ets_ast.hpp` solo si el programa usa la API AST
-  (`estaticTypedAstJson`, `syntaxTreeJson`, etc.).
-
-Si la cabecera TLS aparece en la salida, el CLI añade `-lssl -lcrypto` al enlace
-(`src/cli.ts:77`, `src/build/incremental-builder.ts:122`).
+El generador (`compiler/backend/cpp/generator.ts`) añade las cabeceras que necesita
+cada unidad según los tipos y llamadas del IR, y el driver (`cppPlan` en
+`compiler/driver/main.ts`) enlaza libuv, OpenSSL o libcurl solo si se usan.
 
 ## Núcleo de tipos
 
@@ -131,95 +122,30 @@ Convenciones (V26+, válidas en todo el runtime):
   necesitas excepciones, el runner lo detectará por el include y
   añadirá `-fexceptions` (ver paso 5).
 
-### 3. Expón al dialecto en `src/semantic/type-checker.ts`
+### 3. Expónla como librería `estatic:`
 
-- **Global libre**: añadir a la lista/map de builtins. La forma
-  concreta depende de la versión — busca el array `BUILTINS` o el
-  `Map<string, Type>` cerca de las definiciones de tipos primitivos.
-  Especifica `paramTypes` y `returnType` exactamente como los quieres
-  en el dialecto.
-- **Método**: registrar la firma en la tabla correspondiente:
-  `STRING_METHODS`, `ARRAY_METHODS`, `SERVER_METHODS`, etc. Cada
-  tabla tiene `paramTypes: string[]` y `returnType: string`. Si tu
-  método tiene un parámetro cuyo nombre cambia entre el dialecto y
-  C++ (p.ej. `indexOf(needle, fromIndex)` → `indexOf(s, needle, fromIndex)`
-  global), necesitas el workaround documentado en
-  [Bugs conocidos](#bugs-conocidos).
-- **Tipo nuevo**: añade el `class` a la lista de tipos permitidos
-  (puede requerir varias tablas si tiene métodos builtin).
+Declara la función en `runtime/lib/<módulo>.ts` con `@include` y `@cpp_native`
+(#203); no hay que tocar `compiler/` ni regenerar la semilla:
 
-### 4. Verifica que el codegen la emite
-
-El codegen (`src/codegen/cpp-generator.ts`) ya sabe traducir las
-llamadas que pasan por las tablas del paso 3. Si tu función sigue el
-patrón, no hay que tocarlo.
-
-Para verificar:
-
-```bash
-node --experimental-strip-types --no-warnings \
-  src/cli.ts examples/<demo>.ets -o /tmp/x.cpp
-# Mira /tmp/x.cpp y comprueba que la llamada se traduce a
-# ::ets::<nombre>(...) o <objeto>.<método>(...)
+```ts
+@include("runtime/lib/fs.hpp")
+@cpp_native("ets_fs_lib::exists") export function existsSync(path: string): boolean;
 ```
 
-Si la firma es especial (parámetro de tipo función, varargs,
-genéricos), puede que el codegen necesite un `case` específico. El
-más común es `ArrayMethodCall` y `StringMethodCall`.
+Actualiza las declaraciones del editor con `npm run generate:estatic-dts`.
 
-### 5. Headers y flags de compilación
+### 4. Pruebas
 
-- Si tu header **no está en `runtime/ets_runtime_full.hpp`**,
-  añádelo. El bundle arrastra todo en los tests; sin él, el
-  programa no compila y la culpa parece del usuario.
-- Si tu header usa `throw` (httplib, OpenSSL, futuros wrappers):
-  - Añade el nombre del header al detector de `exceptionFlags` en
-    `test/runner.ts` y `test/e2e/_shared/runner.ts`. El
-    mecanismo actual busca `runtime/ets_http_httplib.hpp` en el
-    `cppText`; si tu header es nuevo, extiende la lista.
-- Si usas **libuv** (cualquier API async, timers, fs, net, dns): el
-  runner ya enlaza `build/runtime_ets_libuv.o` y
-  `build/runtime_ets_net_libuv.o` cuando detecta headers de async.
-- Si usas **OpenSSL/TLS**: el runner añade `-lssl -lcrypto`
-  automáticamente cuando ve `runtime/ets_tls.hpp` en el `cppText`.
-- Si usas **Drogon**: pre-procesa con
-  `etsc <demo>.ets --cpp-drogon` y el codegen emite includes/llamadas
-  a Drogon en vez de httplib.
-
-### 6. Tests
-
-Mínimo recomendado:
-
-- `test/unit/type-checker.test.ts` — verifica que el dialecto
-  acepta la nueva firma. Un test típico:
-  ```ts
-  test("V_NEW: nueva funcion global X", () => {
-    const { checker } = check(`
-      function main(): void {
-        const r: string = myFunc("hello");
-        print(r);
-      }
-    `);
-    assert.ok(checker, "myFunc debe type-checkear");
-  });
-  ```
-- `test/unit/parser.test.ts` — solo si introdujiste sintaxis nueva.
-- `examples/<nombre>.ets` o `test/e2e/<área>/<caso>/` — test
-  end-to-end que compila con `g++` y se ejecuta. Es el que
-  asegura que el header, el codegen, el type-checker y el flag
-  `-fexceptions` (si toca) están todos bien alineados.
-
-Corre los suites:
+- `compiler/ir/cpp.test.ts` para el comportamiento del programa compilado.
+- `test/e2e/<área>/<caso>/` (`source.ts` y `expected.txt`) o `examples/`.
 
 ```bash
-node --experimental-strip-types --no-warnings --test \
-  test/unit/parser.test.ts test/unit/type-checker.test.ts \
-  test/unit/runtime-backends.test.ts test/unit/module-identity.test.ts \
-  test/unit/import-regex.test.ts
-node test/runner.ts
+bash native-cpp/build-all.sh --out build/seed
+export ESTATIC_SEED=$PWD/build/seed/etsc
+npm run test:e2e
 ```
 
-### 7. Workflow de PR
+### 5. Workflow de PR
 
 **Importante (lección V30.10.1)**: crea SIEMPRE la rama desde
 `origin/main`, no desde una spike ya mergeada. Las spikes

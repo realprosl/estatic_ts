@@ -1,5 +1,8 @@
 # Capturas léxicas de closures
 
+> **Histórico:** describe la implementación de stage 0 (`src/`), retirada en #140. El
+> comportamiento vigente es el del compilador de `compiler/`.
+
 El checker registra las capturas durante la resolución semántica de cada uso,
 en lugar de recorrer nombres del AST sin sus ámbitos. Compara la identidad
 del símbolo resuelto con el símbolo visible en el punto de creación de cada

@@ -1,5 +1,8 @@
 # Puente nativo por archivo: lexer ETS → parser ETS
 
+> **Histórico:** las comparaciones con stage 0 (`src/`) describen el compilador de
+> arranque retirado en #140.
+
 Este bloque conecta los dos módulos validados. El binario recibe texto, ejecuta
 el lexer ETS, convierte sus tokens y ejecuta el parser ETS. La preparación de
 templates también ocurre en ETS; Node no tokeniza ni construye ASTs.

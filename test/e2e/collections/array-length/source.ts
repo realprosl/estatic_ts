@@ -9,6 +9,6 @@ let empty: number[] = [];
 let one: number[] = [42];
 let many: number[] = [10, 20, 30, 40];
 
-print(numberToString(length(empty)));
-print(numberToString(length(one)));
-print(numberToString(length(many)));
+print(numberToString(empty.length));
+print(numberToString(one.length));
+print(numberToString(many.length));

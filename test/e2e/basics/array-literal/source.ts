@@ -7,7 +7,7 @@ print("nums[2] = " + numberToString(nums[2]));
 print("nums[4] = " + numberToString(nums[4]));
 
 // Longitud.
-print("length(nums) = " + numberToString(length(nums)));
+print("length(nums) = " + numberToString(nums.length));
 
 // Suma por acceso directo.
 const sum: number = nums[0] + nums[1] + nums[2];
@@ -15,12 +15,12 @@ print("sum = " + numberToString(sum));
 
 // Array vacío.
 const empty: number[] = [];
-print("length(empty) = " + numberToString(length(empty)));
+print("length(empty) = " + numberToString(empty.length));
 
 // Array de strings.
 const words: string[] = ["uno", "dos", "tres"];
 print("words[1] = " + words[1]);
-print("length(words) = " + numberToString(length(words)));
+print("length(words) = " + numberToString(words.length));
 
 // Reasignación de un elemento con `let`.
 let values: number[] = [1, 2, 3];
@@ -31,4 +31,4 @@ print("values despues = " + numberToString(values[1]));
 // Array inferido (sin anotación explícita).
 const implicit = [7, 8, 9];
 print("implicit[0] = " + numberToString(implicit[0]));
-print("length(implicit) = " + numberToString(length(implicit)));
+print("length(implicit) = " + numberToString(implicit.length));

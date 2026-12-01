@@ -1,5 +1,8 @@
 # Auditoría del paso de objetos en `compiler/`
 
+> **Histórico:** describe la implementación de stage 0 (`src/`), retirada en #140. El
+> comportamiento vigente es el del compilador de `compiler/`.
+
 **Alcance:** el compilador nativo escrito en Estatic (`compiler/**.ets`, 45 ficheros, 9.192 call sites).
 **Pregunta:** ¿el compilador reutiliza `ref<T>` / `constRef<T>` cuando debe, o lo pasa todo por copia?
 **Método:** análisis estático sobre el AST real (lexer + parser de stage 0), clasificando cada

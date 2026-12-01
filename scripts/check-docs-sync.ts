@@ -42,28 +42,14 @@ function escapeRegex(s: string): string {
 
 // ─── Inventario del código ─────────────────────────────────────────────────
 
-const astSource = read("src/ast/nodes.ts");
-const astNodes: { name: string; kind: string }[] = [];
-const astRe = /export interface (\w+)[^{]*\{[^}]*kind:\s*"(\w+)"/g;
-let m: RegExpExecArray | null;
-while ((m = astRe.exec(astSource))) astNodes.push({ name: m[1], kind: m[2] });
+// Nodos del AST y palabras clave del compilador (compiler/).
+const schema = read("compiler/parser/ast-schema.ts");
+const nodeNames = (schema.match(/export enum NodeKind \{([^}]*)\}/)?.[1] ?? "").split(",").map((name) => name.trim()).filter((name) => name !== "");
+const astNodes: { name: string; kind: string }[] = nodeNames.map((name) => ({ name, kind: name }));
 
-const lexerSource = read("src/lexer/token.ts");
+const lexerSource = read("compiler/lexer/lexer.ts");
+const keywords: string[] = [...(lexerSource.match(/const words: string\[\] = \[([\s\S]*?)\];/)?.[1] ?? "").matchAll(/"([^"]+)"/g)].map((match) => match[1]);
 const tokenKinds: string[] = [];
-const tkMatch = lexerSource.match(/type TokenKind\s*=\s*([\s\S]*?);/);
-if (tkMatch) {
-  const tkRe = /"([^"]+)"/g;
-  let tk: RegExpExecArray | null;
-  while ((tk = tkRe.exec(tkMatch[1]))) tokenKinds.push(tk[1]);
-}
-
-const kwStart = lexerSource.indexOf("Object.assign(Object.create(null), {");
-const kwEnd = lexerSource.indexOf("})", kwStart);
-const kwBlock = kwStart >= 0 && kwEnd > kwStart ? lexerSource.slice(kwStart, kwEnd) : "";
-const keywords: string[] = [];
-const kwRe = /\b([a-zA-Z]+):\s*"[a-zA-Z]+"/g;
-let kw: RegExpExecArray | null;
-while ((kw = kwRe.exec(kwBlock))) keywords.push(kw[1]);
 
 const examples = listDir("examples", ".ts").map((f) => f.replace(/\.ts$/, ""));
 

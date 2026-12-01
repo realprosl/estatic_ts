@@ -14,8 +14,8 @@ const n: number = 42;
 print(a + " " + numberToString(n));
 
 // Longitud (helper global `length`).
-print("len(a) = " + numberToString(length(a)));
-print("len(\"\") = " + numberToString(length("")));
+print("len(a) = " + numberToString(a.length));
+print("len(\"\") = " + numberToString("".length));
 
 // Igualdad y comparación.
 const same: boolean = a == "hola";

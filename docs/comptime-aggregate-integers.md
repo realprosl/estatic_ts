@@ -1,5 +1,8 @@
 # Elementos numéricos de agregados en comptime
 
+> **Histórico:** describe la implementación de stage 0 (`src/`), retirada en #140. El
+> comportamiento vigente es el del compilador de `compiler/`.
+
 Los literales de arrays dinámicos, arrays fijos, tuplas y objetos con contexto
 de interfaz convierten cada elemento escalar al tipo entero de destino.
 Esto también funciona si el literal aparece como argumento o retorno de una

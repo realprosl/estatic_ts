@@ -9,8 +9,8 @@ async function delay(ms: number, value: number): Promise<number> {
 }
 
 async function sumTwo(): Promise<number> {
-  const tasks: Promise<number>[] = [delay(1, 10), delay(1, 32)];
-  const results: number[] = all(tasks);
+  let tasks: Promise<number>[] = [delay(1, 10), delay(1, 32)];
+  const results: number[] = all(move(tasks));
   return results[0] + results[1];
 }
 

@@ -1,5 +1,8 @@
 # Optimización de métodos encadenados
 
+> **Histórico:** describe la implementación de stage 0 (`src/`), retirada en #140. El
+> comportamiento vigente es el del compilador de `compiler/`.
+
 ## Objetivo
 
 Reducir copias y asignaciones intermedias en cadenas de métodos sobre `string`

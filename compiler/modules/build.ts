@@ -41,15 +41,14 @@ function buildWithSeed(directory: string, entry: string, unity: boolean, optimiz
 
 export async function buildLoader(directory: string, entry = "compiler/modules/demo.ts", unity = false, optimization: "-O0" | "-O2" = "-O0", detail: (text:string)=>void = ()=>{}): Promise<string> {
   mkdirSync(directory, { recursive: true });
-  // Bind persisted syntax to all stage-0/native sources used by this build.
+  // Bind persisted syntax to all sources used by this build.
   const hash = createHash("sha256");
-  const sources = ["package.json", ...["src", "runtime", "compiler"].flatMap(folder =>
+  const sources = ["package.json", ...["runtime", "compiler"].flatMap(folder =>
     readdirSync(join(root, folder), { recursive: true }).map(String)
       .filter(file => /\.(ts|ets|hpp)$/.test(file) && !/\.test\.ts$/.test(file))
       .map(file => `${folder}/${file}`))].sort();
   for (const file of sources) hash.update(file).update("\0").update(readFileSync(join(root, file))).update("\0");
   const identity = hash.digest("hex");
-  // Stage 0 (src/) ya no puede construir compiler/: importa librerías estatic:* (#140).
   if (seedCompiler() == "") throw new Error("ESTATIC_SEED no está definido: construye la semilla con `bash native-cpp/build-all.sh --out build/seed` y exporta ESTATIC_SEED=build/seed/etsc");
   return buildWithSeed(directory, entry, unity, optimization, identity, detail);
 }

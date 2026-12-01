@@ -40,7 +40,7 @@ declare global {
   // ─── Modificadores de memoria (V22 Memory Model v2) ──────────────────
   // Los 4 modificadores controlan explícitamente cómo se pasa un valor
   // entre funciones / métodos y cómo se almacenan los datos. El codegen
-  // los traduce así (ver src/codegen/cpp-types.ts:cppMemoryType):
+  // los traduce así (ver compiler/backend/cpp/tables.ts):
   //   ptrT       → std::unique_ptrT        (ownership exclusivo mutable)
   //   constPtrT  → std::unique_ptr<const T>  (ownership exclusivo readonly)
   //   refT       → T&                       (préstamo mutable no-null)
@@ -55,7 +55,6 @@ declare global {
   // le dice que foo.bar es readonly. Esto NO cambia el codegen (sigue
   // siendo T&) ni la semantica que enforce el type-checker (mensajes
   // E4203..E4207); solo afecta a lo que muestra el editor.
-  // Fuente: src/project/init-project.ts:constRefType
   type constPtr<T> = T extends (...args: any[]) => any
     ? T
     : T extends object
@@ -125,7 +124,7 @@ declare global {
   // ─── Envoltorios genéricos del runtime ────────────────────────────────
   // Mapean a ets::Optional / Task / Result / Map / Set en runtime/ets_*.hpp.
   // Los métodos de instancia reflejan lo que el type-checker reconoce
-  // (ver src/semantic/type-checker.ts: ARRAY_METHODS, MAP_METHODS,
+  // (ver compiler/checker/checker.ts: ARRAY_METHODS, MAP_METHODS,
   // SET_METHODS, OPTIONAL_HELPERS y las ramas de Result.isOk/value/error).
   // Sin esto, el editor marca r.isOk() como error porque no está
   // declarado en ninguna parte.
@@ -410,7 +409,7 @@ declare global {
   // que el LSP autocomplete tenga una pista. La interface se llama
   // StringInstance (no String) porque el LSP de TS confunde
   // String con el wrapper global de JS. La validacion real la hace
-  // STRING_METHODS en src/semantic/type-checker.ts y el codegen
+  // STRING_METHODS en compiler/checker/checker.ts y el codegen
   // traduce 1:1 a ets::string_* (runtime/ets_string.hpp).
   interface StringInstance {
     /** Numero de bytes (= std::string::size). */

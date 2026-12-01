@@ -184,7 +184,7 @@ return `ets::${s.kind}<${_cppLoop76Result.join(",")}>`;}
         if(name=="Timer")this.fail("runtime:Timer necesita un contrato de ownership/copia en el IR para reutilizar el Timer no copiable de C++");
         if(["JsonValue","Console","Regex","Request","Response","HttpClientResponse","TcpListener","TcpConnection","TlsContext","TlsConnection","CancellationSource","CancellationToken","Server","Timer","FsWatcher","FsEvent","ProcessReadable","ProcessWritable","ChildProcess"].includes(name)) {
           if(["ProcessReadable","ProcessWritable","ChildProcess"].includes(name)){this.headers.add("runtime/ets_child_process.hpp");this.backends.libuv=true;}
-           if(name=="TlsContext"||name=="TlsConnection")this.backends.tls=true;
+           if(name=="TlsContext"||name=="TlsConnection"){this.backends.tls=true;this.headers.add("runtime/ets_tls.hpp");}
            if(name=="Regex")this.headers.add("runtime/ets_regex.hpp");
           else if(!["JsonValue","Console","ProcessReadable","ProcessWritable","ChildProcess"].includes(name)){this.headers.add("runtime/ets_runtime_full.hpp");this.backends.libuv=true;}
           return cppType(name);
@@ -249,7 +249,8 @@ this.headers.add(_cppLoop51Result?"runtime/ets_http_drogon.hpp":"runtime/ets_htt
     if(name=="string")return `std::string(${quoteCpp(text)},${text.length})`;
     if(name=="bigint")return `ets::BigInt(${quoteCpp(text)})`;
     if(name=="boolean"){if(!["true","false"].includes(text))this.fail("Constante boolean inválida");return text;}
-    const raw=text.replaceAll("_","");
+    // C++ escribe los octales sin la o: 0o77 es 077.
+    const plain:string=text.replaceAll("_","");const raw:string=plain.startsWith("0o")||plain.startsWith("0O")?"0"+plain.slice(2,plain.length):plain;
     if(!validNumber(raw))this.fail("Constante numérica inválida");
     if(name=="i64")return raw=="-9223372036854775808"?"(-9223372036854775807LL-1LL)":raw+"LL";
     if(name=="u64")return raw+"ULL";

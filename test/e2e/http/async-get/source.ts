@@ -20,8 +20,10 @@
 // termina limpiamente. El print al final demuestra que el codepath
 // completo (codegen + compilar + ejecutar + syncWait + BlockingAwaiter
 // + worker thread + post back al loop) funciona.
+import http from "estatic:http";
+
 async function main(): Promise<void> {
   let r: Result<HttpClientResponse, string> = await http.get("http://127.0.0.1:1/never");
   print("compiled-with-http-async-await");
 }
-main();
+await main();

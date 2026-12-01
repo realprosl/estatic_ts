@@ -12,7 +12,6 @@ on:
       - compiler/**
       - native-cpp/**
       - runtime/**
-      - src/codegen/ir/native/**
       - scripts/build-ets-compiler.sh
       - scripts/check-ets-compiler.sh
   pull_request:
@@ -21,7 +20,6 @@ on:
       - compiler/**
       - native-cpp/**
       - runtime/**
-      - src/codegen/ir/native/**
       - scripts/build-ets-compiler.sh
       - scripts/check-ets-compiler.sh
       - native-cpp/regenerate.sh
@@ -63,7 +61,7 @@ jobs:
             echo 'Native compiler and runtime dependencies already present on runner.'
           fi
       - name: Verify the seed carries no copies of shared C++ sources
-        # runtime/, compiler/native/, compiler/modules/, src/codegen/ir/native/ and
+        # runtime/, compiler/native/, compiler/modules/ and
         # types/ have a single canonical location; the seed compiles them from there.
         run: |
           for item in runtime bootstrap src types; do
@@ -77,11 +75,11 @@ jobs:
       - name: Verify aggregate fast paths and value semantics
         env:
           ESTATIC_SEED: ${{ runner.temp }}/seed/etsc
-        run: node --experimental-strip-types --test --test-name-pattern='native aggregate fast paths|temporary argument value semantics|temporary constructor value semantics|length snapshot semantics|length mutation ordering' compiler/ir/native.test.ts
+        run: node --experimental-strip-types --test --test-name-pattern='native aggregate fast paths|temporary argument value semantics|temporary constructor value semantics|length snapshot semantics|length mutation ordering' compiler/ir/cpp.test.ts
       - name: Verify readonly receivers and malformed IR rejection
         env:
           ESTATIC_SEED: ${{ runner.temp }}/seed/etsc
-        run: node --experimental-strip-types --test --test-concurrency=1 --test-name-pattern='readonly' compiler/checker/checker.test.ts compiler/ir/readonly-verifier.test.ts compiler/ir/native.test.ts
+        run: node --experimental-strip-types --test --test-concurrency=1 --test-name-pattern='readonly' compiler/checker/checker.test.ts compiler/ir/readonly-verifier.test.ts compiler/ir/cpp.test.ts
   selfhost:
     needs: native-copy-regressions
     if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ci-completa')

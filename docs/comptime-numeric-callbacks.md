@@ -1,5 +1,8 @@
 # Callbacks, flotantes y promociones numéricas
 
+> **Histórico:** describe la implementación de stage 0 (`src/`), retirada en #140. El
+> comportamiento vigente es el del compilador de `compiler/`.
+
 El intérprete principal y el checker comparten `src/types/numeric-semantics.ts`.
 El backend conserva los tipos para que C++ aplique las mismas promociones.
 La plataforma comprobada es C++20 con `int` de 32 bits, enteros de ancho fijo

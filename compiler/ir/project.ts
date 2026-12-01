@@ -1,4 +1,4 @@
-/** Public ets-ir-2 wire contract. No source AST or checker objects cross here. */
+/** Public ets-ir-2 wire contract, as read by the Node test harness. No source AST or checker objects cross here. */
 export interface IrSource { file: string; moduleId: string; sourceHash: string; node: number; start: number; end: number }
 export interface IrType {
   methods?: string[]; methodTypes?: number[];
@@ -28,11 +28,6 @@ export interface IrProject {
   modules: {id: string; initializer: number; finalizer: number}[];
   initializationOrder: number[]; finalizationOrder: number[]; runtimeContracts: IrRuntimeContract[];
 }
-export class IrCodegenError extends Error {
-  readonly code = "IR_CPP_UNSUPPORTED";
-  readonly source?: IrSource;
-  constructor(message: string, source?: IrSource) {
-    super(source ? `${source.file}:${source.start}: ${message}` : message);
-    this.name = "IrCodegenError"; this.source=source;
-  }
-}
+export interface RuntimeBackends { libuv: boolean; curl: boolean; tls: boolean; ioUring: boolean }
+/** Salida de `etsc --codegen-json` (compiler/backend/cpp/wire.ts). */
+export interface IrCppResult { cpp: string; headers: string[]; runtimeBackends: RuntimeBackends; capabilities: string[]; links?: string[] }

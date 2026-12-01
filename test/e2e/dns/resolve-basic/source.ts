@@ -1,29 +1,19 @@
-// Test e2e: resolveDns (DNS async) sobre uv_getaddrinfo.
-// Resuelve "127.0.0.1" (loopback, siempre funciona) y verifica
-// que devuelve la IP correcta. Tambien prueba un host invalido
-// (debe devolver string vacio).
-//
-// La coroutine se suspende en await, libuv resuelve el nombre,
-// resume la coroutine, y el main async imprime el resultado.
-async function main(): Promise<void> {
-  let ip: string = await resolveDns("127.0.0.1");
-  if (ip == "127.0.0.1") {
-    print("ok:resolved-127.0.0.1");
-  } else {
-    print("fail:expected-127.0.0.1 got=" + ip);
-  }
-  let ip2: string = await resolveDns("localhost");
-  if (ip2 == "127.0.0.1") {
-    print("ok:resolved-localhost");
-  } else {
-    print("fail:localhost got=" + ip2);
-  }
-  let ip3: string = await resolveDns("this-host-does-not-exist-zzz.invalid");
-  if (ip3 == "") {
-    print("ok:invalid-host-empty");
-  } else {
-    print("fail:invalid got=" + ip3);
-  }
+// dns.lookup (estatic:dns) sobre uv_getaddrinfo: una IP literal, localhost y un
+// host inválido (Result con error).
+import dns from "estatic:dns";
+
+async function resolve(host: string): Promise<string> {
+  const r = await dns.lookup(host);
+  return r.isOk() ? r.value() : "";
 }
 
-main();
+async function main(): Promise<void> {
+  const ip: string = await resolve("127.0.0.1");
+  print(ip == "127.0.0.1" ? "ok:resolved-127.0.0.1" : "fail:expected-127.0.0.1 got=" + ip);
+  const ip2: string = await resolve("localhost");
+  print(ip2 == "127.0.0.1" ? "ok:resolved-localhost" : "fail:localhost got=" + ip2);
+  const ip3: string = await resolve("this-host-does-not-exist-zzz.invalid");
+  print(ip3 == "" ? "ok:invalid-host-empty" : "fail:invalid got=" + ip3);
+}
+
+await main();

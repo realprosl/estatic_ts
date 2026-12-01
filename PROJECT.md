@@ -20,12 +20,11 @@ Principios que deben conservarse:
 - El grafo de módulos y los backends utilizados se resuelven durante la
   compilación.
 - El runtime se compila con C++20 y `-fno-exceptions`.
-- El frontend no tiene dependencias npm de ejecución y usa el soporte de
-  TypeScript erasable de Node.js.
+- El compilador no necesita Node.js; solo lo usan las pruebas.
 
 ## Requisitos
 
-- Node.js 22.6 o posterior.
+- Node.js 22.6 o posterior, solo para las pruebas.
 - Un compilador C++20, preferiblemente GCC 13+ o Clang equivalente.
 - `libuv` para las funciones async y de red.
 - OpenSSL y libcurl únicamente para las funcionalidades que los requieren.
@@ -44,11 +43,10 @@ npm test
 npm run test:memory
 
 # Crear un proyecto de ejemplo
-npm run init -- ./mi-proyecto
+etsc init ./mi-proyecto
 
-# Transpilar un archivo a una unidad C++ inspeccionable
-node --experimental-strip-types src/cli.ts examples/hello.ts \
-  -o build/hello.cpp --unity
+# Compilar y ejecutar un archivo
+etsc run examples/hello.ts
 ```
 
 No se debe codificar una ruta absoluta del checkout en fuentes, pruebas o
@@ -59,13 +57,14 @@ la configuración del proyecto.
 
 | Área | Ruta | Responsabilidad |
 |---|---|---|
-| Lexer | `src/lexer/` | Texto a tokens |
-| Parser y AST | `src/parser/`, `src/ast/` | Tokens a árbol sintáctico |
-| Semántica | `src/semantic/` | Símbolos, tipos, moves y borrows |
-| Módulos | `src/modules/` | Grafo, visibilidad, identidad y backends |
-| Comptime | `src/codegen/comptime-evaluator.ts` | Evaluación controlada durante compilación |
-| Codegen | `src/codegen/` | AST comprobado a C++20 |
-| Build y CLI | `src/build/`, `src/cli.ts` | Caché, compilación nativa y UX |
+| Lexer | `compiler/lexer/` | Texto a tokens |
+| Parser y AST | `compiler/parser/` | Tokens a árbol sintáctico |
+| Módulos y símbolos | `compiler/modules/`, `compiler/binder/` | Grafo, visibilidad e identidad |
+| Semántica | `compiler/checker/` | Tipos, moves, préstamos, efectos y comptime |
+| IR | `compiler/ir/` | AST comprobado a `ets-ir-2` verificado |
+| Codegen | `compiler/backend/cpp/` | IR a C++20 |
+| Build y CLI | `compiler/driver/` | Caché, compilación nativa y UX |
+| Semilla | `native-cpp/` | C++ con el que se construye el compilador |
 | Runtime | `runtime/` | Tipos y operaciones usadas por el C++ generado |
 | Pruebas | `test/` | Unitarias, integración, E2E y regresiones |
 
