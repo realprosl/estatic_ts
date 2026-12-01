@@ -139,6 +139,20 @@ declare module "estatic:fs" {
   export function copyFile(from: string, to: string): Promise<Result<boolean, Error>>;
   export function rename(from: string, to: string): Promise<Result<boolean, Error>>;
   export function unlink(path: string): Promise<Result<boolean, Error>>;
+  export class FsEvent {
+  name: string;
+  mask: number;
+  constructor(name: string, mask: number);
+  path(): string;
+  flags(): number;
+  }
+  export class FsWatcher {
+  id: number;
+  constructor(id: number);
+  valid(): boolean;
+  }
+  export function watchFs(path: string, callback: (event: FsEvent) => void, recursive?: boolean): FsWatcher;
+  export function unwatchFs(watcher: FsWatcher): void;
   export default class fs {
   static readFileSync(path: string): Result<string, Error>;
   static writeFileSync(path: string, data: string): Result<boolean, Error>;
@@ -157,6 +171,8 @@ declare module "estatic:fs" {
   static copyFile(from: string, to: string): Promise<Result<boolean, Error>>;
   static rename(from: string, to: string): Promise<Result<boolean, Error>>;
   static unlink(path: string): Promise<Result<boolean, Error>>;
+  static watchFs(path: string, callback: (event: FsEvent) => void, recursive?: boolean): FsWatcher;
+  static unwatchFs(watcher: FsWatcher): void;
   }
 }
 
