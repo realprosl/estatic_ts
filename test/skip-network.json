@@ -9,9 +9,5 @@
     "result-files",
     "tls-server"
   ],
-  "unsupported": {
-    "libc.lib": "ABI externa @cpp_name",
-    "libraries-demo": "ABI externa @cpp_name",
-    "memory-safe-timer": "setTimeout y setInterval: Timer no tiene contrato de ownership en el IR"
-  }
+  "unsupported": {}
 }

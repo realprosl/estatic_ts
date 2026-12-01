@@ -358,6 +358,15 @@ test("IR C++ preserves escaped and template literal newlines",()=>{
 
 test("IR C++ import() con ruta literal: const m = await import(\"./lib\") (#415)",()=>assert.equal(execute("async function cargar(): Promise<number> {\n  const m = await import(\"./lib\");\n  return m.doble(21);\n}\nasync function main(): Promise<void> {\n  const v = await cargar();\n  const otra = await import(\"./lib\");\n  console.log(v, otra.nombre);\n}\nmain();\n",{"lib.ets":"export const nombre: string = \"lib\";\nexport function doble(x: number): number { return x * 2; }\n"}),"42 lib\n"));
 test("IR C++ executes literales octales, binarios y hexadecimales",()=>assert.equal(execute("print(0o77);print(0O7);print(0xFF-0o77);print(0b1010);print(1_000);"),"63\n7\n192\n10\n1000\n"));
+for(const [name,source,expected] of [
+ ["setTimeout con el Timer descartado y guardado",'let t:Timer=setTimeout(():void=>{print("b");},40);setTimeout(():void=>{print("a");},5);print(t.valid());',"true\na\nb\n"],
+ ["setInterval cancelado por su callback y cancelTimer idempotente",'let n:number=0;let h:Timer[]=[];h.push(setInterval(():void=>{n=n+1;print(n);if(n==3){cancelTimer(h[0]);cancelTimer(h[0]);}},5));',"1\n2\n3\n"],
+ ["un temporizador que lanza una tarea y await en el nivel superior",'async function w():Promise<void>{await sleep(20);print("tarea");}setTimeout(():void=>{spawn(w());},5);await sleep(2);print("main");',"main\ntarea\n"],
+ ["stopLoop corta los intervalos",'setInterval(():void=>{print("x");stopLoop();},5);',"x\n"],
+ ["Result.valueOr",'function f(b:boolean):Result<string,string>{if(b){return ok("v");}return err("x");}print(f(true).valueOr("d"));print(f(false).valueOr("d"));const r=f(false);print(r.valueOr("e"));',"v\nd\ne\n"],
+ ["console como valor",'const c=console;c.log("a",1);c.writeLine("b");c.flush();function r():Console{print("receptor");return console;}r().log("c");',"a 1\nb\nreceptor\nc\n"],
+ ["@cpp_name en una función es @cpp_native",'@include("cmath")\n@cpp_name("std::fabs") function absolute(n:number):number;print(absolute(-2));',"2\n"],
+] as const)test("IR C++ executes "+name,()=>assert.equal(execute(source),expected));
 test("IR C++ initializes imported modules once",()=>assert.equal(execute('import {get} from "./dep";print(get());',{"dep.ets":'export let n=3;export function get():number{return n;}print("dep");'}),"dep\n3\n"));
 test("IR C++ rejects unsuccessful projects and unsupported capabilities before emission",()=>{
  const p=ir('print(1);');p.success=false;assert.throws(()=>generateCppFromIr(p),/success:true/);p.success=true;p.functions[0].blocks[0].instructions[0].op="backendEscape";assert.throws(()=>generateCppFromIr(p),/Capacidad/);

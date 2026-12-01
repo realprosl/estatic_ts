@@ -173,6 +173,7 @@ declare global {
     // type-checker.ts:2100-2108.
     isOk(): boolean;
     value(): T;
+    valueOr(defaultValue: T): T;
     error(): E;
   }
   /** Handle de un timer de libuv. */

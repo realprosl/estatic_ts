@@ -22,6 +22,8 @@ public:
     T& value() & noexcept { if (!value_) std::abort(); return *value_; }
     const T& value() const & noexcept { if (!value_) std::abort(); return *value_; }
     T&& value() && noexcept { if (!value_) std::abort(); return std::move(*value_); }
+    T valueOr(T fallback) const& { return value_ ? *value_ : std::move(fallback); }
+    T valueOr(T fallback) && { return value_ ? std::move(*value_) : std::move(fallback); }
     const E& error() const noexcept { if (!error_) std::abort(); return *error_; }
 
 private:

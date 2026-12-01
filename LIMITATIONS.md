@@ -514,10 +514,10 @@ parcial. La entrada `--from-ir` presupone IR verificado de un productor de
 confianza y no es un deserializador para entradas hostiles.
 
 El backend C++ rechaza explícitamente `backendEscape` (`@cppgen`), los
-decoradores de ABI externo (`@cpp_name`, `@cpp_type`, `@cpp_header`,
+decoradores de ABI externo (`@cpp_name` en métodos, `@cpp_type`, `@cpp_header`,
 `@cpp_include`, `@cpp_link`), las capacidades de runtime sin
-binding explícito como `io_uring`, y `Timer` no copiable hasta que se cierre su
-contrato de ownership.
+binding explícito como `io_uring`. `@cpp_name` en una función equivale a
+`@cpp_native`, que es el nombre vigente.
 
 ### Evidencia
 

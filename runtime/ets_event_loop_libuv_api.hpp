@@ -17,6 +17,8 @@
 
 #include "runtime/ets_clock.hpp"
 #include <coroutine>
+#include <cstdint>
+#include <functional>
 #include <list>
 #include <memory>
 #include <mutex>
@@ -28,6 +30,18 @@
 #include "ets_event_loop_iface.hpp"
 
 namespace ets {
+
+class LibuvEventLoop;
+
+// Un setTimeout o setInterval en marcha. El bucle lo conserva hasta que termina
+// o se cancela; los Timer del programa solo lo referencian.
+struct UserTimer {
+    uv_timer_t handle{};
+    std::function<void()> callback;
+    LibuvEventLoop* loop = nullptr;
+    bool repeat = false;
+    bool closing = false;
+};
 
 class LibuvEventLoop final : public IEventLoop {
 public:
@@ -60,6 +74,11 @@ public:
     // MultiLoopRunner. NO es seguro llamar runOne() y run() en el
     // mismo loop.
     void run();
+    // setTimeout / setInterval (runtime/ets_timer.hpp).
+    std::shared_ptr<UserTimer> startUserTimer(std::function<void()> callback, uint64_t ms, bool repeat);
+    void closeUserTimer(UserTimer* timer) noexcept;
+    // Sigue mientras queden temporizadores (o tareas que lancen); stop() lo corta.
+    void runTimers();
     // V26: solicita a run() que termine tras el `it` ciclo de eventos.
     // Thread-safe (puede llamarse desde otro thread).
     void stop() noexcept;
@@ -101,6 +120,8 @@ private:
     static void onTimerClosed(uv_handle_t* h);
     static void onPollClosed(uv_handle_t* h);
     static void onWake(uv_async_t* h);
+    static void onUserTimer(uv_timer_t* h);
+    static void onUserTimerClosed(uv_handle_t* h);
 
     TimerEntry* createTimer();
     void closeTimer(TimerEntry* timer) noexcept;
@@ -116,6 +137,7 @@ private:
     std::unordered_map<int, std::unique_ptr<PollState>> polls_;
     std::list<std::unique_ptr<PollState>> closingPolls_;
     std::list<std::unique_ptr<TimerEntry>> timers_;
+    std::list<std::shared_ptr<UserTimer>> userTimers_;
     std::vector<DetachedEntry> detached_;
     std::mutex postedMutex_;
     std::vector<std::coroutine_handle<>> posted_;

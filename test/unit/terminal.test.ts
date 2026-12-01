@@ -5,7 +5,9 @@ import {join,resolve,dirname} from "node:path";
 import {fileURLToPath} from "node:url";
 import {tmpdir} from "node:os";
 import {execFileSync,spawnSync} from "node:child_process";
+import {buildNativeCompiler} from "../../compiler/build/native-compiler.ts";
 import {etscPath} from "../etsc.ts";
+process.env.ESTATIC_NATIVE_COMPILER=await buildNativeCompiler();
 const root=resolve(dirname(fileURLToPath(import.meta.url)),"../..");
 async function temporary(run:(dir:string)=>void|Promise<void>){const dir=mkdtempSync(join(tmpdir(),"ets-terminal-"));try{await run(dir);}finally{rmSync(dir,{recursive:true,force:true});}}
 function binary(dir:string,source:string,ets=true):string {
@@ -42,7 +44,7 @@ test("terminal native: pipe conserva UTF-8 y no emite controles",async()=>tempor
  const app=binary(dir,'console.color("red");console.style("bold");console.clear();console.hideCursor();console.moveTo(1,2);console.write("España 🙂");console.writeLine(" ok");print(console.isTTY());print(console.supportsAnsi());print(console.columns());print(console.rows());print(console.reset());console.flush();');
  assert.equal(execFileSync(app,{encoding:"utf8",env:{...process.env,TERM:"xterm"}}),"España 🙂 ok\nfalse\nfalse\n0\n0\nfalse\n");
 }));
-test("terminal native: alias y sombra local conservan comportamiento",{todo:"etsc falla al usar console como valor"},async()=>temporary(dir=>{
+test("terminal native: alias y sombra local conservan comportamiento",async()=>temporary(dir=>{
  const app=binary(dir,'const handle=console;function local():void{const console:number=7;print(console);}local();handle.writeLine("ok");handle.flush();');assert.equal(execFileSync(app,{encoding:"utf8"}),"7\nok\n");
 }));
 test("terminal native PTY: colores, cursor, tamaño y restauración normal",async()=>temporary(dir=>{
@@ -62,10 +64,10 @@ test("terminal native PTY: reset y showCursor evitan restauración duplicada",as
 test("terminal native: header standalone en varias unidades",async()=>temporary(async dir=>{
  writeFileSync(join(dir,"a.cpp"),'#include "runtime/ets_terminal.hpp"\nvoid hello(){console.write("a");}');writeFileSync(join(dir,"b.cpp"),'#include "runtime/ets_terminal.hpp"\nvoid hello();int main(){hello();console.writeLine("b");}');const app=join(dir,"app");execFileSync("g++",["-std=c++20","-pthread","-fno-exceptions","-Wall","-Wextra","-Werror",`-I${root}`,join(dir,"a.cpp"),join(dir,"b.cpp"),"-o",app]);assert.equal(execFileSync(app,{encoding:"utf8"}),"ab\n");
 }));
-test("console native: métodos nuevos y logging antiguo conviven",{todo:"etsc falla al usar console como valor"},async()=>temporary(dir=>{
+test("console native: métodos nuevos y logging antiguo conviven",async()=>temporary(dir=>{
  const app=binary(dir,'const output=console;console.log("before");output.writeLine("middle");output.flush();console.log("after");console.error("error");');const result=spawnSync(app,[],{encoding:"utf8"});assert.equal(result.status,0,result.stderr);assert.equal(result.stdout,"before\nmiddle\nafter\n");assert.equal(result.stderr,"error\n");
 }));
-test("console native: receptor de controles se evalúa una vez",{todo:"etsc falla al usar console como valor"},async()=>temporary(dir=>{
+test("console native: receptor de controles se evalúa una vez",async()=>temporary(dir=>{
  const app=binary(dir,'function receiver():Console{print("receiver");return console;}receiver().writeLine("ok");');assert.equal(execFileSync(app,{encoding:"utf8"}),"receiver\nok\n");
 }));
 test("console native: logging standalone enlaza sin implementación de terminal",async()=>temporary(dir=>{

@@ -11,6 +11,7 @@ import { test } from "node:test";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { cpus } from "node:os";
 import { join } from "node:path";
+import { buildNativeCompiler } from "../../../compiler/build/native-compiler.ts";
 import { ROOT, buildProgram, runPool, runProcess } from "../../etsc.ts";
 
 const e2e = join(ROOT, "test/e2e");
@@ -38,6 +39,8 @@ async function processE2E(bucket: string, name: string): Promise<string> {
 }
 
 rmSync(scratch, { recursive: true, force: true });
+// El compilador de este checkout, no la semilla (que puede ir por detrás).
+process.env.ESTATIC_NATIVE_COMPILER = await buildNativeCompiler();
 for (const bucket of buckets) {
   test(`e2e/${bucket}`, async t => {
     if (bucket === "http-server-drogon" && !drogon) { t.skip("libdrogon-dev no instalado"); return; }
