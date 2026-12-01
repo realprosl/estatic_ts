@@ -6,11 +6,13 @@
 //   fs.writeFileSync("b.txt", "hola"); fs.existsSync("b.txt");
 //   fs.mkdirSync("dir", { recursive: true }); fs.readdirSync("dir");
 //   fs.statSync("b.txt")  // Result<Stats, Error>: isFile(), isDirectory(), size, mtimeMs
+//   const w = fs.watchFs("dir", (e: FsEvent): void => { print(e.path()); }); fs.unwatchFs(w);
 //
 // Sin excepciones: lo que en Node lanza aquí devuelve Result<T, Error>. Son
 // bindings al runtime de siempre (runtime/ets_file.hpp, runtime/lib/fs.hpp).
 
 @include("runtime/lib/fs.hpp")
+@include("runtime/lib/fs_watch.hpp")
 import { Error, BaseError } from "../prelude/error";
 
 @cpp_native("ets_fs_lib::readFileSync") function nativeReadSync(path: string): Result<string, string>;
@@ -30,6 +32,10 @@ import { Error, BaseError } from "../prelude/error";
 @cpp_native("ets_fs_lib::copyFile") function nativeCopy(from: string, to: string): Promise<Result<boolean, string>>;
 @cpp_native("ets_fs_lib::rename") function nativeRename(from: string, to: string): Promise<Result<boolean, string>>;
 @cpp_native("ets_fs_lib::unlink") function nativeUnlink(path: string): Promise<Result<boolean, string>>;
+
+@cpp_native("ets_fs_lib::watchStart") function nativeWatch(path: string, callback: (path: string, flags: number) => void, recursive: boolean): number;
+@cpp_native("ets_fs_lib::watchStop") function nativeUnwatch(id: number): void;
+@cpp_native("ets_fs_lib::watching") function nativeWatching(id: number): boolean;
 
 export interface MakeDirectoryOptions { recursive?: boolean }
 export interface RmOptions { recursive?: boolean }
@@ -83,6 +89,26 @@ export async function copyFile(from: string, to: string): Promise<Result<boolean
 export async function rename(from: string, to: string): Promise<Result<boolean, Error>> { return done(await nativeRename(from, to)); }
 export async function unlink(path: string): Promise<Result<boolean, Error>> { return done(await nativeUnlink(path)); }
 
+// Vigilar ficheros y directorios (watchFs). path() es relativo a lo vigilado;
+// flags(), 1 (creado, borrado o renombrado), 2 (contenido cambiado) o su suma.
+export class FsEvent {
+  name: string; mask: number;
+  constructor(name: string, mask: number) { this.name = name; this.mask = mask; }
+  path(): string { return this.name; }
+  flags(): number { return this.mask; }
+}
+export class FsWatcher {
+  id: number;
+  constructor(id: number) { this.id = id; }
+  // false si no se pudo vigilar o ya se canceló.
+  valid(): boolean { return nativeWatching(this.id); }
+}
+// El programa sigue vivo hasta unwatchFs. Descartar el FsWatcher no la cancela.
+export function watchFs(path: string, callback: (event: FsEvent) => void, recursive: boolean = false): FsWatcher {
+  return new FsWatcher(nativeWatch(path, (name: string, flags: number): void => { callback(new FsEvent(name, flags)); }, recursive));
+}
+export function unwatchFs(watcher: FsWatcher): void { nativeUnwatch(watcher.id); }
+
 export default class fs {
   static readFileSync(path: string): Result<string, Error> { return readFileSync(path); }
   static writeFileSync(path: string, data: string): Result<boolean, Error> { return writeFileSync(path, data); }
@@ -101,4 +127,6 @@ export default class fs {
   static copyFile(from: string, to: string): Promise<Result<boolean, Error>> { return copyFile(from, to); }
   static rename(from: string, to: string): Promise<Result<boolean, Error>> { return rename(from, to); }
   static unlink(path: string): Promise<Result<boolean, Error>> { return unlink(path); }
+  static watchFs(path: string, callback: (event: FsEvent) => void, recursive: boolean = false): FsWatcher { return watchFs(path, callback, recursive); }
+  static unwatchFs(watcher: FsWatcher): void { unwatchFs(watcher); }
 }

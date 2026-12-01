@@ -24,7 +24,7 @@ El proyecto incluye:
 - `types/estatic.d.ts` — declaraciones de los built-ins del dialecto
   (modificadores de memoria V22 `ptr<T>`, `constPtr<T>`, `ref<T>`,
   `constRef<T>`; `readonly<T>`; envoltorios `Optional<T>`, `Result`,
-  `Promise`, `Map`, `Set`; handles `Timer`, `FsWatcher`, red/TLS y
+  `Promise`, `Map`, `Set`; handles `Timer`, red/TLS y
   cancelación; `fs.*Sync`, `path.*`, `process.*`, `JSON`, `Console`
   y `console`; transferidor `move<T>(x: ptr<T>)`) y los helpers
   del runtime (`print`, `numberToString`, helpers de Optional/JsonValue).

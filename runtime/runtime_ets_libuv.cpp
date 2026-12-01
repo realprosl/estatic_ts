@@ -18,6 +18,8 @@
 #include <algorithm>
 #include <poll.h>
 #include <cstdlib>
+#include <filesystem>
+#include <system_error>
 
 namespace ets {
 
@@ -34,6 +36,7 @@ LibuvEventLoop::~LibuvEventLoop() {
     // conservan el ownership y los callbacks eliminan finalmente el objeto.
     for (auto& timer : timers_) closeTimer(timer.get());
     while (!userTimers_.empty()) closeUserTimer(userTimers_.front().get());
+    while (!userWatches_.empty()) closeUserWatch(userWatches_.front().get());
     while (!polls_.empty()) {
         auto it = polls_.begin();
         closePoll(it->first, it->second.get());
@@ -194,8 +197,13 @@ void LibuvEventLoop::stop() noexcept {
 // El cleanup final de handles lo hace el destructor; run() solo
 // sale del bucle.
 void LibuvEventLoop::drainDetached() {
-    while ((!detached_.empty() || !detached_to_reap_.empty()) &&
-           !stop_.load(std::memory_order_acquire)) runOne();
+    while ((!detached_.empty() || !detached_to_reap_.empty() || !userWatches_.empty()) &&
+           !stop_.load(std::memory_order_acquire)) {
+        // Sin tareas pendientes solo quedan watchFs: se espera sin consumir CPU.
+        blockWhenIdle_ = detached_.empty() && detached_to_reap_.empty() && ready_.empty();
+        runOne();
+    }
+    blockWhenIdle_ = false;
 }
 
 void LibuvEventLoop::run() {
@@ -248,8 +256,88 @@ void LibuvEventLoop::onUserTimerClosed(uv_handle_t* h) {
     delete owner;
 }
 
+std::shared_ptr<UserWatch> LibuvEventLoop::startUserWatch(const std::string& path,
+    std::function<void(const std::string&, int)> callback, bool recursive) {
+    auto watch = std::make_shared<UserWatch>();
+    watch->callback = std::move(callback);
+    watch->loop = this;
+    watch->recursive = recursive;
+    if (!addWatchEntry(watch, path, "")) return nullptr;
+    userWatches_.push_back(watch);
+    return watch;
+}
+
+// Vigila un directorio y, con `recursive`, sus subdirectorios (inotify no es
+// recursivo). Los enlaces simbólicos no se siguen: podrían formar un ciclo.
+bool LibuvEventLoop::addWatchEntry(const std::shared_ptr<UserWatch>& watch, const std::string& directory, const std::string& prefix) {
+    for (const auto* known : watch->entries) if (known->directory == directory) return true;
+    auto* entry = new UserWatch::Entry;
+    if (uv_fs_event_init(&loop_, &entry->handle) != 0) { delete entry; return false; }
+    entry->directory = directory;
+    entry->prefix = prefix;
+    entry->owner = watch;
+    entry->handle.data = entry;
+    if (uv_fs_event_start(&entry->handle, onUserWatch, directory.c_str(), 0) != 0) { closeWatchEntry(entry); return false; }
+    watch->entries.push_back(entry);
+    if (watch->recursive) {
+        std::error_code error;
+        for (std::filesystem::directory_iterator it(directory, error), end; !error && it != end; it.increment(error)) {
+            std::error_code kind;
+            if (it->is_symlink(kind) || !it->is_directory(kind)) continue;
+            const std::string name = it->path().filename().string();
+            addWatchEntry(watch, directory + "/" + name, prefix + name + "/");
+        }
+    }
+    return true;
+}
+
+void LibuvEventLoop::onUserWatch(uv_fs_event_t* h, const char* filename, int events, int status) {
+    auto* entry = static_cast<UserWatch::Entry*>(h->data);
+    // El callback puede cancelar la vigilancia: se retiene hasta que acabe.
+    const std::shared_ptr<UserWatch> watch = entry->owner;
+    if (status < 0 || watch->closing) return;
+    const std::string name = filename ? filename : "";
+    if (watch->recursive && !name.empty()) {
+        const std::string path = entry->directory + "/" + name;
+        std::error_code error;
+        if (!std::filesystem::is_symlink(path, error) && std::filesystem::is_directory(path, error)) {
+            watch->loop->addWatchEntry(watch, path, entry->prefix + name + "/");
+        } else if (!std::filesystem::exists(path, error)) {
+            // Un directorio borrado deja de vigilarse (se puede volver a crear).
+            for (auto it = watch->entries.begin(); it != watch->entries.end();) {
+                const std::string& known = (*it)->directory;
+                if (known == path || known.compare(0, path.size() + 1, path + "/") == 0) {
+                    closeWatchEntry(*it);
+                    it = watch->entries.erase(it);
+                } else ++it;
+            }
+        }
+    }
+    if (watch->callback) watch->callback(entry->prefix + name, events);
+}
+
+void LibuvEventLoop::closeWatchEntry(UserWatch::Entry* entry) noexcept {
+    uv_fs_event_stop(&entry->handle);
+    uv_close(reinterpret_cast<uv_handle_t*>(&entry->handle), onUserWatchClosed);
+}
+
+void LibuvEventLoop::onUserWatchClosed(uv_handle_t* h) {
+    auto* entry = static_cast<UserWatch::Entry*>(h->data);
+    // El último handle libera el callback y sus capturas.
+    if (entry->owner.use_count() == 1) entry->owner->callback = nullptr;
+    delete entry;
+}
+
+void LibuvEventLoop::closeUserWatch(UserWatch* watch) noexcept {
+    if (watch->closing) return;
+    watch->closing = true;
+    for (auto* entry : watch->entries) closeWatchEntry(entry);
+    watch->entries.clear();
+    userWatches_.remove_if([watch](const auto& known) { return known.get() == watch; });
+}
+
 void LibuvEventLoop::runTimers() {
-    while ((!userTimers_.empty() || !detached_.empty() || !detached_to_reap_.empty()) &&
+    while ((!userTimers_.empty() || !userWatches_.empty() || !detached_.empty() || !detached_to_reap_.empty()) &&
            !stop_.load(std::memory_order_acquire)) {
         blockWhenIdle_ = ready_.empty();
         runOne();

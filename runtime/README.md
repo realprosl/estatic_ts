@@ -24,7 +24,7 @@ y macOS; no hay backend Windows/IOCP.
 | `ets_tls.hpp` | `createTlsServer`/`acceptTls`/`readTls`/`writeTls`/`closeTls` sobre OpenSSL; TLS ≥ 1.2; encola solo si el programa usa tipos TLS. |
 | `ets_io_uring.hpp` | Linux-only (`__NR_io_uring_*`), ring reusado por worker; usado por fs async cuando disponible, fallback POSIX. |
 | `ets_syntax.hpp` | Validación sintáctica paralela con Tree-sitter; rechaza `throw`/`try`/`extends` (consistente con `Result<T>`-sin-excepciones). |
-| `ets_process.hpp` | Driver de proceso usado por el compilador: `compileCpp`, `runNativeProcess`, `sourceUsesTreeSitter`. |
+| `ets_process.hpp` | Sin uso desde el dialecto (la semilla aún lo compila): `compileCpp`, `runNativeProcess`, `sourceUsesTreeSitter`. |
 | `ets_child_process.hpp` | API Node-style del dialecto: `child_process.spawn` con streams de stdin/stdout/stderr y eventos, además de `process.stdin/stdout/stderr`; libuv asíncrono. |
 | `ets_ast.hpp` + `ast/*.hpp` | Header AST de Tree-sitter; expone `estaticTypedAstJson` / `estaticTypedAstRecords`. |
 

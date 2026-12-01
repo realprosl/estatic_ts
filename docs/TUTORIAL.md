@@ -745,58 +745,23 @@ función `async`) que reciba por valor lo que necesita.
 
 ## 12. Red: TCP, DNS, HTTP, TLS
 
-V30 añadió el runtime async sobre libuv. Las funciones de red
-(`readTcp`, `writeTcp`, `acceptTcp`, `listenTcp`, `closeTcp`,
-`resolveDns`, `http.get`, `createTlsServer`, etc.) están en el dialecto
-y se compilan a corutinas C++20 sobre el event loop. Sin embargo,
-**los tests e2e de red todavía usan la API sync de bajo nivel**
-(`tcpListen`, `tcpRead`, `etsNetSyncEcho`) porque los helpers
-proporcionan un roundtrip determinista y libre de timing.
+La red son librerías `estatic:`: `estatic:net` (TCP), `estatic:dns`, `estatic:http`,
+`estatic:fetch` y `estatic:tls`. Todas devuelven `Result` o `Promise<Result>` sobre
+el event loop de libuv.
 
-> **Estado V30.6.0:** la API async (`readTcp`/`writeTcp` en
-> `examples/http-server.ts`, `examples/tls-server.ts`) **funciona y
-> compila**, pero los tests e2e verifican la API sync. Ambos
-> coexisten; los ejemplos `examples/*.ts` muestran el uso async
-> (ver `examples/http-server.ts`, `examples/tls-server.ts`,
-> `examples/async-await.ts`).
-
-**TCP básico** ([`test/e2e/networking/tcp-port-error/`](test/e2e/networking/tcp-port-error/)):
+**TCP básico** ([`test/e2e/networking/tcp-port-error/`](../test/e2e/networking/tcp-port-error/)):
 
 ```ets
-// tcp-port-error — abrir dos listeners en el mismo puerto.
-// El segundo debe fallar porque el puerto ya está en uso.
-let fd1: number = tcpListen("127.0.0.1", 19110);
-let fd2: number = tcpListen("127.0.0.1", 19110);
-if (fd2 < 0) {
-  print("error:port-in-use");
-} else {
-  print("unexpected:ok");
-}
+import { listen } from "estatic:net";
+
+const first = listen(19110, "127.0.0.1");
+const second = listen(19110, "127.0.0.1");   // el puerto ya está en uso
+print(first.isOk() && !second.isOk() ? "error:port-in-use" : "ok:port-not-in-use");
+if (first.isOk()) first.value().close();
 ```
 
-Output esperado:
-
-```
-error:port-in-use
-```
-
-**Roundtrip TCP** ([`test/e2e/networking/tcp-echo/`](test/e2e/networking/tcp-echo/)):
-
-```ets
-// tcp-echo — Issue #14: servidor y cliente en el mismo proceso.
-// El runtime `etsNetSyncEcho` levanta un server en background, hace listen en
-// puerto 0 (kernel asigna), acepta una conexión, lee un mensaje, lo escribe
-// de vuelta, cierra. El cliente se conecta y verifica. Puerto alto fijo
-// (19100) para evitar conflictos entre tests.
-let result: string = etsNetSyncEcho("127.0.0.1", 19100, "hello", 1024);
-print(result);
-```
-
-Output:
-
-```
-world
-```
+El servidor y el cliente en el mismo programa están en
+[`test/e2e/networking/tcp-echo/`](../test/e2e/networking/tcp-echo/).
 
 **DNS** ([`test/e2e/dns/resolve-basic/`](test/e2e/dns/resolve-basic/)):
 
@@ -879,40 +844,26 @@ aunque no tienen test e2e automatizado que verifique el roundtrip.
 **`setTimeout`** ([`test/e2e/timers/set-timeout/`](test/e2e/timers/set-timeout/)):
 
 ```ets
-// set-timeout — timer async.
-async function main(): Promise<void> {
-  print("start");
-  await setTimeout(50);
-  print("after 50ms");
-}
-
-main();
+let t: Timer = setTimeout((): void => { print("timer-fired"); }, 80);
+print("scheduled");
 ```
 
-Output:
+Descartar el `Timer` no lo cancela (`cancelTimer(t)` sí), y el programa termina
+cuando no quedan temporizadores.
 
-```
-start
-after 50ms
-```
-
-**`watchFs`** ([`test/e2e/timers/watch-fs/`](test/e2e/timers/watch-fs/)):
+**`watchFs`** ([`test/e2e/timers/watch-fs/`](../test/e2e/timers/watch-fs/)):
 
 ```ets
-// watch-fs — filesystem watcher.
-async function main(): Promise<void> {
-  const w: FsWatcher = watchFs("/tmp", (ev: FsEvent) => {
-    print("event: " + ev.path);
-  });
-  await setTimeout(200);
-  await unwatchFs(w);
-  print("done");
-}
+import { watchFs, unwatchFs, FsEvent } from "estatic:fs";
 
-main();
+const watcher = watchFs("src", (event: FsEvent): void => {
+  print("cambio: " + event.path());
+}, true);              // true: también los subdirectorios
+// ... unwatchFs(watcher) para terminar
 ```
 
-(Test: crea un archivo en /tmp y verifica que se reporta.)
+El programa sigue vivo mientras haya vigilancias. Los cambios hechos en un
+directorio recién creado antes de que llegue su aviso pueden no notificarse.
 
 ---
 

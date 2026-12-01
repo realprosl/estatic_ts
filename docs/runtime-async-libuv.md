@@ -115,7 +115,7 @@ PR #131.
 |---|---|---|
 | `readTcp`, `writeTcp`, `acceptTcp`, `listenTcp`, `closeTcp` | `runtime/ets_net_libuv_api.hpp` | `uv_tcp_t` |
 | `setTimeout`, `setInterval`, `cancelTimer` | `runtime/ets_timer.hpp` (V30.1, PR #160) | `uv_timer_t` |
-| `watchFs`, `unwatchFs` | `runtime/ets_fs_watcher.hpp` (V30.2, PR #161) | `uv_fs_event_t` |
+| `watchFs`, `unwatchFs` (`estatic:fs`) | `runtime/ets_fs_watcher.hpp` | `uv_fs_event_t` |
 | `resolveDns` | `runtime/ets_dns.hpp` (V30.4, PR #162) | `uv_getaddrinfo` |
 | `http.get`, `http.post` | `runtime/ets_http_curl_async.hpp` (V30.3, PR #164) | libcurl + coroutine |
 | `createTlsServer`, `acceptTls`, `readTls`, `writeTls`, `closeTls` | `runtime/ets_tls.hpp` (V30.5, PR #165) | OpenSSL sobre `uv_tcp_t` |
