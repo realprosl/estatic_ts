@@ -85,9 +85,12 @@ function splitParams(text: string): string[] {
   const out: string[] = [];
   let depth = 0;
   let current = "";
+  let previous = "";
   for (const char of text) {
     if (char == "(" || char == "<" || char == "[" || char == "{") depth = depth + 1;
-    if (char == ")" || char == ">" || char == "]" || char == "}") depth = depth - 1;
+    // El `>` de `=>` (un parámetro de tipo función) no cierra nada.
+    if (char == ")" || (char == ">" && previous != "=") || char == "]" || char == "}") depth = depth - 1;
+    previous = char;
     if (char == "," && depth == 0) { out.push(current.trim()); current = ""; continue; }
     current = current + char;
   }
@@ -99,7 +102,7 @@ function splitParams(text: string): string[] {
 // un parámetro opcional (`x: number = 1` -> `x?: number`).
 function ambientParams(text: string): string {
   return splitParams(text).map((param) => {
-    const match = /^([A-Za-z_$][\w$]*)\s*:\s*(.+?)\s*=\s*.+$/.exec(param);
+    const match = /^([A-Za-z_$][\w$]*)\s*:\s*(.+?)\s*=(?!>)\s*.+$/.exec(param);
     if (!match) return param;
     return match[1] + "?: " + match[2];
   }).join(", ");

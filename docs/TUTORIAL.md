@@ -844,40 +844,26 @@ aunque no tienen test e2e automatizado que verifique el roundtrip.
 **`setTimeout`** ([`test/e2e/timers/set-timeout/`](test/e2e/timers/set-timeout/)):
 
 ```ets
-// set-timeout — timer async.
-async function main(): Promise<void> {
-  print("start");
-  await setTimeout(50);
-  print("after 50ms");
-}
-
-main();
+let t: Timer = setTimeout((): void => { print("timer-fired"); }, 80);
+print("scheduled");
 ```
 
-Output:
+Descartar el `Timer` no lo cancela (`cancelTimer(t)` sí), y el programa termina
+cuando no quedan temporizadores.
 
-```
-start
-after 50ms
-```
-
-**`watchFs`** ([`test/e2e/timers/watch-fs/`](test/e2e/timers/watch-fs/)):
+**`watchFs`** ([`test/e2e/timers/watch-fs/`](../test/e2e/timers/watch-fs/)):
 
 ```ets
-// watch-fs — filesystem watcher.
-async function main(): Promise<void> {
-  const w: FsWatcher = watchFs("/tmp", (ev: FsEvent) => {
-    print("event: " + ev.path);
-  });
-  await setTimeout(200);
-  await unwatchFs(w);
-  print("done");
-}
+import { watchFs, unwatchFs, FsEvent } from "estatic:fs";
 
-main();
+const watcher = watchFs("src", (event: FsEvent): void => {
+  print("cambio: " + event.path());
+}, true);              // true: también los subdirectorios
+// ... unwatchFs(watcher) para terminar
 ```
 
-(Test: crea un archivo en /tmp y verifica que se reporta.)
+El programa sigue vivo mientras haya vigilancias. Los cambios hechos en un
+directorio recién creado antes de que llegue su aviso pueden no notificarse.
 
 ---
 
