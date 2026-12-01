@@ -1961,22 +1961,13 @@ for(const [name,source,pattern] of [
  ['arity','createCancellation(1);',/builtin compatible/],
  ['argument','cancel(1);',/builtin compatible/],
  ['callback','setTimeout((n:number):void=>{},1);',/builtin compatible/],
- ['removed timeout','print(timeout);',/No existe 'timeout'|E2001/],
- ['removed retry','print(retry);',/No existe 'retry'|E2001/],
- ['removed FsWatcher','function f(w:FsWatcher):void{}',/FsWatcher/],
- ['removed etsNetSyncEcho','print(etsNetSyncEcho);',/No existe 'etsNetSyncEcho'|E2001/],
- ['removed etsNetSyncLarge','print(etsNetSyncLarge);',/No existe 'etsNetSyncLarge'|E2001/],
- ['removed compileCpp','print(compileCpp);',/No existe 'compileCpp'|E2001/],
- ['removed syntaxTreeJson','print(syntaxTreeJson);',/No existe 'syntaxTreeJson'|E2001/],
- ['removed syntaxTreeRecords','print(syntaxTreeRecords);',/No existe 'syntaxTreeRecords'|E2001/],
- ['removed validateSyntax','print(validateSyntax);',/No existe 'validateSyntax'|E2001/],
- ['removed estaticAstRecords','print(estaticAstRecords);',/No existe 'estaticAstRecords'|E2001/],
- ['removed estaticTypedAstJson','print(estaticTypedAstJson);',/No existe 'estaticTypedAstJson'|E2001/],
- ['removed estaticTypedAstRecords','print(estaticTypedAstRecords);',/No existe 'estaticTypedAstRecords'|E2001/],
  ['timerCapture','function f():void{let n=0;setTimeout(():void=>{n+=1;},1);}',/E4210/],
  ['routeCapture','import http from "estatic:http"; function f():void{let n=0;const app=http.express();app.get("/",(req:Request,res:Response):void=>{n+=1;});}',/E4210/],
  ['comptimeIO','const n=comptime(():string=>compilerRoot());',/COMPTIME_FORBIDDEN_EFFECT/],
 ] as const)test(`frontend closure runtime catalog rejects ${name}`,()=>error(source,pattern));
+// Ya no son globales ni tipos del compilador: los rechaza el binder.
+for(const name of ["etsNetSyncEcho","etsNetSyncLarge","compileCpp","syntaxTreeJson","syntaxTreeRecords","validateSyntax","estaticAstRecords","estaticTypedAstJson","estaticTypedAstRecords","timeout","retry"])test(`retired global ${name} is unknown`,()=>{const g=run(fixture(`print(${name});`),1);assert.ok(g.diagnostics.some((d:any)=>d.code==="E2001"&&d.message.includes(name)),JSON.stringify(g.diagnostics));});
+for(const name of ["FsWatcher","FsEvent"])test(`retired type ${name} is unknown`,()=>{const g=run(fixture(`function f(value:${name}):void{}`),1);assert.ok(g.diagnostics.some((d:any)=>d.message.includes(name)),JSON.stringify(g.diagnostics));});
 for(const [name,source] of Object.entries({
  map:'const o:Optional<number> =optionalSome(3);const r:Optional<string> =optionalMap(o,(n:number):string=>"n"+n);',
  andThen:'const o:Optional<number> =optionalSome(3);const r:Optional<number> =optionalAndThen(o,(n:number):Optional<number> =>optionalSome(n+1));',
