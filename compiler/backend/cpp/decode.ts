@@ -1,25 +1,10 @@
-import {IrSource,IrPlace,IrInstruction,IrBlock,IrFunction,IrModule,IrIssue,IrProject,IrDispatch,IrType,IrRuntimeContract,IrCleanupScope,IrLease,IrEffectBorrow,IrEffectContract,IrAnnotation} from "../../ir/model";
+import {IrSource,IrPlace,IrInstruction,IrBlock,IrFunction,IrModule,IrIssue,IrProject,IrDispatch,IrType,IrRuntimeContract,IrLease,IrEffectBorrow,IrEffectContract,IrAnnotation} from "../../ir/model";
 import { jsonObjectGet, jsonArrayGet, jsonArrayLength, jsonAsString, jsonAsNumber, jsonAsBool } from "estatic:json";
 import { exitProcess } from "estatic:process/args";
 function decodestringArray(value:constRef<JsonValue>):string[]{let decoded:string[]=[];const count:number=jsonArrayLength(value);for(let k:number=0;k<count;k=k+1){const item:JsonValue=jsonArrayGet(value,k);decoded.push(jsonAsString(item));}return decoded;}
 function decodenumberArray(value:constRef<JsonValue>):number[]{let decoded:number[]=[];const count:number=jsonArrayLength(value);for(let k:number=0;k<count;k=k+1){const item:JsonValue=jsonArrayGet(value,k);decoded.push(jsonAsNumber(item));}return decoded;}
-function decodeIrSourceArray(value:constRef<JsonValue>):IrSource[]{let decoded:IrSource[]=[];const count:number=jsonArrayLength(value);for(let k:number=0;k<count;k=k+1){const item:JsonValue=jsonArrayGet(value,k);decoded.push(decodeIrSource(item));}return decoded;}
-function decodeIrPlaceArray(value:constRef<JsonValue>):IrPlace[]{let decoded:IrPlace[]=[];const count:number=jsonArrayLength(value);for(let k:number=0;k<count;k=k+1){const item:JsonValue=jsonArrayGet(value,k);decoded.push(decodeIrPlace(item));}return decoded;}
-function decodeIrInstructionArray(value:constRef<JsonValue>):IrInstruction[]{let decoded:IrInstruction[]=[];const count:number=jsonArrayLength(value);for(let k:number=0;k<count;k=k+1){const item:JsonValue=jsonArrayGet(value,k);decoded.push(decodeIrInstruction(item));}return decoded;}
-function decodeIrBlockArray(value:constRef<JsonValue>):IrBlock[]{let decoded:IrBlock[]=[];const count:number=jsonArrayLength(value);for(let k:number=0;k<count;k=k+1){const item:JsonValue=jsonArrayGet(value,k);decoded.push(decodeIrBlock(item));}return decoded;}
-function decodeIrFunctionArray(value:constRef<JsonValue>):IrFunction[]{let decoded:IrFunction[]=[];const count:number=jsonArrayLength(value);for(let k:number=0;k<count;k=k+1){const item:JsonValue=jsonArrayGet(value,k);decoded.push(decodeIrFunction(item));}return decoded;}
-function decodeIrModuleArray(value:constRef<JsonValue>):IrModule[]{let decoded:IrModule[]=[];const count:number=jsonArrayLength(value);for(let k:number=0;k<count;k=k+1){const item:JsonValue=jsonArrayGet(value,k);decoded.push(decodeIrModule(item));}return decoded;}
-function decodeIrIssueArray(value:constRef<JsonValue>):IrIssue[]{let decoded:IrIssue[]=[];const count:number=jsonArrayLength(value);for(let k:number=0;k<count;k=k+1){const item:JsonValue=jsonArrayGet(value,k);decoded.push(decodeIrIssue(item));}return decoded;}
-function decodeIrProjectArray(value:constRef<JsonValue>):IrProject[]{let decoded:IrProject[]=[];const count:number=jsonArrayLength(value);for(let k:number=0;k<count;k=k+1){const item:JsonValue=jsonArrayGet(value,k);decoded.push(decodeIrProject(item));}return decoded;}
-function decodeIrDispatchArray(value:constRef<JsonValue>):IrDispatch[]{let decoded:IrDispatch[]=[];const count:number=jsonArrayLength(value);for(let k:number=0;k<count;k=k+1){const item:JsonValue=jsonArrayGet(value,k);decoded.push(decodeIrDispatch(item));}return decoded;}
-function decodeIrTypeArray(value:constRef<JsonValue>):IrType[]{let decoded:IrType[]=[];const count:number=jsonArrayLength(value);for(let k:number=0;k<count;k=k+1){const item:JsonValue=jsonArrayGet(value,k);decoded.push(decodeIrType(item));}return decoded;}
-function decodeIrRuntimeContractArray(value:constRef<JsonValue>):IrRuntimeContract[]{let decoded:IrRuntimeContract[]=[];const count:number=jsonArrayLength(value);for(let k:number=0;k<count;k=k+1){const item:JsonValue=jsonArrayGet(value,k);decoded.push(decodeIrRuntimeContract(item));}return decoded;}
-function decodeIrCleanupScopeArray(value:constRef<JsonValue>):IrCleanupScope[]{let decoded:IrCleanupScope[]=[];const count:number=jsonArrayLength(value);for(let k:number=0;k<count;k=k+1){const item:JsonValue=jsonArrayGet(value,k);decoded.push(decodeIrCleanupScope(item));}return decoded;}
-function decodeIrLeaseArray(value:constRef<JsonValue>):IrLease[]{let decoded:IrLease[]=[];const count:number=jsonArrayLength(value);for(let k:number=0;k<count;k=k+1){const item:JsonValue=jsonArrayGet(value,k);decoded.push(decodeIrLease(item));}return decoded;}
 function decodeIrEffectBorrowArray(value:constRef<JsonValue>):IrEffectBorrow[]{let decoded:IrEffectBorrow[]=[];const count:number=jsonArrayLength(value);for(let k:number=0;k<count;k=k+1){const item:JsonValue=jsonArrayGet(value,k);decoded.push(decodeIrEffectBorrow(item));}return decoded;}
-function decodeIrEffectContractArray(value:constRef<JsonValue>):IrEffectContract[]{let decoded:IrEffectContract[]=[];const count:number=jsonArrayLength(value);for(let k:number=0;k<count;k=k+1){const item:JsonValue=jsonArrayGet(value,k);decoded.push(decodeIrEffectContract(item));}return decoded;}
-function decodeIrAnnotationArray(value:constRef<JsonValue>):IrAnnotation[]{let decoded:IrAnnotation[]=[];const count:number=jsonArrayLength(value);for(let k:number=0;k<count;k=k+1){const item:JsonValue=jsonArrayGet(value,k);decoded.push(decodeIrAnnotation(item));}return decoded;}
-export function decodeIrSource(value:constRef<JsonValue>):IrSource{
+export function decodeIrSource(value:constRef<JsonValue>):rc<IrSource>{
 const field_generatedId:JsonValue=jsonObjectGet(value,"generatedId");
 const field_generatedStart:JsonValue=jsonObjectGet(value,"generatedStart");
 const field_generatedEnd:JsonValue=jsonObjectGet(value,"generatedEnd");
@@ -29,112 +14,10 @@ const field_file:JsonValue=jsonObjectGet(value,"file");
 const field_node:JsonValue=jsonObjectGet(value,"node");
 const field_start:JsonValue=jsonObjectGet(value,"start");
 const field_end:JsonValue=jsonObjectGet(value,"end");
-let decoded=new IrSource(jsonAsString(field_moduleId),jsonAsString(field_sourceHash),jsonAsString(field_file),jsonAsNumber(field_node),jsonAsNumber(field_start),jsonAsNumber(field_end));
+let decoded: rc<IrSource>=new IrSource(jsonAsString(field_moduleId),jsonAsString(field_sourceHash),jsonAsString(field_file),jsonAsNumber(field_node),jsonAsNumber(field_start),jsonAsNumber(field_end));
 decoded.generatedId=jsonAsString(field_generatedId);
 decoded.generatedStart=jsonAsNumber(field_generatedStart);
 decoded.generatedEnd=jsonAsNumber(field_generatedEnd);
-return decoded;}
-export function decodeIrPlace(value:constRef<JsonValue>):IrPlace{
-const field_name:JsonValue=jsonObjectGet(value,"name");
-const field_kind:JsonValue=jsonObjectGet(value,"kind");
-const field_base:JsonValue=jsonObjectGet(value,"base");
-const field_index:JsonValue=jsonObjectGet(value,"index");
-const field_field:JsonValue=jsonObjectGet(value,"field");
-const field_readOnly:JsonValue=jsonObjectGet(value,"readOnly");
-const field_symbolId:JsonValue=jsonObjectGet(value,"symbolId");
-const field_typeId:JsonValue=jsonObjectGet(value,"typeId");
-const field_global:JsonValue=jsonObjectGet(value,"global");
-const field_parameter:JsonValue=jsonObjectGet(value,"parameter");
-const field_source:JsonValue=jsonObjectGet(value,"source");
-let decoded=new IrPlace(jsonAsString(field_symbolId),jsonAsNumber(field_typeId),jsonAsNumber(field_global),jsonAsBool(field_parameter),decodeIrSource(field_source));
-decoded.name=jsonAsString(field_name);
-decoded.kind=jsonAsString(field_kind);
-decoded.base=jsonAsNumber(field_base);
-decoded.index=jsonAsNumber(field_index);
-decoded.field=jsonAsNumber(field_field);
-decoded.readOnly=jsonAsBool(field_readOnly);
-return decoded;}
-export function decodeIrInstruction(value:constRef<JsonValue>):IrInstruction{
-const field_continuation:JsonValue=jsonObjectGet(value,"continuation");
-const field_lease:JsonValue=jsonObjectGet(value,"lease");
-const field_contract:JsonValue=jsonObjectGet(value,"contract");
-const field_names:JsonValue=jsonObjectGet(value,"names");
-const field_signature:JsonValue=jsonObjectGet(value,"signature");
-const field_effects:JsonValue=jsonObjectGet(value,"effects");
-const field_op:JsonValue=jsonObjectGet(value,"op");
-const field_result:JsonValue=jsonObjectGet(value,"result");
-const field_typeId:JsonValue=jsonObjectGet(value,"typeId");
-const field_operands:JsonValue=jsonObjectGet(value,"operands");
-const field_place:JsonValue=jsonObjectGet(value,"place");
-const field_callee:JsonValue=jsonObjectGet(value,"callee");
-const field_text:JsonValue=jsonObjectGet(value,"text");
-const field_source:JsonValue=jsonObjectGet(value,"source");
-let decoded=new IrInstruction(jsonAsString(field_op),jsonAsNumber(field_result),jsonAsNumber(field_typeId),decodeIrSource(field_source));
-decoded.continuation=jsonAsNumber(field_continuation);
-decoded.lease=jsonAsNumber(field_lease);
-decoded.contract=jsonAsNumber(field_contract);
-decoded.names=decodestringArray(field_names);
-decoded.signature=jsonAsNumber(field_signature);
-decoded.effects=decodestringArray(field_effects);
-decoded.operands=decodenumberArray(field_operands);
-decoded.place=jsonAsNumber(field_place);
-decoded.callee=jsonAsNumber(field_callee);
-decoded.text=jsonAsString(field_text);
-return decoded;}
-export function decodeIrBlock(value:constRef<JsonValue>):IrBlock{
-const field_instructions:JsonValue=jsonObjectGet(value,"instructions");
-const field_terminator:JsonValue=jsonObjectGet(value,"terminator");
-const field_value:JsonValue=jsonObjectGet(value,"value");
-const field_targets:JsonValue=jsonObjectGet(value,"targets");
-const field_source:JsonValue=jsonObjectGet(value,"source");
-let decoded=new IrBlock(decodeIrSource(field_source));
-decoded.instructions=decodeIrInstructionArray(field_instructions);
-decoded.terminator=jsonAsString(field_terminator);
-decoded.value=jsonAsNumber(field_value);
-decoded.targets=decodenumberArray(field_targets);
-return decoded;}
-export function decodeIrFunction(value:constRef<JsonValue>):IrFunction{
-const field_effectContracts:JsonValue=jsonObjectGet(value,"effectContracts");
-const field_frameValues:JsonValue=jsonObjectGet(value,"frameValues");
-const field_framePlaces:JsonValue=jsonObjectGet(value,"framePlaces");
-const field_leases:JsonValue=jsonObjectGet(value,"leases");
-const field_receiverType:JsonValue=jsonObjectGet(value,"receiverType");
-const field_signature:JsonValue=jsonObjectGet(value,"signature");
-const field_substitutionFrom:JsonValue=jsonObjectGet(value,"substitutionFrom");
-const field_substitutionTo:JsonValue=jsonObjectGet(value,"substitutionTo");
-const field_captureSymbols:JsonValue=jsonObjectGet(value,"captureSymbols");
-const field_captureTypes:JsonValue=jsonObjectGet(value,"captureTypes");
-const field_captureModes:JsonValue=jsonObjectGet(value,"captureModes");
-const field_asynchronous:JsonValue=jsonObjectGet(value,"asynchronous");
-const field_generator:JsonValue=jsonObjectGet(value,"generator");
-const field_bodyReturns:JsonValue=jsonObjectGet(value,"bodyReturns");
-const field_name:JsonValue=jsonObjectGet(value,"name");
-const field_symbolId:JsonValue=jsonObjectGet(value,"symbolId");
-const field_returns:JsonValue=jsonObjectGet(value,"returns");
-const field_parameterTypes:JsonValue=jsonObjectGet(value,"parameterTypes");
-const field_places:JsonValue=jsonObjectGet(value,"places");
-const field_values:JsonValue=jsonObjectGet(value,"values");
-const field_blocks:JsonValue=jsonObjectGet(value,"blocks");
-const field_source:JsonValue=jsonObjectGet(value,"source");
-let decoded=new IrFunction(jsonAsString(field_name),jsonAsString(field_symbolId),jsonAsNumber(field_returns),decodeIrSource(field_source));
-decoded.effectContracts=decodenumberArray(field_effectContracts);
-decoded.frameValues=decodenumberArray(field_frameValues);
-decoded.framePlaces=decodenumberArray(field_framePlaces);
-decoded.leases=decodeIrLeaseArray(field_leases);
-decoded.receiverType=jsonAsNumber(field_receiverType);
-decoded.signature=jsonAsString(field_signature);
-decoded.substitutionFrom=decodestringArray(field_substitutionFrom);
-decoded.substitutionTo=decodestringArray(field_substitutionTo);
-decoded.captureSymbols=decodestringArray(field_captureSymbols);
-decoded.captureTypes=decodenumberArray(field_captureTypes);
-decoded.captureModes=decodestringArray(field_captureModes);
-decoded.asynchronous=jsonAsBool(field_asynchronous);
-decoded.generator=jsonAsBool(field_generator);
-decoded.bodyReturns=jsonAsNumber(field_bodyReturns);
-decoded.parameterTypes=decodenumberArray(field_parameterTypes);
-decoded.places=decodeIrPlaceArray(field_places);
-decoded.values=decodenumberArray(field_values);
-decoded.blocks=decodeIrBlockArray(field_blocks);
 return decoded;}
 export function decodeIrModule(value:constRef<JsonValue>):IrModule{
 const field_id:JsonValue=jsonObjectGet(value,"id");
@@ -151,37 +34,6 @@ const field_message:JsonValue=jsonObjectGet(value,"message");
 const field_source:JsonValue=jsonObjectGet(value,"source");
 let decoded=new IrIssue(jsonAsString(field_code),jsonAsString(field_message),decodeIrSource(field_source));
 return decoded;}
-export function decodeIrProject(value:constRef<JsonValue>):IrProject{
-const field_dispatches:JsonValue=jsonObjectGet(value,"dispatches");
-const field_effectContracts:JsonValue=jsonObjectGet(value,"effectContracts");
-const field_annotations:JsonValue=jsonObjectGet(value,"annotations");
-const field_runtimeContracts:JsonValue=jsonObjectGet(value,"runtimeContracts");
-const field_typeDefinitions:JsonValue=jsonObjectGet(value,"typeDefinitions");
-const field_finalizationOrder:JsonValue=jsonObjectGet(value,"finalizationOrder");
-const field_types:JsonValue=jsonObjectGet(value,"types");
-const field_modules:JsonValue=jsonObjectGet(value,"modules");
-const field_globals:JsonValue=jsonObjectGet(value,"globals");
-const field_functions:JsonValue=jsonObjectGet(value,"functions");
-const field_initializationOrder:JsonValue=jsonObjectGet(value,"initializationOrder");
-const field_entry:JsonValue=jsonObjectGet(value,"entry");
-const field_diagnostics:JsonValue=jsonObjectGet(value,"diagnostics");
-const field_success:JsonValue=jsonObjectGet(value,"success");
-let decoded=new IrProject();
-decoded.dispatches=decodeIrDispatchArray(field_dispatches);
-decoded.effectContracts=decodeIrEffectContractArray(field_effectContracts);
-decoded.annotations=decodeIrAnnotationArray(field_annotations);
-decoded.runtimeContracts=decodeIrRuntimeContractArray(field_runtimeContracts);
-decoded.typeDefinitions=decodeIrTypeArray(field_typeDefinitions);
-decoded.finalizationOrder=decodenumberArray(field_finalizationOrder);
-decoded.types=decodestringArray(field_types);
-decoded.modules=decodeIrModuleArray(field_modules);
-decoded.globals=decodeIrPlaceArray(field_globals);
-decoded.functions=decodeIrFunctionArray(field_functions);
-decoded.initializationOrder=decodenumberArray(field_initializationOrder);
-decoded.entry=jsonAsNumber(field_entry);
-decoded.diagnostics=decodeIrIssueArray(field_diagnostics);
-decoded.success=jsonAsBool(field_success);
-return decoded;}
 export function decodeIrDispatch(value:constRef<JsonValue>):IrDispatch{
 const field_interfaceType:JsonValue=jsonObjectGet(value,"interfaceType");
 const field_concreteType:JsonValue=jsonObjectGet(value,"concreteType");
@@ -190,7 +42,7 @@ const field_signature:JsonValue=jsonObjectGet(value,"signature");
 const field_callee:JsonValue=jsonObjectGet(value,"callee");
 let decoded=new IrDispatch(jsonAsNumber(field_interfaceType),jsonAsNumber(field_concreteType),jsonAsString(field_name),jsonAsNumber(field_signature),jsonAsNumber(field_callee));
 return decoded;}
-export function decodeIrType(value:constRef<JsonValue>):IrType{
+export function decodeIrType(value:constRef<JsonValue>):rc<IrType>{
 const field_methods:JsonValue=jsonObjectGet(value,"methods");
 const field_methodTypes:JsonValue=jsonObjectGet(value,"methodTypes");
 const field_variants:JsonValue=jsonObjectGet(value,"variants");
@@ -208,7 +60,7 @@ const field_names:JsonValue=jsonObjectGet(value,"names");
 const field_symbolId:JsonValue=jsonObjectGet(value,"symbolId");
 const field_resource:JsonValue=jsonObjectGet(value,"resource");
 const field_length:JsonValue=jsonObjectGet(value,"length");
-let decoded=new IrType(jsonAsString(field_kind));
+let decoded: rc<IrType>=new IrType(jsonAsString(field_kind));
 decoded.methods=decodestringArray(field_methods);
 decoded.methodTypes=decodenumberArray(field_methodTypes);
 decoded.variants=decodenumberArray(field_variants);
@@ -233,17 +85,6 @@ const field_returns:JsonValue=jsonObjectGet(value,"returns");
 const field_effects:JsonValue=jsonObjectGet(value,"effects");
 const field_capability:JsonValue=jsonObjectGet(value,"capability");
 let decoded=new IrRuntimeContract(jsonAsString(field_name),decodenumberArray(field_parameters),jsonAsNumber(field_returns),decodestringArray(field_effects),jsonAsString(field_capability));
-return decoded;}
-export function decodeIrCleanupScope(value:constRef<JsonValue>):IrCleanupScope{
-const field_places:JsonValue=jsonObjectGet(value,"places");
-let decoded=new IrCleanupScope();
-decoded.places=decodenumberArray(field_places);
-return decoded;}
-export function decodeIrLease(value:constRef<JsonValue>):IrLease{
-const field_place:JsonValue=jsonObjectGet(value,"place");
-const field_value:JsonValue=jsonObjectGet(value,"value");
-const field_mode:JsonValue=jsonObjectGet(value,"mode");
-let decoded=new IrLease(jsonAsNumber(field_place),jsonAsNumber(field_value),jsonAsString(field_mode));
 return decoded;}
 export function decodeIrEffectBorrow(value:constRef<JsonValue>):IrEffectBorrow{
 const field_source:JsonValue=jsonObjectGet(value,"source");
@@ -296,7 +137,9 @@ return decoded;}
 // a compiler-sized IR would multiply memory use before typed decoding begins.
 class WireCursor {
  at:number;end:number;
- constructor(size:number){this.at=0;this.end=size;}
+ // Orígenes ya leídos, por su texto: casi todas las instrucciones repiten uno.
+ sources:Map<string,rc<IrSource>>;
+ constructor(size:number){this.at=0;this.end=size;this.sources=new Map<string,rc<IrSource>>();}
  fail():void{printError("Se requiere ets-ir-2 verificado con success:true (JSON inválido)");exitProcess(1);}
  // Bytes con charCodeAt: charAt crea un string por carácter (#319).
  skip(text:constRef<string>):void{while(this.at<this.end){const c:number=text.charCodeAt(this.at);if(c!=32&&c!=9&&c!=13&&c!=10)break;this.at+=1;}}
@@ -315,6 +158,134 @@ class WireCursor {
   if(quoted||depth!=0||start==this.at)this.fail();return text.slice(start,this.at);
  }
 }
+// Funciones (casi todo el IR): se leen directamente del texto, sin construir un
+// DOM por función. Un campo desconocido se salta y el orden no importa (#344).
+function wireText(cursor:ref<WireCursor>,text:constRef<string>):string{
+ cursor.expect(text,"\"");const start:number=cursor.at;
+ while(cursor.at<cursor.end){const c:number=text.charCodeAt(cursor.at);
+  if(c==34){const plain:string=text.slice(start,cursor.at);cursor.at+=1;return plain;}
+  if(c==92){cursor.at=start-1;const value:JsonValue=JSON.parseValue(cursor.read(text));return jsonAsString(value);}
+  cursor.at+=1;}
+ cursor.fail();return "";
+}
+function wireNumber(cursor:ref<WireCursor>,text:constRef<string>):number{
+ cursor.skip(text);const start:number=cursor.at;let negative:boolean=false;if(cursor.at<cursor.end&&text.charCodeAt(cursor.at)==45){negative=true;cursor.at+=1;}
+ let value:number=0;let digits:number=0;
+ while(cursor.at<cursor.end){const digit:number=text.charCodeAt(cursor.at)-48;if(digit<0||digit>9)break;value=value*10+digit;digits=digits+1;cursor.at+=1;}
+ const next:number=cursor.at<cursor.end?text.charCodeAt(cursor.at):0;
+ if(digits==0||digits>15||next==46||next==101||next==69){cursor.at=start;const other:JsonValue=JSON.parseValue(cursor.read(text));return jsonAsNumber(other);}
+ return negative?-value:value;
+}
+function wireBool(cursor:ref<WireCursor>,text:constRef<string>):boolean{const value:string=cursor.read(text);if(value!="true"&&value!="false")cursor.fail();return value=="true";}
+function wireNumbers(cursor:ref<WireCursor>,text:constRef<string>):number[]{
+ let decoded:number[]=[];cursor.expect(text,"[");if(cursor.take(text,"]"))return decoded;
+ while(true){decoded.push(wireNumber(cursor,text));if(cursor.take(text,"]"))break;cursor.expect(text,",");}return decoded;
+}
+function wireTexts(cursor:ref<WireCursor>,text:constRef<string>):string[]{
+ let decoded:string[]=[];cursor.expect(text,"[");if(cursor.take(text,"]"))return decoded;
+ while(true){decoded.push(wireText(cursor,text));if(cursor.take(text,"]"))break;cursor.expect(text,",");}return decoded;
+}
+function wireSource(cursor:ref<WireCursor>,text:constRef<string>):rc<IrSource>{
+ const raw:string=cursor.read(text);const known:Optional<rc<IrSource>>=cursor.sources.get(raw);if(known.isPresent())return known.value();
+ const value:JsonValue=JSON.parseValue(raw);const made:rc<IrSource>=decodeIrSource(value);cursor.sources.set(raw,made);return made;
+}
+function wirePlace(cursor:ref<WireCursor>,text:constRef<string>):rc<IrPlace>{
+ let decoded:rc<IrPlace>=new IrPlace("",0,0,false,new IrSource("","","",-1,0,0));decoded.kind="";decoded.base=0;decoded.index=0;decoded.field=0;
+ cursor.expect(text,"{");if(cursor.take(text,"}"))return decoded;
+ while(true){
+  const key:string=wireText(cursor,text);cursor.expect(text,":");
+  if(key=="name")decoded.name=wireText(cursor,text);
+  else if(key=="symbolId")decoded.symbolId=wireText(cursor,text);
+  else if(key=="kind")decoded.kind=wireText(cursor,text);
+  else if(key=="base")decoded.base=wireNumber(cursor,text);
+  else if(key=="index")decoded.index=wireNumber(cursor,text);
+  else if(key=="field")decoded.field=wireNumber(cursor,text);
+  else if(key=="typeId")decoded.typeId=wireNumber(cursor,text);
+  else if(key=="global")decoded.global=wireNumber(cursor,text);
+  else if(key=="parameter")decoded.parameter=wireBool(cursor,text);
+  else if(key=="readOnly")decoded.readOnly=wireBool(cursor,text);
+  else if(key=="source")decoded.source=wireSource(cursor,text);
+  else cursor.read(text);
+  if(cursor.take(text,"}"))break;cursor.expect(text,",");
+ }return decoded;
+}
+function wireInstruction(cursor:ref<WireCursor>,text:constRef<string>,unknown:rc<IrSource>):rc<IrInstruction>{
+ let decoded:rc<IrInstruction>=new IrInstruction("",0,0,unknown);decoded.continuation=0;decoded.lease=0;decoded.contract=0;decoded.signature=0;decoded.place=0;decoded.callee=0;
+ cursor.expect(text,"{");if(cursor.take(text,"}"))return decoded;
+ while(true){
+  const key:string=wireText(cursor,text);cursor.expect(text,":");
+  if(key=="op")decoded.op=wireText(cursor,text);
+  else if(key=="effects")decoded.effects=wireTexts(cursor,text);
+  else if(key=="result")decoded.result=wireNumber(cursor,text);
+  else if(key=="typeId")decoded.typeId=wireNumber(cursor,text);
+  else if(key=="operands")decoded.operands=wireNumbers(cursor,text);
+  else if(key=="place")decoded.place=wireNumber(cursor,text);
+  else if(key=="callee")decoded.callee=wireNumber(cursor,text);
+  else if(key=="contract")decoded.contract=wireNumber(cursor,text);
+  else if(key=="lease")decoded.lease=wireNumber(cursor,text);
+  else if(key=="continuation")decoded.continuation=wireNumber(cursor,text);
+  else if(key=="signature")decoded.signature=wireNumber(cursor,text);
+  else if(key=="text")decoded.text=wireText(cursor,text);
+  else if(key=="names")decoded.names=wireTexts(cursor,text);
+  else if(key=="source")decoded.source=wireSource(cursor,text);
+  else cursor.read(text);
+  if(cursor.take(text,"}"))break;cursor.expect(text,",");
+ }return decoded;
+}
+function wireBlock(cursor:ref<WireCursor>,text:constRef<string>,unknown:rc<IrSource>):rc<IrBlock>{
+ let decoded:rc<IrBlock>=new IrBlock(unknown);decoded.value=0;
+ cursor.expect(text,"{");if(cursor.take(text,"}"))return decoded;
+ while(true){
+  const key:string=wireText(cursor,text);cursor.expect(text,":");
+  if(key=="terminator")decoded.terminator=wireText(cursor,text);
+  else if(key=="value")decoded.value=wireNumber(cursor,text);
+  else if(key=="targets")decoded.targets=wireNumbers(cursor,text);
+  else if(key=="source")decoded.source=wireSource(cursor,text);
+  else if(key=="instructions"){cursor.expect(text,"[");if(!cursor.take(text,"]"))while(true){decoded.instructions.push(wireInstruction(cursor,text,unknown));if(cursor.take(text,"]"))break;cursor.expect(text,",");}}
+  else cursor.read(text);
+  if(cursor.take(text,"}"))break;cursor.expect(text,",");
+ }return decoded;
+}
+function wireLease(cursor:ref<WireCursor>,text:constRef<string>):IrLease{
+ let decoded=new IrLease(0,0,"");cursor.expect(text,"{");if(cursor.take(text,"}"))return decoded;
+ while(true){
+  const key:string=wireText(cursor,text);cursor.expect(text,":");
+  if(key=="place")decoded.place=wireNumber(cursor,text);else if(key=="value")decoded.value=wireNumber(cursor,text);else if(key=="mode")decoded.mode=wireText(cursor,text);
+  else cursor.read(text);
+  if(cursor.take(text,"}"))break;cursor.expect(text,",");
+ }return decoded;
+}
+function wireFunction(cursor:ref<WireCursor>,text:constRef<string>,unknown:rc<IrSource>):rc<IrFunction>{
+ let decoded:rc<IrFunction>=new IrFunction("","",0,unknown);decoded.receiverType=0;decoded.bodyReturns=0;
+ cursor.expect(text,"{");if(cursor.take(text,"}"))return decoded;
+ while(true){
+  const key:string=wireText(cursor,text);cursor.expect(text,":");
+  if(key=="name")decoded.name=wireText(cursor,text);
+  else if(key=="effectContracts")decoded.effectContracts=wireNumbers(cursor,text);
+  else if(key=="signature")decoded.signature=wireText(cursor,text);
+  else if(key=="leases"){cursor.expect(text,"[");if(!cursor.take(text,"]"))while(true){decoded.leases.push(wireLease(cursor,text));if(cursor.take(text,"]"))break;cursor.expect(text,",");}}
+  else if(key=="captureSymbols")decoded.captureSymbols=wireTexts(cursor,text);
+  else if(key=="captureTypes")decoded.captureTypes=wireNumbers(cursor,text);
+  else if(key=="captureModes")decoded.captureModes=wireTexts(cursor,text);
+  else if(key=="symbolId")decoded.symbolId=wireText(cursor,text);
+  else if(key=="returns")decoded.returns=wireNumber(cursor,text);
+  else if(key=="bodyReturns")decoded.bodyReturns=wireNumber(cursor,text);
+  else if(key=="asynchronous")decoded.asynchronous=wireBool(cursor,text);
+  else if(key=="generator")decoded.generator=wireBool(cursor,text);
+  else if(key=="frameValues")decoded.frameValues=wireNumbers(cursor,text);
+  else if(key=="framePlaces")decoded.framePlaces=wireNumbers(cursor,text);
+  else if(key=="parameterTypes")decoded.parameterTypes=wireNumbers(cursor,text);
+  else if(key=="values")decoded.values=wireNumbers(cursor,text);
+  else if(key=="receiverType")decoded.receiverType=wireNumber(cursor,text);
+  else if(key=="substitutionFrom")decoded.substitutionFrom=wireTexts(cursor,text);
+  else if(key=="substitutionTo")decoded.substitutionTo=wireTexts(cursor,text);
+  else if(key=="source")decoded.source=wireSource(cursor,text);
+  else if(key=="places"){cursor.expect(text,"[");if(!cursor.take(text,"]"))while(true){decoded.places.push(wirePlace(cursor,text));if(cursor.take(text,"]"))break;cursor.expect(text,",");}}
+  else if(key=="blocks"){cursor.expect(text,"[");if(!cursor.take(text,"]"))while(true){decoded.blocks.push(wireBlock(cursor,text,unknown));if(cursor.take(text,"]"))break;cursor.expect(text,",");}}
+  else cursor.read(text);
+  if(cursor.take(text,"}"))break;cursor.expect(text,",");
+ }return decoded;
+}
 function scalarString(cursor:ref<WireCursor>,text:constRef<string>):string{const value:JsonValue=JSON.parseValue(cursor.read(text));return jsonAsString(value);}
 function scalarNumber(cursor:ref<WireCursor>,text:constRef<string>):number{const value:JsonValue=JSON.parseValue(cursor.read(text));return jsonAsNumber(value);}
 function scalarBool(cursor:ref<WireCursor>,text:constRef<string>):boolean{const value:JsonValue=JSON.parseValue(cursor.read(text));return jsonAsBool(value);}
@@ -330,9 +301,9 @@ function streamIrEffectContractArray(cursor:ref<WireCursor>,text:constRef<string
  let decoded:IrEffectContract[]=[];cursor.expect(text,"[");if(cursor.take(text,"]"))return decoded;
  while(true){const item:JsonValue=JSON.parseValue(cursor.read(text));decoded.push(decodeIrEffectContract(item));if(cursor.take(text,"]"))break;cursor.expect(text,",");}return decoded;
 }
-function streamIrFunctionArray(cursor:ref<WireCursor>,text:constRef<string>):IrFunction[]{
- let decoded:IrFunction[]=[];cursor.expect(text,"[");if(cursor.take(text,"]"))return decoded;
- while(true){const item:JsonValue=JSON.parseValue(cursor.read(text));decoded.push(decodeIrFunction(item));if(cursor.take(text,"]"))break;cursor.expect(text,",");}return decoded;
+function streamIrFunctionArray(cursor:ref<WireCursor>,text:constRef<string>):rc<IrFunction>[]{
+ const unknown:rc<IrSource>=new IrSource("","","",-1,0,0);let decoded:rc<IrFunction>[]=[];cursor.expect(text,"[");if(cursor.take(text,"]"))return decoded;
+ while(true){decoded.push(wireFunction(cursor,text,unknown));if(cursor.take(text,"]"))break;cursor.expect(text,",");}return decoded;
 }
 function streamIrIssueArray(cursor:ref<WireCursor>,text:constRef<string>):IrIssue[]{
  let decoded:IrIssue[]=[];cursor.expect(text,"[");if(cursor.take(text,"]"))return decoded;
@@ -342,16 +313,16 @@ function streamIrModuleArray(cursor:ref<WireCursor>,text:constRef<string>):IrMod
  let decoded:IrModule[]=[];cursor.expect(text,"[");if(cursor.take(text,"]"))return decoded;
  while(true){const item:JsonValue=JSON.parseValue(cursor.read(text));decoded.push(decodeIrModule(item));if(cursor.take(text,"]"))break;cursor.expect(text,",");}return decoded;
 }
-function streamIrPlaceArray(cursor:ref<WireCursor>,text:constRef<string>):IrPlace[]{
- let decoded:IrPlace[]=[];cursor.expect(text,"[");if(cursor.take(text,"]"))return decoded;
- while(true){const item:JsonValue=JSON.parseValue(cursor.read(text));decoded.push(decodeIrPlace(item));if(cursor.take(text,"]"))break;cursor.expect(text,",");}return decoded;
+function streamIrPlaceArray(cursor:ref<WireCursor>,text:constRef<string>):rc<IrPlace>[]{
+ let decoded:rc<IrPlace>[]=[];cursor.expect(text,"[");if(cursor.take(text,"]"))return decoded;
+ while(true){decoded.push(wirePlace(cursor,text));if(cursor.take(text,"]"))break;cursor.expect(text,",");}return decoded;
 }
 function streamIrRuntimeContractArray(cursor:ref<WireCursor>,text:constRef<string>):IrRuntimeContract[]{
  let decoded:IrRuntimeContract[]=[];cursor.expect(text,"[");if(cursor.take(text,"]"))return decoded;
  while(true){const item:JsonValue=JSON.parseValue(cursor.read(text));decoded.push(decodeIrRuntimeContract(item));if(cursor.take(text,"]"))break;cursor.expect(text,",");}return decoded;
 }
-function streamIrTypeArray(cursor:ref<WireCursor>,text:constRef<string>):IrType[]{
- let decoded:IrType[]=[];cursor.expect(text,"[");if(cursor.take(text,"]"))return decoded;
+function streamIrTypeArray(cursor:ref<WireCursor>,text:constRef<string>):rc<IrType>[]{
+ let decoded:rc<IrType>[]=[];cursor.expect(text,"[");if(cursor.take(text,"]"))return decoded;
  while(true){const item:JsonValue=JSON.parseValue(cursor.read(text));decoded.push(decodeIrType(item));if(cursor.take(text,"]"))break;cursor.expect(text,",");}return decoded;
 }
 function streamnumberArray(cursor:ref<WireCursor>,text:constRef<string>):number[]{

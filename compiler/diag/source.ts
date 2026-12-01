@@ -3,9 +3,9 @@ import { tokenizeExpanded, LexerToken, LexerDiagnostic, LexerResult } from "../l
 import { AstNode, ParserToken, ParseResult, parseTokens, formatAst } from "../parser/index";
 
 export class SourceDiagnostic {
-  phase: string; code: string; severity: string; message: string; file: string; token: ParserToken; endToken: ParserToken;
-  generatedId: string; generatedToken: ParserToken; generatedEndToken: ParserToken;
-  constructor(phase: string, message: string, file: string, token: ParserToken) {
+  phase: string; code: string; severity: string; message: string; file: string; token: rc<ParserToken>; endToken: rc<ParserToken>;
+  generatedId: string; generatedToken: rc<ParserToken>; generatedEndToken: rc<ParserToken>;
+  constructor(phase: string, message: string, file: string, token: rc<ParserToken>) {
     this.phase = phase; this.code = phase.toUpperCase()+"_ERROR"; this.severity = "error"; this.message = message;
     const colon: number = message.indexOf(": ",0); let coded: boolean = colon > 0;
     for (let at: number = 0; at < colon; at = at+1) {
@@ -16,29 +16,29 @@ export class SourceDiagnostic {
     this.file = file; this.token = token; this.endToken = token; this.generatedId = ""; this.generatedToken = token; this.generatedEndToken = token;
   }
 }
-export function diagnosticAt(phase: string, message: string, file: string, node: AstNode): SourceDiagnostic {
+export function diagnosticAt(phase: string, message: string, file: string, node: constRef<AstNode>): SourceDiagnostic {
   let result = new SourceDiagnostic(phase,message,file,node.start); result.endToken = node.end;
   result.generatedId = node.generatedId; result.generatedToken = node.generatedStart; result.generatedEndToken = node.generatedEnd; return result;
 }
 export class SourceResult {
-  file: string; tokens: ParserToken[]; ast: ParseResult;
+  file: string; tokens: rc<ParserToken>[]; ast: ParseResult;
   diagnostics: SourceDiagnostic[]; parsed: boolean; success: boolean;
-  constructor(file: string, tokens: ParserToken[], ast: ParseResult, diagnostics: SourceDiagnostic[], parsed: boolean) {
+  constructor(file: string, tokens: rc<ParserToken>[], ast: ParseResult, diagnostics: SourceDiagnostic[], parsed: boolean) {
     this.file = file; this.tokens = tokens; this.ast = ast; this.diagnostics = diagnostics;
     this.parsed = parsed; this.success = diagnostics.length == 0;
   }
 }
-function parserToken(token: LexerToken): ParserToken {
+function parserToken(token: LexerToken): rc<ParserToken> {
   return new ParserToken(token.kind, token.lexeme, token.offset, token.line, token.column,
     token.endOffset, token.endLine, token.endColumn);
 }
-function errorToken(diagnostic: LexerDiagnostic): ParserToken {
+function errorToken(diagnostic: LexerDiagnostic): rc<ParserToken> {
   return new ParserToken("error", "", diagnostic.offset, diagnostic.line, diagnostic.column,
     diagnostic.endOffset, diagnostic.endLine, diagnostic.endColumn);
 }
 export function parseSource(source: string, file: string = "<input>"): SourceResult {
   const lexical: LexerResult = tokenizeExpanded(source);
-  let tokens: ParserToken[] = [];
+  let tokens: rc<ParserToken>[] = [];
   for (const token of lexical.tokens) tokens.push(parserToken(token));
   let diagnostics: SourceDiagnostic[] = [];
   for (const diagnostic of lexical.diagnostics) diagnostics.push(new SourceDiagnostic("lexer", diagnostic.message, file, errorToken(diagnostic)));
@@ -71,11 +71,11 @@ export function quoteSource(text: string): string {
 function positionSource(offset: number, line: number, column: number): string {
   return "{\"offset\":" + numberToString(offset) + ",\"line\":" + numberToString(line) + ",\"column\":" + numberToString(column) + "}";
 }
-function spanSource(token: ParserToken): string {
+function spanSource(token: rc<ParserToken>): string {
   return "{\"start\":" + positionSource(token.offset, token.line, token.column)
     + ",\"end\":" + positionSource(token.endOffset, token.endLine, token.endColumn) + "}";
 }
-function diagnosticSpan(start: ParserToken, end: ParserToken): string {
+function diagnosticSpan(start: rc<ParserToken>, end: rc<ParserToken>): string {
   return "{\"start\":"+positionSource(start.offset,start.line,start.column)+",\"end\":"+positionSource(end.endOffset,end.endLine,end.endColumn)+"}";
 }
 // One public wire contract for every source/project diagnostic. Flat coordinates

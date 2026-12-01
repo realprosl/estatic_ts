@@ -1,7 +1,7 @@
 import { catalogArg, catalogVariant, SourceDiagnostic, SourceResult, quoteSource, formatSource, formatDiagnostic } from "../diag/index";
 import { normalizePath, pathDirectory } from "estatic:path";
 import { progressDetail, canonicalFile, readSnapshot, environment } from "../platform/index";
-import { AttributeKind, NodeKind, nodeKindName, ParserToken, AstNode, ParseResult } from "../parser/index";
+import { AttributeKind, NodeKind, nodeKindName, ParserToken, AstNode, ParseResult, copyNode } from "../parser/index";
 import { SyntaxCache, CachedSource, FileRecord } from "./syntax-cache";
 
 export class PathAlias {
@@ -20,20 +20,21 @@ export class LoaderOptions {
 }
 export class ModuleRequest {
   specifier: string; node: number; kind: string; typeOnly: boolean; dependency: string;
-  constructor(node: AstNode, nodeIndex: number) {
+  constructor(node: constRef<AstNode>, nodeIndex: number) {
     this.specifier = node.get(AttributeKind.Source); this.node = nodeIndex; this.kind = nodeKindName(node.kind);
     this.typeOnly = node.get(AttributeKind.TypeOnly) == "true"; this.dependency = "";
   }
 }
 export class LoadedFile {
-  file: string; cached: CachedSource; requests: ModuleRequest[]; dependencies: string[]; state: number; cursor: number;
-  constructor(file: string, cached: CachedSource) {
-    this.file = file; this.cached = cached; this.requests = []; this.dependencies = []; this.state = 1; this.cursor = 0;
+  // El árbol se comparte entre las copias del grafo (rc): para modificarlo, ownModule.
+  file: string; cached: rc<CachedSource>; requests: ModuleRequest[]; dependencies: string[]; state: number; cursor: number; owner: number;
+  constructor(file: string, cached: rc<CachedSource>) {
+    this.file = file; this.cached = cached; this.requests = []; this.dependencies = []; this.state = 1; this.cursor = 0; this.owner = 0;
     if (cached.result.success) {
       // Only direct program declarations create graph edges. Symbol aliases stay
       // in the syntax arena for the later binder; type-only edges still load.
       for (const edge of cached.result.ast.nodes[cached.result.ast.root].edges) {
-        const node: AstNode = cached.result.ast.nodes[edge.node];
+        const node: rc<AstNode> = cached.result.ast.nodes[edge.node];
         if (node.kind == NodeKind.ImportDeclaration || node.kind == NodeKind.ExportNamedDeclaration || node.kind == NodeKind.ExportAllDeclaration) {
           let hasSource: boolean = false;
           for (const attr of node.attributes) { if (attr.name == AttributeKind.Source) hasSource = true; }
@@ -44,18 +45,34 @@ export class LoadedFile {
   }
 }
 export class GeneratedSource {
-  id: string; module: number; call: number; generatorModule: number; generator: number; parentId: string; source: string; start: ParserToken; end: ParserToken;
-  constructor(id: string, module: number, call: number, generatorModule: number, generator: number, parentId: string, source: string, start: ParserToken, end: ParserToken) {
+  id: string; module: number; call: number; generatorModule: number; generator: number; parentId: string; source: string; start: rc<ParserToken>; end: rc<ParserToken>;
+  constructor(id: string, module: number, call: number, generatorModule: number, generator: number, parentId: string, source: string, start: rc<ParserToken>, end: rc<ParserToken>) {
     this.id = id; this.module = module; this.call = call; this.generatorModule = generatorModule; this.generator = generator; this.parentId = parentId; this.source = source; this.start = start; this.end = end;
   }
 }
 export class ModuleGraph {
-  generatedSources: GeneratedSource[]; entry: string; modules: LoadedFile[]; diagnostics: SourceDiagnostic[]; hits: number; misses: number; writes: number; success: boolean; prelude: string[]; analysisCache: string; analysisKey: string;
+  owner: number; generatedSources: GeneratedSource[]; entry: string; modules: LoadedFile[]; diagnostics: SourceDiagnostic[]; hits: number; misses: number; writes: number; success: boolean; prelude: string[]; analysisCache: string; analysisKey: string;
   constructor(entry: string) {
-    this.analysisCache = ""; this.analysisKey = ""; this.generatedSources = []; this.entry = entry; this.modules = []; this.diagnostics = []; this.hits = 0; this.misses = 0; this.writes = 0; this.success = true; this.prelude = [];
+    this.owner = 0; this.analysisCache = ""; this.analysisKey = ""; this.generatedSources = []; this.entry = entry; this.modules = []; this.diagnostics = []; this.hits = 0; this.misses = 0; this.writes = 0; this.success = true; this.prelude = [];
   }
 }
-export function originToken(): ParserToken { return new ParserToken("", "", 0, 1, 1, 0, 1, 1); }
+// Copia propia del árbol de un módulo. Las copias de un grafo comparten los
+// árboles (#344): la fase que vaya a modificarlos toma antes su copia del grafo
+// con claimGraph, y cada árbol con ownModule (que lo copia la primera vez).
+let lastOwner: number = 0;
+export function claimGraph(graph: ref<ModuleGraph>): void { lastOwner = lastOwner + 1; graph.owner = lastOwner; }
+export function ownModule(graph: ref<ModuleGraph>, module: number): void {
+  if (graph.modules[module].owner == graph.owner) return;
+  graph.modules[module].owner = graph.owner;
+  const reused: boolean = graph.modules[module].cached.reused;
+  graph.modules[module].cached = new CachedSource(graph.modules[module].cached.result, graph.modules[module].cached.record, reused);
+}
+// Antes de cambiar un nodo del grafo: lo sustituye por una copia propia.
+export function ownNode(graph: ref<ModuleGraph>, module: number, id: number): void {
+  ownModule(graph, module);
+  graph.modules[module].cached.result.ast.nodes[id] = copyNode(graph.modules[module].cached.result.ast.nodes[id]);
+}
+export function originToken(): rc<ParserToken> { return new ParserToken("", "", 0, 1, 1, 0, 1, 1); }
 function hasExtension(file: string): boolean {
   let base: number = 0; let dot: number = -1;
   for (let i: number = 0; i < file.length; i = i + 1) {
@@ -110,17 +127,17 @@ export function readModule(file: string, graph: ref<ModuleGraph>, cache: ref<Syn
     if (error != "") {
       graph.diagnostics.push(new SourceDiagnostic("loader", error, file, originToken()));
       // No failed I/O or partial read may enter the syntax cache.
-      let failed: CachedSource = new CachedSource(new SourceResult(file, [], new ParseResult(-1, [], []), [], false), new FileRecord(file, "", "", ""), false);
+      let failed: rc<CachedSource> = new CachedSource(new SourceResult(file, [], new ParseResult(-1, [], []), [], false), new FileRecord(file, "", "", ""), false);
       failed.record.syntax = ""; failed.result.success = false;
       return new LoadedFile(file, failed);
     }
     const after: string = snapshot[3];
     if (before == "" || before != after) {
       graph.diagnostics.push(new SourceDiagnostic("loader", "El archivo cambió durante la lectura; vuelve a intentarlo", file, originToken()));
-      let unstable: CachedSource = new CachedSource(new SourceResult(file, [], new ParseResult(-1, [], []), [], false), new FileRecord(file, "", "", ""), false);
+      let unstable: rc<CachedSource> = new CachedSource(new SourceResult(file, [], new ParseResult(-1, [], []), [], false), new FileRecord(file, "", "", ""), false);
       unstable.record.syntax = ""; unstable.result.success = false; return new LoadedFile(file, unstable);
     }
-    const cached: CachedSource = cache.getOrParseModule(file, source, after);
+    const cached: rc<CachedSource> = cache.getOrParseModule(file, source, after);
     for (const diagnostic of cached.result.diagnostics) graph.diagnostics.push(diagnostic);
     return new LoadedFile(file, cached);
   }
@@ -170,7 +187,7 @@ export class ModuleLoader {
         // Deliberately re-probe paths each load: new higher-priority candidates,
         // removals, aliases, roots and symlinks invalidate routes, never syntax.
         const dependency: string = resolveRequest(discovered[index].file, request.specifier, this.options);
-        const token: ParserToken = discovered[index].cached.result.ast.nodes[request.node].start;
+        const token: rc<ParserToken> = discovered[index].cached.result.ast.nodes[request.node].start;
         if (dependency == "") {
           graph.diagnostics.push(new SourceDiagnostic("resolver", "E2101: No se encuentra el módulo '" + request.specifier + "'" + (request.specifier.startsWith(".") ? "\nayuda: la ruta es relativa a este fichero; comprueba el nombre (si no lleva extensión, se prueban .ts y .ets)" : "\nayuda: los imports sin './' se buscan en las raíces y alias de estatic.config.json" + catalogVariant("raiz")) + catalogArg("modulo", request.specifier), discovered[index].file, token));
         } else {

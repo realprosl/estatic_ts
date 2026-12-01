@@ -47,6 +47,8 @@ export class HeaderSet {
 }
 const recordKinds:string[]=["record","interface","intersection","variant"];
 const sumKinds:string[]=["sum","union"];
+const comparisons:string[]=["==","!=","<",">","<=",">="];
+const arithmetic:string[]=["+","-","*","/","%","&","|","^","<<",">>"];
 const ops:string[]=["yield","constant","load","store","address","move","borrow","dropRemaining","aggregate","record","property","extractIndex","emptyRecord","collection","isPresent","unwrap","typeTag","typeTest","iterator","iterHasNext","iterNext","some","result","variant","convert","unary","binary","dropFrame","resume","endBorrow","own","dropValue","none","closure","callIndirect","call","taskCreate","runtimeCall","interfaceCall","intrinsic","backendEscape"];
 
 /** A pure consumer of verified ets-ir-2. It never consults or reconstructs ASTs. */
@@ -55,7 +57,8 @@ export class IrCppGenerator {
   backends:RuntimeBackends;
   processIo:boolean;
   project:IrProject;
-  consuming:number[];cppGenerators:number[];layoutDone:number[];layoutActive:number[];layoutOutput:string[];
+  // inlined[v]: expresión C++ que sustituye al temporal v ("" si se materializa).
+  inlined:string[];consuming:number[];cppGenerators:number[];layoutDone:number[];layoutActive:number[];layoutOutput:string[];
   // Nombres C++ estables (#192): función, tipo y global se nombran por su
   // identidad (symbolId, firma, sustituciones) y no por su posición en el
   // programa. Así una unidad no cambia porque otro módulo gane o pierda
@@ -64,7 +67,7 @@ export class IrCppGenerator {
   // Paso 3b: carpetas de librerías y, para separarlas, qué cabeceras usó cada
   // tipo emitido (layoutIds/layoutHeaders, paralelos a layoutOutput) y cada función.
   libraryRoots:string[];layoutIds:number[];layoutHeaders:string[][];functionHeaders:string[][];
-  constructor(project: IrProject) { this.project=project;this.headers=new HeaderSet();this.links=[];this.backends=new RuntimeBackends();this.processIo=false;this.consuming=[];this.cppGenerators=[];this.layoutDone=[];this.layoutActive=[];this.layoutOutput=[];this.functionNames=[];this.typeNames=[];this.globalNames=[];this.usedNames = new Map<string,number>(); this.stableIds = new Map<string,string>();this.libraryRoots=[];this.layoutIds=[];this.layoutHeaders=[];this.functionHeaders=[];this.assignNames(); }
+  constructor(project: IrProject) { this.project=project;this.headers=new HeaderSet();this.links=[];this.backends=new RuntimeBackends();this.processIo=false;this.inlined=[];this.consuming=[];this.cppGenerators=[];this.layoutDone=[];this.layoutActive=[];this.layoutOutput=[];this.functionNames=[];this.typeNames=[];this.globalNames=[];this.usedNames = new Map<string,number>(); this.stableIds = new Map<string,string>();this.libraryRoots=[];this.layoutIds=[];this.layoutHeaders=[];this.functionHeaders=[];this.assignNames(); }
   // Los tipos del IR nombran las clases por su sid ("#123"), que cambia en
   // cuanto se añade una declaración en cualquier módulo. Para que los nombres
   // C++ (y con ellos las unidades y la caché de objetos) no cambien por un
@@ -85,11 +88,12 @@ export class IrCppGenerator {
   assignNames():void{
     this.stableIds=new Map<string,string>();
     for(let k:number=0;k<this.project.types.length&&k<this.project.typeDefinitions.length;k=k+1){const text:string=this.project.types[k];if(text.startsWith("#")&&text.length>1&&this.project.typeDefinitions[k].symbolId!=""){let digits:boolean=true;for(let at:number=1;at<text.length;at=at+1){const c:number=text.charCodeAt(at);if(c<48||c>57)digits=false;}if(digits)this.stableIds.set(text,this.project.typeDefinitions[k].symbolId);}}
-    // Acceso directo a los campos: copiar un IrFunction entero copiaría su cuerpo.
+    // substitutionFrom no entra: son los parámetros de tipo de symbol, con sids que
+    // cambian al editar cualquier módulo (y recompilaban unidades sin cambios, #344).
     for(let k:number=0;k<this.project.functions.length;k=k+1){
       const symbol:string=this.project.functions[k].symbolId;const name:string=this.project.functions[k].name;
       const location:string=symbol==""?this.project.functions[k].source.moduleId+"@"+numberToString(this.project.functions[k].source.start):"";
-      const key:string=symbol+"|"+name+"|"+this.canonicalType(this.project.functions[k].signature)+"|"+this.canonicalType(this.project.functions[k].substitutionFrom.join(","))+"|"+this.canonicalType(this.project.functions[k].substitutionTo.join(","))+"|"+location;
+      const key:string=symbol+"|"+name+"|"+this.canonicalType(this.project.functions[k].signature)+"|"+this.canonicalType(this.project.functions[k].substitutionTo.join(","))+"|"+location;
       const named:string=this.stableName("ir_f",name,key);this.functionNames.push(named);
     }
     for(let k:number=0;k<this.project.typeDefinitions.length;k=k+1){
@@ -113,8 +117,8 @@ export class IrCppGenerator {
   functionName(id:number):string{return id>=0&&id<this.functionNames.length?this.functionNames[id]:"ir_f"+numberToString(id);}
   typeName(id:number):string{return id>=0&&id<this.typeNames.length?this.typeNames[id]:"ir_t"+numberToString(id);}
   globalName(id:number):string{return id>=0&&id<this.globalNames.length?this.globalNames[id]:"ir_g"+numberToString(id);}
-  fail(message:string,source:IrSource=new IrSource("","","",-1,0,0)):string{printError("IR_CPP_UNSUPPORTED: "+source.file+":"+numberToString(source.start)+": "+message);exitProcess(1);return "";}
-  shape(id:number):IrType{if(id<0||id>=this.project.typeDefinitions.length)this.fail("Tipo IR inexistente: "+numberToString(id));return this.project.typeDefinitions[id];}
+  fail(message:string,source:rc<IrSource>=new IrSource("","","",-1,0,0)):string{printError("IR_CPP_UNSUPPORTED: "+source.file+":"+numberToString(source.start)+": "+message);exitProcess(1);return "";}
+  shape(id:number):rc<IrType>{if(id<0||id>=this.project.typeDefinitions.length)this.fail("Tipo IR inexistente: "+numberToString(id));return this.project.typeDefinitions[id];}
   cppTypeId(id: number): string {
     const s=this.shape(id);const  a=s.arguments;
     if(recordKinds.includes(s.kind)||sumKinds.includes(s.kind))return `${this.typeName(id)}`;
@@ -411,6 +415,7 @@ const branches=_cppLoop5Result.join("");
   }
   operand(f:constRef<IrFunction>,i:constRef<IrInstruction>,k:number,consume:boolean=true):string {
     const value=i.operands[k];const  typeId=f.values[value];if(typeId<0)this.fail("Operando IR inexistente",i.source);
+    if(value<this.inlined.length&&this.inlined[value]!="")return this.inlined[value];
     return `v${value}.${consume&&(this.shape(typeId).resource||this.consuming.includes(value))?"take":"get"}()`;
   }
   callback(f:constRef<IrFunction>,i:constRef<IrInstruction>,k:number):string {
@@ -705,7 +710,7 @@ value=`${i.text}(${_cppLoop31Result.join(",")})`;}}break;
     let found:number=-1;let at:number=-1;
     for(let k:number=0;k<f.blocks.length&&found<0;k=k+1)for(let n:number=0;n<f.blocks[k].instructions.length;n=n+1)if(f.blocks[k].instructions[n].result==value){found=k;at=n;}
     if(found<0)return "";
-    const definition:IrInstruction=f.blocks[found].instructions[at];
+    const definition:rc<IrInstruction>=f.blocks[found].instructions[at];
     if(definition.op!="aggregate"||this.shape(definition.typeId).kind!="array")return "";
     if(definition.operands.length==0)return "[]";
     if(definition.operands.length>6)return "";
@@ -715,7 +720,7 @@ value=`${i.text}(${_cppLoop31Result.join(",")})`;}}break;
       let item:number=-1;let place:number=-1;
       for(let b:number=0;b<f.blocks.length&&item<0;b=b+1)for(let n:number=0;n<f.blocks[b].instructions.length;n=n+1)if(f.blocks[b].instructions[n].result==definition.operands[k]){item=b;place=n;}
       if(item<0)return "";
-      const element:IrInstruction=f.blocks[item].instructions[place];
+      const element:rc<IrInstruction>=f.blocks[item].instructions[place];
       if(element.op!="constant")return "";
       const kind:string=this.project.types[element.typeId];
       if(kind=="string")entries.push(inspectString(element.text));
@@ -758,7 +763,7 @@ return sumKinds.includes(s.kind)&&_cppLoop52Result;}
     if(["ptr","constPtr","rc","constRc"].includes(s.kind))return `(${value}).get()`;
     if(s.numericKind=="integer"&&s.bits==8)return `static_cast<int>(${value})`;return value;
   }
-  findDefinition(f:constRef<IrFunction>,value:number):IrInstruction {for(const b of f.blocks)for(const i of b.instructions)if(i.result==value)return i;this.fail("Temporal sin definición",f.source);return new IrInstruction("",-1,-1,f.source);}
+  findDefinition(f:constRef<IrFunction>,value:number):rc<IrInstruction> {for(const b of f.blocks)for(const i of b.instructions)if(i.result==value)return i;this.fail("Temporal sin definición",f.source);return new IrInstruction("",-1,-1,f.source);}
   signature(f:constRef<IrFunction>,index:number):string {
     const ret=f.asynchronous&&!["Promise","AsyncGenerator"].includes(this.shape(f.returns).kind)?`ets::Task<${this.cppTypeId(f.bodyReturns)}>`:this.cppTypeId(f.returns);
     if(f.asynchronous){this.headers.add("runtime/ets_async.hpp");this.backends.libuv=true;}
@@ -798,6 +803,54 @@ const matches=_cppLoop15Result;
     if(f.asynchronous||f.captureTypes.length!=0)this.fail("@cpp_native does not support async or captures",f.source);
     return symbol;
   }
+  // Escalares y strings, que se pueden leer del sitio sin copiarlos a un temporal.
+  plainType(id:number):boolean{return this.project.types[id]=="string"||this.project.types[id]=="boolean"||this.numeric(id);}
+  // Un literal usado una sola vez; los strings, como string_view (sin construirlos).
+  inlineLiteral(i:constRef<IrInstruction>):string{
+    const text:string=this.literal(i.text,i.typeId);
+    return text.startsWith("std::string(")?"std::string_view("+text.slice(12,text.length):text;
+  }
+  // Temporales que no hace falta materializar (#344): las constantes de una
+  // comparación u operación numérica, las lecturas inmediatamente anteriores a
+  // ella (entre ambas no puede cambiar nada) y las listas de literales de
+  // `[...].includes(x)`. Solo con un único uso y en el mismo bloque.
+  planInlining(f:constRef<IrFunction>,uses:constRef<number[]>,blocks:constRef<number[]>,positions:constRef<number[]>):void{
+    this.inlined=[];for(let value:number=0;value<f.values.length;value=value+1)this.inlined.push("");
+    for(let b:number=0;b<f.blocks.length;b=b+1)for(let at:number=0;at<f.blocks[b].instructions.length;at=at+1){
+      const i:rc<IrInstruction>=f.blocks[b].instructions[at];if(i.result<0||i.operands.length!=2)continue;
+      const left:number=i.operands[0];const right:number=i.operands[1];
+      if(i.op=="binary"){
+        const compares:boolean=comparisons.includes(i.text);
+        if(!compares&&!(arithmetic.includes(i.text)&&this.numeric(i.typeId)))continue;
+        if(!this.literalElement(f.values[left])||!this.literalElement(f.values[right]))continue;
+        const text:boolean=this.project.types[f.values[left]]=="string"||this.project.types[f.values[right]]=="string";
+        if(text&&(!compares||this.project.types[f.values[left]]!=this.project.types[f.values[right]]))continue;
+        for(const value of i.operands)if(uses[value]==1&&blocks[value]==b&&this.inlined[value]==""){
+          const source:rc<IrInstruction>=f.blocks[b].instructions[positions[value]];
+          if(source.op=="constant"&&this.literalElement(source.typeId)&&!(text&&uses[left]==1&&uses[right]==1&&blocks[left]==b&&blocks[right]==b&&value==right&&f.blocks[b].instructions[positions[left]].op=="constant"))this.inlined[value]=this.inlineLiteral(source);
+        }
+      }else if(i.op=="runtimeCall"&&i.contract>=0&&this.project.runtimeContracts[i.contract].name=="array.includes"){
+        if(uses[left]!=1||blocks[left]!=b)continue;
+        const list:rc<IrInstruction>=f.blocks[b].instructions[positions[left]];
+        if(list.op!="aggregate"||this.shape(list.typeId).kind!="array"||list.operands.length==0||list.operands.length>24||list.names.includes("spread"))continue;
+        let tests:string[]=[];
+        for(const item of list.operands)if(uses[item]==1&&blocks[item]==b&&f.blocks[b].instructions[positions[item]].op=="constant"&&this.literalElement(f.values[item]))tests.push("x=="+this.inlineLiteral(f.blocks[b].instructions[positions[item]]));
+        if(tests.length!=list.operands.length)continue;
+        for(const item of list.operands)this.inlined[item]="/**/";
+        this.inlined[left]="[](const auto& x){return "+tests.join("||")+";}";
+      }else continue;
+      // Lecturas pegadas a la operación.
+      for(let previous:number=at-1;previous>=0;previous=previous-1){
+        const before:rc<IrInstruction>=f.blocks[b].instructions[previous];
+        if(before.op=="endBorrow"||(before.result>=0&&this.inlined[before.result]!=""&&before.op!="load"))continue;
+        if(before.op!="load"||before.result<0||uses[before.result]!=1||!i.operands.includes(before.result)||before.place<0||this.inlined[before.result]!="")break;
+        if(!this.literalElement(before.typeId))break;
+        if(f.places[before.place].kind=="index"&&this.project.types[f.places[f.places[before.place].base].typeId]=="string")break;
+        this.inlined[before.result]=this.place(f,before.place)+".get()";
+      }
+    }
+  }
+  literalElement(id:number):boolean{const kind:string=this.shape(id).kind;return this.plainType(id)||kind=="enum";}
   functionBody(f:constRef<IrFunction>,index:number):string {
     const native=this.nativeBinding(f);
     if(native!="") {
@@ -813,33 +866,27 @@ const call=native+"("+_cppLoop57Result.join(",")+")";
     }
     
 let _cppLoop17Result:string[]=[];
-const _cppLoop17Input:IrPlace[]=f.places;
+const _cppLoop17Input:rc<IrPlace>[]=f.places;
 for(let k:number=0;k<_cppLoop17Input.length;k=k+1){
-const p:IrPlace=_cppLoop17Input[k];
+const p:rc<IrPlace>=_cppLoop17Input[k];
 {const _cppLoop17Part:string[]=p.kind=="local"&&p.global<0?[`ets::ir::Slot<${this.cppTypeId(p.typeId)}> p${k};`]:[];for(const _cppLoop17Item of _cppLoop17Part)_cppLoop17Result.push(_cppLoop17Item);continue;}
 }
 const locals=_cppLoop17Result;
     
-let _cppLoop35Result:string[]=[];
-const _cppLoop35Input:number[]=f.values;
-for(let k:number=0;k<_cppLoop35Input.length;k=k+1){
-const t:number=_cppLoop35Input[k];
-_cppLoop35Result.push(`ets::ir::Slot<${this.cppTypeId(t)}> v${k};`);continue;
-}
-let values=_cppLoop35Result;
+
     
 let _cppLoop11Result:string[]=[];
-const _cppLoop11Input:IrBlock[]=f.blocks;
+const _cppLoop11Input:rc<IrBlock>[]=f.blocks;
 for(let k:number=0;k<_cppLoop11Input.length;k=k+1){
-const b:IrBlock=_cppLoop11Input[k];
+const b:rc<IrBlock>=_cppLoop11Input[k];
 {const _cppLoop11Part:string[]=b.terminator=="suspend"&&this.project.types[this.shape(f.values[b.value]).arguments[0]]!="void"?[`ets::ir::Slot<${this.cppTypeId(this.shape(f.values[b.value]).arguments[0])}> await${k};`]:[];for(const _cppLoop11Item of _cppLoop11Part)_cppLoop11Result.push(_cppLoop11Item);continue;}
 }
 const awaited=_cppLoop11Result;
     let parameter=0;
 let _cppLoop4Result:string[]=[];
-const _cppLoop4Input:IrPlace[]=f.places;
+const _cppLoop4Input:rc<IrPlace>[]=f.places;
 for(let k:number=0;k<_cppLoop4Input.length;k=k+1){
-const p:IrPlace=_cppLoop4Input[k];
+const p:rc<IrPlace>=_cppLoop4Input[k];
 
       if(!p.parameter){const _cppLoop4Part:string[]=[];for(const _cppLoop4Item of _cppLoop4Part)_cppLoop4Result.push(_cppLoop4Item);continue;}
       // Un parámetro prestado llega a la firma como `T&`/`const T&`; el slot
@@ -862,17 +909,26 @@ const initialize=_cppLoop4Result;
     }
     for(const place of f.places)if(place.index>=0)uses[place.index]+=1;
     for(const value of f.frameValues)uses[value]+=1;
+    this.planInlining(f,uses,definitionBlocks,definitionPositions);
+let _cppLoop35Result:string[]=[];
+const _cppLoop35Input:number[]=f.values;
+for(let k:number=0;k<_cppLoop35Input.length;k=k+1){
+const t:number=_cppLoop35Input[k];
+if(this.inlined[k]=="")_cppLoop35Result.push(`ets::ir::Slot<${this.cppTypeId(t)}> v${k};`);continue;
+}
+let values=_cppLoop35Result;
 let _cppLoop1Result:string[]=[];
-const _cppLoop1Input:IrBlock[]=f.blocks;
+const _cppLoop1Input:rc<IrBlock>[]=f.blocks;
 for(let k:number=0;k<_cppLoop1Input.length;k=k+1){
-const b:IrBlock=_cppLoop1Input[k];
+const b:rc<IrBlock>=_cppLoop1Input[k];
 
       
 let _cppLoop58Result:string[]=[];
-const _cppLoop58Input:IrInstruction[]=b.instructions;
+const _cppLoop58Input:rc<IrInstruction>[]=b.instructions;
 for(let _cppLoop58Index:number=0;_cppLoop58Index<_cppLoop58Input.length;_cppLoop58Index=_cppLoop58Index+1){
-const i:IrInstruction=_cppLoop58Input[_cppLoop58Index];
+const i:rc<IrInstruction>=_cppLoop58Input[_cppLoop58Index];
 this.consuming=[];
+if(i.result>=0&&this.inlined[i.result]!="")continue;
 // A temporary defined earlier in this straight-line block and used only here
 // can transfer its owned storage into a by-value call argument. Borrowed
 // formals still use get(), so references keep their original referents.
@@ -884,7 +940,7 @@ if(i.op=="store"&&i.operands.length==1&&uses[i.operands[0]]==1&&previous>=0&&_cp
  _cppLoop58Result.push(this.place(f,i.place)+".set(v"+numberToString(i.operands[0])+".take());");continue;
 }
 if(i.op=="load"&&i.result>=0&&uses[i.result]==1&&i.place>=0&&f.places[i.place].kind!="index"&&_cppLoop58Index+1<_cppLoop58Input.length){
- const next:IrInstruction=_cppLoop58Input[_cppLoop58Index+1];
+ const next:rc<IrInstruction>=_cppLoop58Input[_cppLoop58Index+1];
  const kind:string=this.shape(i.typeId).kind;
  if(next.op=="property"&&["length","size"].includes(next.text)&&next.operands.length==1&&next.operands[0]==i.result&&(kind=="array"||kind=="fixedArray"||this.project.types[i.typeId]=="string")){
   _cppLoop58Result.push("v"+numberToString(next.result)+".set(static_cast<double>(("+this.place(f,i.place)+".get()).size()));");
@@ -997,9 +1053,9 @@ if(s.methods.length!=s.methodTypes.length||!_cppLoop42Result)this.fail("Tabla de
 let _cppLoop21Result:boolean=true;
 
 let _cppLoop73Result:number[]=[];
-const _cppLoop73Input:IrPlace[]=f.places;
+const _cppLoop73Input:rc<IrPlace>[]=f.places;
 for(let _cppLoop73Index:number=0;_cppLoop73Index<_cppLoop73Input.length;_cppLoop73Index=_cppLoop73Index+1){
-const x:IrPlace=_cppLoop73Input[_cppLoop73Index];
+const x:rc<IrPlace>=_cppLoop73Input[_cppLoop73Index];
 _cppLoop73Result.push(x.typeId);continue;
 }
 const _cppLoop21Input:number[]=[f.returns,f.bodyReturns,...f.parameterTypes,...f.values,..._cppLoop73Result];
@@ -1250,7 +1306,7 @@ return `(${receiver}).${method=="delete"?"removeKey":method}(${_cppLoop49Result.
     if(method=="every")return `ets_every_vec(${receiver},${this.callback(f,i,i.operands.length-1)})`;
     if(method=="find")return `ets_find_vec(${receiver},${this.callback(f,i,i.operands.length-1)})`;
     if(method=="slice")return `ets_slice_vec(${receiver},${this.operand(f,i,1)},${i.operands.length>2?this.operand(f,i,2):`static_cast<int>((${receiver}).size())`})`;
-    if(method=="includes")return i.operands.length>2?`ets_includes_from_vec<${E}>(${receiver},${this.operand(f,i,1)},${this.operand(f,i,2)})`:`ets_includes_vec(${receiver},${this.operand(f,i,1)})`;
+    if(method=="includes")return i.operands.length>2?`ets_includes_from_vec<${E}>(${receiver},${this.operand(f,i,1)},${this.operand(f,i,2)})`:(this.inlined[i.operands[0]]!=""?`(${this.inlined[i.operands[0]]})(${this.operand(f,i,1)})`:`ets_includes_vec(${receiver},${this.operand(f,i,1)})`);
     if(method=="join")return i.operands.length>1?`ets_join_vec(${receiver},${this.operand(f,i,1)})`:`ets_join_vec(${receiver})`;
     if(method=="concat"){
 let _cppLoop38Result:string[]=[];
@@ -1277,17 +1333,17 @@ return `ets_concat_vec<${E}>({${_cppLoop38Result.join(",")}})`;}
    if(a.arguments.length!=0)this.fail("@cppgen: anotación no admite argumentos",a.source);
    let matched:boolean=false;
    for(let k:number=0;k<this.project.functions.length;k=k+1){
-    const f:IrFunction=this.project.functions[k];
+    const f:rc<IrFunction>=this.project.functions[k];
     if(f.source.file!=a.target.file||f.source.start!=a.target.start||f.source.moduleId!=a.target.moduleId||f.source.node!=a.target.node)continue;
     matched=true;if(this.cppGenerators.includes(k))this.fail("@cppgen duplicado",a.source);this.cppGenerators.push(k);
     if(f.asynchronous||f.captureTypes.length!=0||f.parameterTypes.length!=1||this.project.types[f.parameterTypes[0]]!="string"||this.project.types[f.returns]!="string"||f.blocks.length!=1)this.fail("@cppgen requiere identidad (code:string):string",a.source);
     const b=f.blocks[0];if(b.terminator!="return"||b.instructions.length!=1)this.fail("@cppgen: cuerpo de identidad requerido",a.source);
     const i=b.instructions[0];
     {
-let _cppLoop70Result:IrPlace[]=[];
-const _cppLoop70Input:IrPlace[]=f.places;
+let _cppLoop70Result:rc<IrPlace>[]=[];
+const _cppLoop70Input:rc<IrPlace>[]=f.places;
 for(let _cppLoop70Index:number=0;_cppLoop70Index<_cppLoop70Input.length;_cppLoop70Index=_cppLoop70Index+1){
-const p:IrPlace=_cppLoop70Input[_cppLoop70Index];
+const p:rc<IrPlace>=_cppLoop70Input[_cppLoop70Index];
 if(p.parameter){_cppLoop70Result.push(p);continue;}
 }
 if(i.op!="load"||i.result!=b.value||i.result<0||i.result>=f.values.length||f.values[i.result]!=f.returns||i.typeId!=f.returns||i.place<0||i.place>=f.places.length||!f.places[i.place].parameter||f.places[i.place].typeId!=f.returns||_cppLoop70Result.length!=1)this.fail("@cppgen: cuerpo de identidad requerido",a.source);}
@@ -1348,8 +1404,8 @@ if(i.op!="load"||i.result!=b.value||i.result<0||i.result>=f.values.length||f.val
     const mark:number=this.headers.log.length;let prototypes:string[]=[];
     // Copia local de la función: pasar this.project.functions[k] a un método que
     // modifica `this` da IR_INVALID (#195).
-    for(const k of own){const fn:IrFunction=this.project.functions[k];const text:string=this.signature(fn,k);prototypes.push(text+";");}
-    for(const k of callees)if(!own.includes(k)){const fn:IrFunction=this.project.functions[k];const text:string=this.signature(fn,k);prototypes.push(text+";");}
+    for(const k of own){const fn:rc<IrFunction>=this.project.functions[k];const text:string=this.signature(fn,k);prototypes.push(text+";");}
+    for(const k of callees)if(!own.includes(k)){const fn:rc<IrFunction>=this.project.functions[k];const text:string=this.signature(fn,k);prototypes.push(text+";");}
     let externs:string[]=[];for(const g of globalsUsed)externs.push(`extern ets::ir::Slot<${this.cppTypeId(this.project.globals[g].typeId)}> ${this.globalName(g)};`);
     for(let k:number=mark;k<this.headers.log.length;k=k+1)if(!used.includes(this.headers.log[k]))used.push(this.headers.log[k]);
     let typeNames:string[]=[];let typeTexts:string[]=[];
@@ -1377,9 +1433,9 @@ if(i.op!="load"||i.result!=b.value||i.result<0||i.result>=f.values.length||f.val
     if(this.project.types.length!=this.project.typeDefinitions.length)this.fail("Tablas de tipos incompletas");
     for(const f of this.project.functions){
 let _cppLoop74Result:number[]=[];
-const _cppLoop74Input:IrPlace[]=f.places;
+const _cppLoop74Input:rc<IrPlace>[]=f.places;
 for(let _cppLoop74Index:number=0;_cppLoop74Index<_cppLoop74Input.length;_cppLoop74Index=_cppLoop74Index+1){
-const p:IrPlace=_cppLoop74Input[_cppLoop74Index];
+const p:rc<IrPlace>=_cppLoop74Input[_cppLoop74Index];
 _cppLoop74Result.push(p.typeId);continue;
 }
 for(const t of [...f.values,...f.parameterTypes,..._cppLoop74Result])if(this.shape(t).kind=="parameter")this.fail("Parámetro genérico sin especializar en código ejecutable",f.source);}
@@ -1391,24 +1447,24 @@ for(const t of [...f.values,...f.parameterTypes,..._cppLoop74Result])if(this.sha
     }
     const declarations=this.declarations();
 let _cppLoop39Result:string[]=[];
-const _cppLoop39Input:IrFunction[]=this.project.functions;
+const _cppLoop39Input:rc<IrFunction>[]=this.project.functions;
 for(let k:number=0;k<_cppLoop39Input.length;k=k+1){
-const f:IrFunction=_cppLoop39Input[k];
+const f:rc<IrFunction>=_cppLoop39Input[k];
 _cppLoop39Result.push(this.signature(f,k)+";");continue;
 }
 const prototypes=_cppLoop39Result;
 let _cppLoop41Result:string[]=[];
-const _cppLoop41Input:IrFunction[]=this.project.functions;
+const _cppLoop41Input:rc<IrFunction>[]=this.project.functions;
 for(let k:number=0;k<_cppLoop41Input.length;k=k+1){
-const f:IrFunction=_cppLoop41Input[k];
+const f:rc<IrFunction>=_cppLoop41Input[k];
 const bodyMark:number=this.headers.log.length;_cppLoop41Result.push(this.functionBody(f,k));const bodyHeaders:string[]=this.headers.log.slice(bodyMark,this.headers.log.length);this.functionHeaders.push(bodyHeaders);continue;
 }
 const bodies=_cppLoop41Result;
     
 let _cppLoop26Result:string[]=[];
-const _cppLoop26Input:IrPlace[]=this.project.globals;
+const _cppLoop26Input:rc<IrPlace>[]=this.project.globals;
 for(let k:number=0;k<_cppLoop26Input.length;k=k+1){
-const p:IrPlace=_cppLoop26Input[k];
+const p:rc<IrPlace>=_cppLoop26Input[k];
 _cppLoop26Result.push(`ets::ir::Slot<${this.cppTypeId(p.typeId)}> ${this.globalName(k)};`);continue;
 }
 const globals=_cppLoop26Result;
@@ -1438,17 +1494,17 @@ _cppLoop72Result.push(this.project.functions[id].asynchronous?`ets::syncWait(${t
 const main=`static int ets_program(){${_cppLoop71Result.join("")}${this.backends.libuv?"ets::defaultEventLoop.drainDetached();":""}${_cppLoop20Result?"ets::defaultEventLoop.runTimers();":""}${_cppLoop72Result.join("")}${this.processIo?"ets::runProcessIo();":""}return 0;}\nint main(int argc,char** argv){ets_argc=argc;ets_argv=argv;return ets_run_main(ets_program);}`;
     
 let _cppLoop18Result:string[]=[];
-const _cppLoop18Input:IrType[]=this.project.typeDefinitions;
+const _cppLoop18Input:rc<IrType>[]=this.project.typeDefinitions;
 for(let k:number=0;k<_cppLoop18Input.length;k=k+1){
-const s:IrType=_cppLoop18Input[k];
+const s:rc<IrType>=_cppLoop18Input[k];
 {const _cppLoop18Part:string[]=this.record(k)||sumKinds.includes(s.kind)?[`struct ${this.typeName(k)};`]:[];for(const _cppLoop18Item of _cppLoop18Part)_cppLoop18Result.push(_cppLoop18Item);continue;}
 }
 const forwards=_cppLoop18Result;
     
 let _cppLoop22Result:number[]=[];
-const _cppLoop22Input:IrType[]=this.project.typeDefinitions;
+const _cppLoop22Input:rc<IrType>[]=this.project.typeDefinitions;
 for(let k:number=0;k<_cppLoop22Input.length;k=k+1){
-const s:IrType=_cppLoop22Input[k];
+const s:rc<IrType>=_cppLoop22Input[k];
 {const _cppLoop22Part:number[]=s.kind=="variant"||sumKinds.includes(s.kind)?[k]:[];for(const _cppLoop22Item of _cppLoop22Part)_cppLoop22Result.push(_cppLoop22Item);continue;}
 }
 const printable=_cppLoop22Result;

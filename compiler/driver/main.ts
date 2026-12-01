@@ -15,7 +15,7 @@ import {nativeDependencies,nativeBindings,prepareBindings} from "./native";
 import {convertCommand} from "./convert";
 import {watchCommand,formatWatchList} from "./watch";
 import { syntaxIdentity, readSnapshot, publishRecord, canonicalFile, processors, environment, exists, readText, stdinText, writeText, hostError, launch, poll, pause, files, compilerHome, objectKeys, directories, remove, rename, now, executable, contentHash, fileMetadata, configureProgress, progressInteractive, progressStart, progressDetail, progressTick, progressFinish, progressSummary } from "../platform/index";
-import { quoteSource } from "../diag/index";
+import { quoteSource, SourceDiagnostic } from "../diag/index";
 import {renderDiagnostic,renderSummary,setDiagnosticCatalog,explainCode,diagnosticJson,setDiagnosticSource} from "./diagnostics";
 function driverError(message:string,status:number=1):void{progressFinish(false);printError(message);exitProcess(status);}
 function checkedWrite(path:string,text:string):void{if(!writeText(path,text))driverError(hostError());}
@@ -64,6 +64,21 @@ function irCacheKey(graph:ModuleGraph,options:LoaderOptions):string{
  return contentHash(text);
 }
 function irCachePath(options:LoaderOptions,entry:string):string{return options.cacheDirectory+"/ir/"+contentHash(entry)+".ir";}
+// ESTATIC_VERIFY_CACHE=1 (#344): repite el análisis sin ninguna caché y exige los
+// mismos diagnósticos y el mismo IR. Lo usa la CI y sirve para investigar un fallo.
+function verifyCachedResult(entry:string,options:LoaderOptions,ir:constRef<IrProject>):void{
+ progressDetail("Verificando el resultado de la caché");let clean:LoaderOptions=options;clean.cacheDirectory="";
+ let loader=new ModuleLoader(clean);const graph=loader.load(entry);const project=analyzeProject(graph,false);
+ let diagnostics=project.graph.diagnostics;for(const d of project.binding.diagnostics)diagnostics.push(d);for(const d of project.checked.diagnostics)diagnostics.push(d);
+ let expected=new IrProject();if(diagnostics.length==0)expected=lowerProject(project.graph,project.binding,project.checked,false);
+ publishDiagnostics(diagnostics,expected);
+ const actualText=formattedIr!=""?formattedIr:formatIr(ir);
+ if(actualText!=formatIr(expected))driverError("ESTATIC_VERIFY_CACHE: la caché da un resultado distinto del análisis completo");
+}
+// Diagnósticos del análisis como incidencias del IR, sin repetir.
+function publishDiagnostics(diagnostics:constRef<SourceDiagnostic[]>,ir:ref<IrProject>):void{
+ let seen:string[]=[];for(const d of diagnostics){const key=d.file+":"+numberToString(d.token.offset)+":"+d.code+":"+d.message;if(!seen.includes(key)){seen.push(key);ir.diagnostics.push(new IrIssue(d.code,d.message,new IrSource("","",d.file,-1,d.token.offset,d.endToken.endOffset)));}}
+}
 function sourceIr(entry:string,options:LoaderOptions,verbose:boolean,needIr:boolean):IrProject{
  const loadProfile=profileBegin();let loader=new ModuleLoader(options);const graph=loader.load(entry);profileEnd("load",loadProfile);for(let m:number=0;m<graph.modules.length;m=m+1)analyzedFiles.push(graph.modules[m].file);
  publishWatchList("");
@@ -71,11 +86,13 @@ function sourceIr(entry:string,options:LoaderOptions,verbose:boolean,needIr:bool
  if(irKey!=""){const snapshot=readSnapshot(irCachePath(options,entry));const newline=snapshot.length>=2&&snapshot[1]==""?snapshot[0].indexOf("\n"):-1;
   if(newline>0&&snapshot[0].slice(0,newline)==irKey){const cachedProfile=profileBegin();progressDetail("Sin cambios en las fuentes: se reutiliza el IR verificado");const text=snapshot[0].slice(newline+1,snapshot[0].length);
    // Solo comprobar (--check): no hace falta reconstruir el IR, basta su texto.
+   if(environment("ESTATIC_VERIFY_CACHE")=="1"){formattedIr=text;let reused=new IrProject();verifyCachedResult(entry,options,reused);}
    if(!needIr){formattedIr=text;let empty=new IrProject();empty.success=true;profileEnd("ir-cache",cachedProfile);return empty;}
    const cached=parseIrProject(text);profileEnd("ir-cache",cachedProfile);if(cached.success&&cached.diagnostics.length==0){formattedIr=text;return cached;}}}const project=analyzeProject(graph,verbose||progressInteractive());
  let diagnostics=project.graph.diagnostics;for(const d of project.binding.diagnostics)diagnostics.push(d);for(const d of project.checked.diagnostics)diagnostics.push(d);
  let ir=new IrProject();if(diagnostics.length==0){progressDetail("Generando IR verificado");ir=lowerProject(project.graph,project.binding,project.checked,verbose||progressInteractive());}
- let seen:string[]=[];for(const d of diagnostics){const key=d.file+":"+numberToString(d.token.offset)+":"+d.code+":"+d.message;if(!seen.includes(key)){seen.push(key);ir.diagnostics.push(new IrIssue(d.code,d.message,new IrSource("","",d.file,-1,d.token.offset,d.endToken.endOffset)));}}
+ publishDiagnostics(diagnostics,ir);
+ if(environment("ESTATIC_VERIFY_CACHE")=="1"&&graph.analysisCache!="")verifyCachedResult(entry,options,ir);
  if(irKey!=""&&ir.success&&ir.diagnostics.length==0){formattedIr=formatIr(ir);publishRecord(irCachePath(options,entry),irKey+"\n"+formattedIr);}
  if(jsonDiagnostics){progressFinish(ir.success&&ir.diagnostics.length==0);printJsonDiagnostics(ir);exitProcess(0);}
  if(!ir.success||ir.diagnostics.length>0){progressFinish(false);for(const d of ir.diagnostics){printError(renderDiagnostic(d.code,d.message,d.source.file,d.source.start,d.source.end));printError("");}driverError(renderSummary(ir.diagnostics.length));}return ir;

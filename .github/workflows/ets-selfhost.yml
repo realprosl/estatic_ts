@@ -137,6 +137,19 @@ jobs:
           cmp build/ets-compiler/stage2.ir.json build/ets-compiler/stage3.ir.json
       - name: Repeat paired analysis benchmark
         run: python3 scripts/benchmark-analysis.py --compiler build/ets-compiler/etsc-stage2 --output build/analysis-benchmark --repetitions 3
+      - name: Incremental rebuild of the compiler (time and identical result)
+        # #344: cambio de cuerpo, de interfaz y con error sobre compiler/: el IR y
+        # los diagnósticos con cachés son los del análisis sin ellas. Los tiempos
+        # salen como anotaciones.
+        run: |
+          status=0
+          bash scripts/incremental-compiler.sh --compiler build/ets-compiler/etsc-stage2 --out build/incremental --opt -O1 || status=$?
+          while IFS= read -r line; do echo "::notice title=Recompilación incremental::$line"; done < build/incremental/report.txt
+          for label in frio cuerpo; do
+            echo "::notice title=Fases ($label)::$(grep -o 'profile [a-z-]* wall_ms=[0-9]*' "build/incremental/$label.log" | grep -v 'effect-call-linking\|effect-propagation' | sed 's/profile //; s/wall_ms=//' | tr '\n' ';')"
+          done
+          rm -rf build/incremental/cache build/incremental/user-cache
+          exit "$status"
       - name: Report build and execution timings
         if: always()
         shell: bash

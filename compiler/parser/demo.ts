@@ -12,7 +12,7 @@ function decimal(text: string): number {
   return value;
 }
 function badTransport(): void { print("Invalid token transport"); exitProcess(2); }
-function decodeToken(record: string): ParserToken {
+function decodeToken(record: string): rc<ParserToken> {
   let values: string[] = []; let cursor: number = 0;
   for (let field: number = 0; field < 8; field = field + 1) {
     const colon: number = record.indexOf(":", cursor); if (colon <= cursor) badTransport();
@@ -24,9 +24,9 @@ function decodeToken(record: string): ParserToken {
   return new ParserToken(values[0], values[1], decimal(values[2]), decimal(values[3]), decimal(values[4]),
     decimal(values[5]), decimal(values[6]), decimal(values[7]));
 }
-function demonstrateParser(tokens: ParserToken[]): void { print(inspectAst(tokens)); }
+function demonstrateParser(tokens: rc<ParserToken>[]): void { print(inspectAst(tokens)); }
 
-let tokens: ParserToken[] = [];
+let tokens: rc<ParserToken>[] = [];
 if (argumentCount() == 2 && argument(1) == "--empty") {
   // Exercise the public empty-input contract without selecting the demo.
 } else if (argumentCount() > 1) {

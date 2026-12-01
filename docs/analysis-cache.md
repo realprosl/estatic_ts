@@ -31,13 +31,32 @@ La caché no se usa si el proyecto ya tiene errores antes de los flujos.
 
 ## Límites actuales
 
-- Los flujos de las variables globales, los efectos, el lowering y la
-  verificación de la IR siguen siendo de programa completo.
+- Los flujos de las variables globales, el binder, los tipos, los efectos, el
+  lowering y la verificación de la IR se recalculan enteros en cada análisis. Son
+  rápidos porque el AST, las tablas del binder y del checker y la IR se comparten
+  (`rc`) entre fases en vez de copiarse: analizar `compiler/` ocupa unos 0,7 GB
+  (antes, más de 5).
 - Las llamadas que el resumen de efectos no cubre se reanalizan con precisión y
   crean una dependencia de cuerpo. Es el caso de callbacks, movimientos,
   constructores, parámetros prestados y defaults con efectos.
   `ESTATIC_FLOW_CONTRACTS=1` resume las llamadas entre módulos y `=2` resume
   todas. Son modos experimentales para medir qué falta en el contrato.
+
+## Copiar antes de modificar
+
+Los nodos del AST son `rc<AstNode>` y los comparten las copias del grafo. Quien
+los cambia después del parser (tipos derivados, operadores, `@etsgen`) llama antes
+a `ownModule` u `ownNode` (`compiler/modules/loader.ts`), que sustituye el nodo por
+una copia propia. La demo del checker comprueba que el AST y el binder no cambian.
+
+## Comprobar la caché
+
+- `ESTATIC_VERIFY_CACHE=1` repite el análisis sin ninguna caché y falla si los
+  diagnósticos o la IR no son los mismos.
+- `scripts/incremental-compiler.sh --compiler ETSC` mide la recompilación de
+  `compiler/` tras un cambio de cuerpo y verifica el resultado con un cambio de
+  cuerpo, uno de interfaz y uno con error. La CI completa lo ejecuta (trabajo
+  `selfhost-O2`) y publica los tiempos como anotaciones.
 
 ## IR completo sin cambios
 

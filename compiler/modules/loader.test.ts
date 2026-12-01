@@ -100,7 +100,7 @@ test("native cache: timestamp-only changes keep syntax and refresh record metada
 });
 test("native cache: syntax identity/options mismatch invalidates disk entries",()=>{
   const f=fixture({"main.ets":""});run(f);assert.equal(run(f,["--syntax-key","changed"]).cache.misses,1);assert.equal(run(f,["--syntax-key","changed"]).cache.hits,1);
-  let bytes=readFileSync(record(f),"utf8");const index=bytes.indexOf("ets-syntax-1:");bytes=bytes.slice(0,index)+bytes.slice(index).replace("ets-syntax-1:","ets-syntax-2:");writeFileSync(record(f),bytes);assert.equal(run(f,["--syntax-key","changed"]).cache.misses,1);
+  let bytes=readFileSync(record(f),"utf8");const index=bytes.indexOf("ets-syntax-2:");bytes=bytes.slice(0,index)+bytes.slice(index).replace("ets-syntax-2:","ets-syntax-3:");writeFileSync(record(f),bytes);assert.equal(run(f,["--syntax-key","changed"]).cache.misses,1);
 });
 test("native resolver: alias and root changes reuse importer syntax and update edges",()=>{
   const f=fixture({"main.ets":'import "pkg";',"a/pkg.ets":"const a=1;","b/pkg.ets":"const b=1;"});run(f,["--root",join(f.directory,"a")]);const rootChanged=run(f,["--root",join(f.directory,"b")]);assert.equal(rootChanged.cache.hits,1);assert.equal(rootChanged.modules[0].file,join(f.directory,"b/pkg.ets"));
@@ -152,18 +152,18 @@ for(const corruption of ["identity","file","hash","root","coordinate","edge","cy
       else if(corruption==="hash")fields[3]="0".repeat(64);
       else if(corruption==="framing")fields[5]="999999999999999999999:";
       else {
-        const syntax=unpack(fields[5]);const tokens=Number(syntax[0]),rootAt=1+8*tokens;
+        const syntax=unpack(fields[5]);const tokens=Number(syntax[0]),extraAt=1+8*tokens,namesAt=extraAt+1+8*Number(syntax[extraAt]),rootAt=namesAt+1+Number(syntax[namesAt]);
         if(corruption==="root")syntax[rootAt]="2147483647";
         else if(corruption==="coordinate")syntax[1+8*(tokens-1)+2]="2147483647";
         else {
           const count=Number(syntax[rootAt+1]);let cursor=rootAt+2,changed=false;
           for(let i=0;i<count;i++){
-            if(corruption==="nodeKind"&&!changed){syntax[cursor]="UnknownNode";changed=true;}
-            cursor+=17;const attrs=Number(syntax[cursor++]);
-            if(corruption==="attributeKind"&&attrs>0&&!changed){syntax[cursor]="unknownAttribute";changed=true;}
+            if(corruption==="nodeKind"&&!changed){syntax[namesAt+1+Number(syntax[cursor])]="UnknownNode";changed=true;}
+            cursor+=3;const attrs=Number(syntax[cursor++]);
+            if(corruption==="attributeKind"&&attrs>0&&!changed){syntax[namesAt+1+Number(syntax[cursor])]="unknownAttribute";changed=true;}
             cursor+=attrs*2;const edges=Number(syntax[cursor++]);
             if(edges>0&&!changed&&corruption!=="attributeKind"){
-              if(corruption==="edgeRole")syntax[cursor]="unknownRole";
+              if(corruption==="edgeRole")syntax[namesAt+1+Number(syntax[cursor])]="unknownRole";
               else syntax[cursor+1]=corruption==="cycle"?String(i):"2147483647";
               changed=true;
             }
