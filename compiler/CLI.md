@@ -29,6 +29,22 @@ Los perfiles diferentes usan la caché del usuario. Se respetan los wrappers
 HTTP existentes: httplib por defecto y Drogon con `@cpp_drogon`, además del
 cliente libcurl. No se descargan dependencias durante los builds.
 
+## Formateador
+
+```sh
+etsc fmt src main.ts      # reescribe los .ts y .ets (los directorios, enteros)
+etsc fmt --check src      # lista los que cambiarían; sale con 1 si hay alguno
+etsc fmt - < main.ts      # de stdin a stdout
+```
+
+Solo cambia espacios: sangría de 2, separación entre tokens, líneas en blanco
+repetidas y el salto final. No une ni parte líneas. Conserva comentarios, cadenas y
+plantillas, y compara los tokens antes de escribir. Un fichero con errores de sintaxis
+se deja como está. En los directorios se saltan `node_modules`, `build`, los ocultos
+y los `.d.ts`.
+
+## Salida
+
 Códigos de salida: 0 en éxito, 1 en error de compilación y 2 en uso inválido.
 `run` propaga el código del programa. La generación fallida no escribe C++ ni
 el JSON de `--emit-ir`. La entrada `--from-ir` presupone IR verificado de un
