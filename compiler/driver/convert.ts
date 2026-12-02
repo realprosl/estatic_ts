@@ -78,7 +78,7 @@ function analyze(file: string, text: string, options: LoaderOptions, infer: bool
   for (let m: number = 0; m < graph.modules.length; m = m + 1) if (graph.modules[m].file == file) module = m;
   if (module < 0) { setInferReturnTypes(false); return result; }
   let edits: ConvertEdit[] = [];
-  const nodes: AstNode[] = graph.modules[module].cached.result.ast.nodes;
+  const nodes: rc<AstNode>[] = graph.modules[module].cached.result.ast.nodes;
   // Primero los imports: un módulo de Node sin resolver para la carga entera.
   if (infer) for (let id: number = 0; id < nodes.length; id = id + 1) {
     const kind: NodeKind = nodes[id].kind;

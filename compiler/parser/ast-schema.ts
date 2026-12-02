@@ -349,7 +349,7 @@ export function parseAttributeKind(text: string): AttributeKind {
 }
 
 export function isCallableNodeKind(kind: NodeKind): boolean {
-  return [NodeKind.FunctionDeclaration,NodeKind.ArrowFunctionExpression,NodeKind.ClassMethod,NodeKind.InterfaceMethod].includes(kind);
+  return kind == NodeKind.FunctionDeclaration || kind == NodeKind.ArrowFunctionExpression || kind == NodeKind.ClassMethod || kind == NodeKind.InterfaceMethod;
 }
 export function isExpressionNodeKind(kind: NodeKind): boolean {
   return [NodeKind.ArrayLiteralExpression,NodeKind.ArrowFunctionExpression,NodeKind.AsExpression,NodeKind.AssignmentExpression,NodeKind.AwaitExpression,NodeKind.BinaryExpression,NodeKind.CallExpression,NodeKind.CompoundAssignmentExpression,NodeKind.GenericIdentifierExpression,NodeKind.IdentifierExpression,NodeKind.IndexExpression,NodeKind.LiteralExpression,NodeKind.MemberCallExpression,NodeKind.MemberExpression,NodeKind.NamedArgumentExpression,NodeKind.NewExpression,NodeKind.ObjectLiteralExpression,NodeKind.RawCppExpression,NodeKind.SatisfiesExpression,NodeKind.TemplateLiteralExpression,NodeKind.TernaryExpression,NodeKind.UnaryExpression].includes(kind);

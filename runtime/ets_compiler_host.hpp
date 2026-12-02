@@ -17,6 +17,9 @@
 #include <sys/ioctl.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#if defined(__GLIBC__)
+#include <malloc.h>
+#endif
 #if defined(__APPLE__)
 #include <mach-o/dyld.h>
 #endif
@@ -48,6 +51,11 @@ inline std::string compilerRoot(){
     }
     return std::filesystem::path(__FILE__).parent_path().parent_path().string();
 }
+#if defined(__GLIBC__)
+// El compilador crece y libera cientos de MB por fase: un solo montón que no se
+// devuelve al sistema evita volver a pedir las mismas páginas.
+inline const bool memoryTuned=[]{mallopt(M_ARENA_MAX,1);mallopt(M_TOP_PAD,64<<20);mallopt(M_TRIM_THRESHOLD,0x7fffffff);mallopt(M_MMAP_THRESHOLD,32<<20);return true;}();
+#endif
 inline thread_local std::string error;
 inline std::string lastError(){return error;}
 inline std::string environment(std::string name){auto p=std::getenv(name.c_str());return p?p:"";}
@@ -62,10 +70,13 @@ inline std::vector<double> analysisUsage(){rusage self{},children{};getrusage(RU
 inline bool exists(std::string path){std::error_code ec;return std::filesystem::exists(path,ec)&&!ec;}
 inline std::string readText(std::string path){
  error.clear();std::ifstream in(path,std::ios::binary);if(!in){error="No se puede leer "+path;return "";}
- return std::string(std::istreambuf_iterator<char>(in),{});
+ // De una vez si se conoce el tamaño (un IR ocupa más de 100 MB); si no (tuberías, /proc), hasta el final.
+ std::error_code ec;auto size=std::filesystem::is_regular_file(path,ec)&&!ec?std::filesystem::file_size(path,ec):0;
+ std::string text;if(!ec&&size>0){text.resize(size);in.read(text.data(),static_cast<std::streamsize>(size));text.resize(static_cast<std::size_t>(in.gcount()));if(text.size()<size)return text;}
+ text.append(std::istreambuf_iterator<char>(in),{});return text;
 }
 inline std::string stdinText(){return std::string(std::istreambuf_iterator<char>(std::cin),{});}
-inline bool writeText(std::string path,std::string text){
+inline bool writeText(const std::string& path,const std::string& text){
  error.clear();std::error_code ec;auto parent=std::filesystem::path(path).parent_path();
  if(!parent.empty())std::filesystem::create_directories(parent,ec);
  if(ec){error=ec.message();return false;}

@@ -39,8 +39,8 @@ export class BoundFile {
   }
 }
 export class BindingResult {
-  scopes: BindingScope[]; symbols: BindingSymbol[]; references: BoundReference[]; exports: BoundExport[];
-  files: BoundFile[]; diagnostics: SourceDiagnostic[]; success: boolean;
+  scopes: rc<BindingScope>[]; symbols: rc<BindingSymbol>[]; references: rc<BoundReference>[]; exports: BoundExport[];
+  files: rc<BoundFile>[]; diagnostics: SourceDiagnostic[]; success: boolean;
   constructor() { this.scopes = []; this.symbols = []; this.references = []; this.exports = []; this.files = []; this.diagnostics = []; this.success = false; }
 }
 export function bindingChild(node: constRef<AstNode>, role: EdgeRole): number {
@@ -57,10 +57,11 @@ export class ScopeWork {
   constructor(node: number, scope: number, reuse: boolean) { this.node = node; this.scope = scope; this.reuse = reuse; }
 }
 export class Binder {
-  graph: ModuleGraph; result: BindingResult;
-  constructor(graph: ModuleGraph) { this.graph = graph; this.result = new BindingResult(); }
+  // named: símbolos de un ámbito por nombre ("<ámbito>:<nombre>"), en orden de declaración.
+  graph: ModuleGraph; result: BindingResult; named: Map<string, number[]>;
+  constructor(graph: ModuleGraph) { this.graph = graph; this.result = new BindingResult(); this.named = new Map<string, number[]>(); }
   report(module: number, node: number, message: string): void {
-    const token: ParserToken = this.graph.modules[module].cached.result.ast.nodes[node].start;
+    const token: rc<ParserToken> = this.graph.modules[module].cached.result.ast.nodes[node].start;
     this.result.diagnostics.push(diagnosticAt("binder", message, this.graph.modules[module].file,this.graph.modules[module].cached.result.ast.nodes[node]));
   }
   scope(parent: number, module: number, node: number, kind: string): number {
@@ -69,22 +70,29 @@ export class Binder {
   declare(name: string, kind: string, scope: number, module: number, node: number, values: boolean, types: boolean): number {
     if (name == "") return -1;
     if ((kind == "FunctionDeclaration" || kind == "ClassMethod" || kind == "InterfaceMethod") && scope >= 0) {
-      for (const entry of this.result.scopes[scope].symbols) {
-        if (this.result.symbols[entry].name == name && this.result.symbols[entry].kind == kind) {
+      const known: Optional<number[]> = this.named.get(numberToString(scope) + ":" + name);
+      if (known.isPresent()) for (const entry of known.value()) {
+        if (this.result.symbols[entry].kind == kind) {
           this.result.symbols[entry].declarations.push(node); this.result.files[module].declarations[node] = entry; return entry;
         }
       }
     }
     const symbol: number = this.result.symbols.length;
     this.result.symbols.push(new BindingSymbol(name, kind, scope, module, node, values, types));
-    if (scope >= 0) this.result.scopes[scope].symbols.push(symbol);
+    if (scope >= 0) {
+      this.result.scopes[scope].symbols.push(symbol);
+      const key: string = numberToString(scope) + ":" + name; const known: Optional<number[]> = this.named.get(key);
+      let list: number[] = known.isPresent() ? known.value() : []; list.push(symbol); this.named.set(key, list);
+    }
     if (module >= 0 && node >= 0) this.result.files[module].declarations[node] = symbol;
     return symbol;
   }
   local(scope: number, name: string, space: string): number {
-    for (const symbol of this.result.scopes[scope].symbols) {
-      const item: BindingSymbol = this.result.symbols[symbol];
-      if (item.name == name && (space == "any" || (space == "value" && item.values) || (space == "type" && item.types) || (space == "query" && (item.values || item.namespaceModule >= 0 || (item.kind == "import" && this.result.symbols[this.origin(symbol)].values))))) return symbol;
+    // Mismo orden que en el ámbito; sin recorrer los demás nombres.
+    const known: Optional<number[]> = this.named.get(numberToString(scope) + ":" + name);
+    if (known.isPresent()) for (const symbol of known.value()) {
+      const item: rc<BindingSymbol> = this.result.symbols[symbol];
+      if ((space == "any" || (space == "value" && item.values) || (space == "type" && item.types) || (space == "query" && (item.values || item.namespaceModule >= 0 || (item.kind == "import" && this.result.symbols[this.origin(symbol)].values))))) return symbol;
     }
     return -1;
   }
@@ -117,13 +125,13 @@ export class Binder {
     return -1;
   }
   collect(module: number): void {
-    const arena: AstNode[] = this.graph.modules[module].cached.result.ast.nodes;
+    const arena: rc<AstNode>[] = this.graph.modules[module].cached.result.ast.nodes;
     const root: number = this.graph.modules[module].cached.result.ast.root;
     const moduleScope: number = this.result.files[module].scope;
     let stack: ScopeWork[] = [new ScopeWork(root, moduleScope, true)];
     while (stack.length > 0) {
       const work: ScopeWork = stack[stack.length - 1]; stack.pop();
-      const node: AstNode = arena[work.node]; let scope: number = work.scope;
+      const node: rc<AstNode> = arena[work.node]; let scope: number = work.scope;
       let symbol: number = -1; const kind: string = nodeKindName(node.kind); const name: string = node.get(AttributeKind.Name);
       if (kind == "VariableDeclaration" || kind == "UsingDeclaration" || kind == "FunctionDeclaration") symbol = this.declare(name, kind, scope, module, work.node, true, false);
       else if (kind == "ClassDeclaration" || kind == "EnumDeclaration" || kind == "UnionDeclaration") symbol = this.declare(name, kind, scope, module, work.node, true, true);
@@ -212,7 +220,7 @@ export class Binder {
     }
   }
   imports(module: number): void {
-    const arena: AstNode[] = this.graph.modules[module].cached.result.ast.nodes;
+    const arena: rc<AstNode>[] = this.graph.modules[module].cached.result.ast.nodes;
     // #415: const m = await import("./x") dentro de una función: el módulo es el de su carga oculta.
     for (let at: number = 0; at < arena.length; at = at + 1) if (arena[at].kind == NodeKind.ImportDeclaration && arena[at].get(AttributeKind.Form) == "dynamic") {
       let dependency: number = -1;
@@ -220,11 +228,11 @@ export class Binder {
       for (const edge of arena[at].edges) if (edge.role == EdgeRole.Specifiers && dependency >= 0) { const sid: number = this.result.files[module].declarations[edge.node]; if (sid >= 0) this.result.symbols[sid].namespaceModule = dependency; }
     }
     for (const request of this.graph.modules[module].requests) {
-      const node: AstNode = arena[request.node]; if (node.kind != NodeKind.ImportDeclaration) continue;
+      const node: rc<AstNode> = arena[request.node]; if (node.kind != NodeKind.ImportDeclaration) continue;
       const dependency: number = this.dependency(module, request.node); if (dependency < 0) continue;
       for (const edge of node.edges) {
         if (edge.role != EdgeRole.Specifiers) continue;
-        const specifier: AstNode = arena[edge.node]; const sid: number = this.result.files[module].declarations[edge.node];
+        const specifier: rc<AstNode> = arena[edge.node]; const sid: number = this.result.files[module].declarations[edge.node];
         if (sid < 0) continue;
         if (specifier.get(AttributeKind.Form) == "namespace") { this.result.symbols[sid].namespaceModule = dependency; continue; }
         const entry: number = this.target(module, dependency, edge.node, specifier.get(AttributeKind.Imported));
@@ -238,10 +246,10 @@ export class Binder {
     }
   }
   moduleExports(module: number): void {
-    const arena: AstNode[] = this.graph.modules[module].cached.result.ast.nodes;
+    const arena: rc<AstNode>[] = this.graph.modules[module].cached.result.ast.nodes;
     const root: number = this.graph.modules[module].cached.result.ast.root;
     for (const edge of arena[root].edges) {
-      const node: AstNode = arena[edge.node]; const sid: number = this.result.files[module].declarations[edge.node];
+      const node: rc<AstNode> = arena[edge.node]; const sid: number = this.result.files[module].declarations[edge.node];
       if (node.kind == NodeKind.ExportDefaultDeclaration) {
         const declaration: number = bindingChild(node, EdgeRole.Declaration); let target: number = this.result.files[module].declarations[declaration];
         if (target < 0) {
@@ -265,7 +273,7 @@ export class Binder {
         const dependency: number = this.dependency(module, edge.node);
         for (const item of node.edges) {
           if (item.role != EdgeRole.Specifiers) continue;
-          const specifier: AstNode = arena[item.node]; const name: string = specifier.get(AttributeKind.Name); let symbol: number = -1;
+          const specifier: rc<AstNode> = arena[item.node]; const name: string = specifier.get(AttributeKind.Name); let symbol: number = -1;
           let typeOnly: boolean = node.get(AttributeKind.TypeOnly) == "true" || specifier.get(AttributeKind.TypeOnly) == "true";
           if (dependency >= 0) {
             const entry: number = this.target(module, dependency, item.node, name);
@@ -285,7 +293,7 @@ export class Binder {
       }
     }
     for (const request of this.graph.modules[module].requests) {
-      const node: AstNode = arena[request.node]; if (node.kind != NodeKind.ExportAllDeclaration || node.get(AttributeKind.Namespace) != "") continue;
+      const node: rc<AstNode> = arena[request.node]; if (node.kind != NodeKind.ExportAllDeclaration || node.get(AttributeKind.Namespace) != "") continue;
       const dependency: number = this.dependency(module, request.node); if (dependency < 0) continue;
       const count: number = this.result.exports.length;
       for (let i: number = 0; i < count; i = i + 1) {
@@ -295,17 +303,20 @@ export class Binder {
     }
   }
   duplicates(): void {
-    for (const scope of this.result.scopes) {
+    for (let scopeId: number = 0; scopeId < this.result.scopes.length; scopeId = scopeId + 1) {
+      const scope: rc<BindingScope> = this.result.scopes[scopeId];
       for (let i: number = 0; i < scope.symbols.length; i = i + 1) {
-        const current: BindingSymbol = this.result.symbols[scope.symbols[i]]; if ((current.module) < 0) continue;
-        for (let j: number = 0; j < i; j = j + 1) {
-          const old: BindingSymbol = this.result.symbols[scope.symbols[j]];
-          if (old.name == current.name && ((old.values && current.values) || (old.types && current.types))) { this.report(current.module, current.node, "Declaración duplicada '" + current.name + "'"); break; }
+        const current: rc<BindingSymbol> = this.result.symbols[scope.symbols[i]]; if ((current.module) < 0) continue;
+        const known: Optional<number[]> = this.named.get(numberToString(scopeId) + ":" + current.name);
+        if (known.isPresent()) for (const other of known.value()) {
+          if (other == scope.symbols[i]) break;
+          const old: rc<BindingSymbol> = this.result.symbols[other];
+          if (((old.values && current.values) || (old.types && current.types))) { this.report(current.module, current.node, "Declaración duplicada '" + current.name + "'"); break; }
         }
         if (current.kind == "FunctionDeclaration" && current.declarations.length > 1) {
           let visibility: string = ""; let first: boolean = true;
           for (const declaration of current.declarations) {
-            const node: AstNode = this.graph.modules[current.module].cached.result.ast.nodes[declaration];
+            const node: rc<AstNode> = this.graph.modules[current.module].cached.result.ast.nodes[declaration];
             const parent: number = this.result.files[current.module].parents[declaration];
             let exported: string = node.get(AttributeKind.Exported);
             if (parent >= 0 && this.graph.modules[current.module].cached.result.ast.nodes[parent].kind == NodeKind.ExportDefaultDeclaration) exported = "true";
@@ -409,21 +420,21 @@ export class Binder {
     if (origin < 0 || (this.result.symbols[origin].namespaceModule) < 0) return;
     const parent: number = this.result.files[module].parents[node];
     if (parent >= 0) {
-      const owner: AstNode = this.graph.modules[module].cached.result.ast.nodes[parent];
+      const owner: rc<AstNode> = this.graph.modules[module].cached.result.ast.nodes[parent];
       if ((owner.kind == NodeKind.MemberExpression || owner.kind == NodeKind.MemberCallExpression) && bindingChild(owner, EdgeRole.Object) == node) return;
     }
     this.report(module, node, "Un namespace requiere un miembro estático; no es un valor runtime");
   }
   uses(module: number): void {
-    const arena: AstNode[] = this.graph.modules[module].cached.result.ast.nodes;
+    const arena: rc<AstNode>[] = this.graph.modules[module].cached.result.ast.nodes;
     // Arena allocation order is not evaluation order. Child references are
     // resolved through their node IDs; only reachable nodes receive scopes.
     for (let id: number = 0; id < arena.length; id = id + 1) {
       const scope: number = this.result.files[module].nodeScopes[id]; if (scope < 0) continue;
-      const node: AstNode = arena[id];
+      const node: rc<AstNode> = arena[id];
       if (node.kind == NodeKind.IdentifierExpression || node.kind == NodeKind.GenericIdentifierExpression) {
         const parent: number = this.result.files[module].parents[id]; let typeOperand: boolean = false;
-        if (parent >= 0) { const expression: AstNode = arena[parent]; typeOperand = expression.kind == NodeKind.BinaryExpression && expression.get(AttributeKind.Operator) == "instanceof" && bindingChild(expression,EdgeRole.Right) == id; }
+        if (parent >= 0) { const expression: rc<AstNode> = arena[parent]; typeOperand = expression.kind == NodeKind.BinaryExpression && expression.get(AttributeKind.Operator) == "instanceof" && bindingChild(expression,EdgeRole.Right) == id; }
         if (typeOperand) this.typeReferences(module,id,node.get(AttributeKind.Name),false);
         else { const symbol: number = this.reference(module, id, node.get(AttributeKind.Name), "value"); this.namespaceValue(module, id, symbol); }
       } else if (node.kind == NodeKind.CallExpression && node.get(AttributeKind.Callee) != "") {
@@ -443,9 +454,9 @@ export class Binder {
     let receivers: number[] = []; for (let n: number = 0; n < arena.length; n = n + 1) receivers.push(-1);
     let seen: number = 0;
     for (let id: number = 0; id < arena.length; id = id + 1) {
-      const node: AstNode = arena[id]; const scope: number = this.result.files[module].nodeScopes[id];
+      const node: rc<AstNode> = arena[id]; const scope: number = this.result.files[module].nodeScopes[id];
       if (scope < 0 || (node.kind != NodeKind.MemberExpression && node.kind != NodeKind.MemberCallExpression)) continue;
-      for (; seen < this.result.references.length; seen = seen + 1) { const reference: BoundReference = this.result.references[seen]; if (reference.module == module && reference.space == "value" && !reference.deferred && reference.node >= 0 && reference.node < receivers.length) receivers[reference.node] = reference.symbol; }
+      for (; seen < this.result.references.length; seen = seen + 1) { const reference: rc<BoundReference> = this.result.references[seen]; if (reference.module == module && reference.space == "value" && !reference.deferred && reference.node >= 0 && reference.node < receivers.length) receivers[reference.node] = reference.symbol; }
       const object: number = bindingChild(node, EdgeRole.Object); const receiver: number = object >= 0 && object < receivers.length ? receivers[object] : -1;
       const origin: number = this.origin(receiver);
       const member: string = node.kind == NodeKind.MemberExpression ? node.get(AttributeKind.Member) : node.get(AttributeKind.Method);
@@ -457,7 +468,7 @@ export class Binder {
     }
   }
   bind(): BindingResult {
-    this.result = new BindingResult();
+    this.result = new BindingResult(); this.named = new Map<string, number[]>();
     for (const diagnostic of this.graph.diagnostics) this.result.diagnostics.push(diagnostic);
     if (!this.graph.success) return this.result;
     this.scope(-1, -1, -1, "builtins");

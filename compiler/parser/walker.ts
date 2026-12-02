@@ -81,12 +81,12 @@ export class LspRange {
   json(): string { return "{\"start\":" + this.start.json() + ",\"end\":" + this.end.json() + "}"; }
 }
 export function nodeRange(ast: constRef<ParseResult>, node: number): LspRange {
-  const n: AstNode = ast.nodes[node];
+  const n: rc<AstNode> = ast.nodes[node];
   return new LspRange(new LspPosition(n.start.line - 1, n.start.column - 1), new LspPosition(n.end.endLine - 1, n.end.endColumn - 1));
 }
 // El nombre del nodo: el de su declaración, su clave o la función a la que llama.
 export function nodeName(ast: constRef<ParseResult>, node: number): string {
-  const n: AstNode = ast.nodes[node];
+  const n: rc<AstNode> = ast.nodes[node];
   for (const kind of [AttributeKind.Name, AttributeKind.Key, AttributeKind.Callee, AttributeKind.Method, AttributeKind.Member, AttributeKind.ClassName]) { const value: string = n.get(kind); if (value != "") return value; }
   return "";
 }
