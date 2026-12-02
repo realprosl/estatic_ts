@@ -468,6 +468,10 @@ function main():void{
   if(binary==""){const configured=jsonAsString(jsonObjectGet(outputConfig,"binary"));binary=(configured!=""?pathAt(base,configured):output+".bin");}
   if(cxx=="")cxx=jsonAsString(jsonObjectGet(compilerConfig,"command"));if(cxx=="")cxx=environment("CXX");if(cxx=="")cxx="g++";
   let keyArgs:string[]=["entry "+entry,"output "+output,"binary "+binary,"unity "+(unity?"1":"0"),"release "+(release?"1":"0")];for(const flag of flags)keyArgs.push("cxx-flag "+flag);for(const link of links)keyArgs.push("link-flag "+link);for(const moduleRoot of options.roots)keyArgs.push("root "+moduleRoot);for(const alias of options.aliases)keyArgs.push("alias "+alias.name+" "+alias.target+" "+alias.scope);for(const preludeFile of options.prelude)keyArgs.push("prelude "+preludeFile);
+  // #344: el código nativo de cada librería (su configuración y sus fuentes) forma
+  // parte del binario; sin esto, cambiar un .c no reconstruía nada.
+  let nativeRoots:string[]=libraryRoots.slice(0,libraryRoots.length);for(const alias of options.aliases)if(!nativeRoots.includes(alias.target))nativeRoots.push(alias.target);
+  for(const library of nativeRoots){keyArgs.push("library "+library);if(exists(library+"/estatic.config.json"))keyArgs.push("library-config "+contentHash(readText(library+"/estatic.config.json")));for(const file of files(library+"/native"))keyArgs.push("library-native "+file+" "+contentHash(readText(library+"/native/"+file)));}
   if(directories(options.cacheDirectory)){fingerprintPath=options.cacheDirectory+"/build-fingerprint";fingerprintKey=buildKey(keyArgs,configText,root,cxx,options.cacheDirectory+"/build-fingerprint");}
   if(fingerprintPath!=""&&fingerprintCurrent(fingerprintPath,fingerprintKey)){
    if(watchList!="")for(const line of readText(fingerprintPath).split("\n"))if(line.startsWith("in\t"))analyzedFiles.push(line.split("\t")[1]);
