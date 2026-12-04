@@ -674,6 +674,30 @@ terminal.columns(); terminal.isTTY(); terminal.moveTo(0, 0); terminal.hideCursor
 - `estatic:terminal` son las operaciones de `console.color`, `console.moveTo`…
   como funciones; sin terminal ANSI no escriben secuencias.
 
+## `estatic:webview`
+
+```ts
+import { configure, serveDirectory, runAsync, quit } from "estatic:webview";
+serveDirectory("dist"); configure("Mi app", 900, 650, false);
+runAsync(async (name: string, payload: string): Promise<string> => {
+  if (name == "quit") quit();
+  return "hola " + payload;
+});
+// En la página: await window.estatic("saludar", "Ana")
+```
+
+- Ventana de escritorio con vista web (webview 0.12.0 sobre WebKitGTK) para
+  mostrar una web (Angular, etc.) y responderle desde Estatic. Binding de la
+  distribución (`runtime/bindings/webview/`). Solo Linux.
+- Necesita `pkg-config`, `libgtk-3-dev` y `libwebkit2gtk-4.1-dev`, y libuv. Sin
+  ellos `--prepare-bindings` la omite.
+- `run` recibe un callback síncrono; `runAsync`, uno `async`: puede usar
+  `await` sin congelar la ventana (un solo hilo, sin paralelismo). Llámalas
+  desde código síncrono.
+- La web se sirve desde una carpeta (`serveDirectory`), embebida en el binario
+  (`addAssetChunk`, ver `examples/webview/embed`) o desde una URL (`useUrl`).
+- Con `ESTATIC_WEBVIEW_BROWSER=1` no abre ventana: imprime una URL local.
+
 ## `estatic:fetch`, `estatic:http` y `estatic:http/drogon`
 
 ```ts

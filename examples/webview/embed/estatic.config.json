@@ -1,0 +1,5 @@
+{
+  "entry": "embed.ts",
+  "output": { "cpp": "build/embed.cpp", "binary": "build/embed" },
+  "compiler": { "flags": ["-std=c++20", "-pthread", "-fno-exceptions"] }
+}
