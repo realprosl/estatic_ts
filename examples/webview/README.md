@@ -21,7 +21,8 @@ Requisitos (Linux):
 
 ## Con Angular
 
-1. `ng new mi-app` y copia `angular/*.ts` a `mi-app/src/app/`. En su `main.ts`,
+1. `ng new mi-app` y copia `angular/*.ts.txt` a `mi-app/src/app/` quitando el
+  `.txt`. En su `main.ts`,
    arranca `AppComponent` con `bootstrapApplication(AppComponent)` importándolo de
    `./app/app.component`.
 2. `ng build`
@@ -30,4 +31,5 @@ Requisitos (Linux):
    `serveDirectory("dist/mi-app/browser")`. Con recarga en vivo: `ng serve` y
    `useUrl("http://localhost:4200")`.
 
-Los ficheros de Angular son un ejemplo y no se compilan en la CI.
+Los ficheros de Angular llevan `.txt` porque son TypeScript de Angular, no
+dialecto de Estatic (`etsc fmt` no los entiende); no se compilan en la CI.
