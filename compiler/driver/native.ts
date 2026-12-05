@@ -173,11 +173,23 @@ export function nativeBindings(root: string, moduleFiles: string[], cxx: string)
   return result;
 }
 // etsc --prepare-bindings: compila los .a de todas las bindings (lo usa install.sh).
+// Una binding cuyos paquetes de sistema faltan (pkg-config) se omite: no es un
+// error de la instalación y las demás se preparan igual.
+function missingPackages(target: string): string[] {
+  const native: JsonValue = jsonObjectGet(parseConfig(readText(target + "/estatic.config.json")), "native");
+  let missing: string[] = [];
+  for (const name of configStrings(jsonObjectGet(native, "pkgConfig"))) {
+    if (!directories(target + "/.estatic-build")) { missing.push(name); continue; }
+    const work: string = target + "/.estatic-build";
+    if (run(["pkg-config", "--exists", name], work + "/pkg-config.out", work + "/pkg-config.err") != 0) missing.push(name);
+  }
+  return missing;
+}
 export function prepareBindings(root: string, cxx: string): boolean {
   const base: string = normalizePath(root + "/runtime/bindings");
   let names: string[] = [];
   for (const file of files(base)) { const parts: string[] = file.split("/"); if (parts.length == 2 && parts[1] == "estatic.config.json") names.push(parts[0]); }
   names.sort();
-  for (const name of names) { let result = new NativeBuild(); if (!nativeLibrary(name, base + "/" + name, compilerC(), cxx, result)) return false; print("binding " + name + ": " + result.archives.join(" ")); }
+  for (const name of names) { const missing: string[] = missingPackages(base + "/" + name); if (missing.length > 0) { print("omitida binding " + name + ": faltan paquetes (" + missing.join(", ") + ")"); continue; } let result = new NativeBuild(); if (!nativeLibrary(name, base + "/" + name, compilerC(), cxx, result)) return false; print("binding " + name + ": " + result.archives.join(" ")); }
   return true;
 }
