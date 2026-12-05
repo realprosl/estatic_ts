@@ -345,6 +345,35 @@ void LibuvEventLoop::runTimers() {
     blockWhenIdle_ = false;
 }
 
+bool LibuvEventLoop::hasPendingWork() {
+    { std::lock_guard lock(postedMutex_); if (!posted_.empty()) return true; }
+    const bool timers = std::any_of(timers_.begin(), timers_.end(),
+        [](const auto& timer) { return !timer->closing; });
+    return timers || !ready_.empty() || !polls_.empty() || !userTimers_.empty() ||
+           !userWatches_.empty() || !detached_.empty() || !detached_to_reap_.empty();
+}
+
+void LibuvEventLoop::abandon() noexcept {
+    while (!userTimers_.empty()) closeUserTimer(userTimers_.front().get());
+    while (!userWatches_.empty()) closeUserWatch(userWatches_.front().get());
+    for (auto& timer : timers_) closeTimer(timer.get());
+    while (!polls_.empty()) closePoll(polls_.begin()->first, polls_.begin()->second.get());
+    { std::lock_guard lock(postedMutex_); posted_.clear(); }
+    ready_.clear();
+    // Destruir un marco puede soltar otras tareas sin acabar, que vuelven aquí.
+    for (auto handle : detached_to_reap_) detached_.push_back({handle, false});
+    detached_to_reap_.clear();
+    std::vector<void*> destroyed;
+    while (!detached_.empty()) {
+        const auto handle = detached_.back().handle;
+        detached_.pop_back();
+        if (std::find(destroyed.begin(), destroyed.end(), handle.address()) != destroyed.end()) continue;
+        destroyed.push_back(handle.address());
+        handle.destroy();
+    }
+    uv_run(&loop_, UV_RUN_NOWAIT);
+}
+
 uv_loop_t* LibuvEventLoop::raw_loop() noexcept { return &loop_; }
 uv_async_t* LibuvEventLoop::raw_wake() noexcept { return &wake_; }
 
