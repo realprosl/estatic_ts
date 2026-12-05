@@ -52,8 +52,10 @@ export class GeneratedSource {
 }
 export class ModuleGraph {
   owner: number; generatedSources: GeneratedSource[]; entry: string; modules: LoadedFile[]; diagnostics: SourceDiagnostic[]; hits: number; misses: number; writes: number; success: boolean; prelude: string[]; analysisCache: string; analysisKey: string;
+  // Carpeta de las librerías del runtime (estatic:*), para el lowering (#450).
+  library: string;
   constructor(entry: string) {
-    this.owner = 0; this.analysisCache = ""; this.analysisKey = ""; this.generatedSources = []; this.entry = entry; this.modules = []; this.diagnostics = []; this.hits = 0; this.misses = 0; this.writes = 0; this.success = true; this.prelude = [];
+    this.owner = 0; this.analysisCache = ""; this.analysisKey = ""; this.generatedSources = []; this.entry = entry; this.modules = []; this.diagnostics = []; this.hits = 0; this.misses = 0; this.writes = 0; this.success = true; this.prelude = []; this.library = "";
   }
 }
 // Copia propia del árbol de un módulo. Las copias de un grafo comparten los
@@ -162,6 +164,7 @@ export class ModuleLoader {
     // topológico) y después cada módulo del programa depende de todos ellos.
     let roots: string[] = [];
     for (const file of this.options.prelude) { const preludeFile: string = canonicalFile(normalizePath(file)); if (preludeFile == "") { graph.diagnostics.push(new SourceDiagnostic("loader", "No se encuentra el módulo del prelude '" + file + "'", normalizePath(file), originToken())); continue; } if (!roots.includes(preludeFile) && preludeFile != canonical) roots.push(preludeFile); }
+    graph.library = this.options.library;
     for (const file of roots) graph.prelude.push(file);
     roots.push(canonical);
     for (const rootFile of roots) {

@@ -1,19 +1,16 @@
 #pragma once
+#include "runtime/ets_api.hpp"
 
 #include <algorithm>
 #include <atomic>
 #include "runtime/ets_clock.hpp"
-#include <condition_variable>
 #include <coroutine>
 #include <cstdlib>
-#include <deque>
 #include <fcntl.h>
 #include <functional>
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <string>
-#include <thread>
 #include <utility>
 #include <vector>
 #include <unistd.h>
@@ -35,63 +32,21 @@ namespace ets {
 // runtime/ets_event_loop.hpp. La instancia thread_local defaultEventLoop
 // tambien vive en ese header.
 
+// Una por hilo. Con ETS_RUNTIME_PRECOMPILED se define una sola vez en ets_async.cpp (#450):
+// como variable inline, cada unidad volvía a generar su construcción y destrucción.
+#if defined(ETS_RUNTIME_PRECOMPILED)
+extern thread_local EventLoop defaultEventLoop;
+#else
 inline thread_local EventLoop defaultEventLoop;
+#endif
 
-inline CancellationSource createCancellation() { return CancellationSource{}; }
-inline CancellationToken cancellationToken(const CancellationSource& source) { return source.token(); }
-inline void cancel(const CancellationSource& source) { source.cancel(); defaultEventLoop.notify(); }
-inline bool isCancelled(const CancellationToken& token) noexcept { return token.isCancelled(); }
+ETS_API CancellationSource createCancellation();
+ETS_API CancellationToken cancellationToken(const CancellationSource& source);
+ETS_API void cancel(const CancellationSource& source);
+ETS_API bool isCancelled(const CancellationToken& token) noexcept;
 
-class BlockingExecutor {
-public:
-    BlockingExecutor() {
-        const auto detected = std::thread::hardware_concurrency();
-        const std::size_t count = detected == 0 ? 2 : std::max<std::size_t>(2, std::min<std::size_t>(4, detected));
-        workers_.reserve(count);
-        for (std::size_t index = 0; index < count; ++index) workers_.emplace_back([this] { work(); });
-    }
-    BlockingExecutor(const BlockingExecutor&) = delete;
-    BlockingExecutor& operator=(const BlockingExecutor&) = delete;
-    ~BlockingExecutor() {
-        {
-            std::lock_guard lock(mutex_);
-            stopping_ = true;
-        }
-        available_.notify_all();
-        for (auto& worker : workers_) if (worker.joinable()) worker.join();
-    }
-    void submit(std::function<void()> job) {
-        {
-            std::lock_guard lock(mutex_);
-            jobs_.push_back(std::move(job));
-        }
-        available_.notify_one();
-    }
-private:
-    void work() {
-        for (;;) {
-            std::function<void()> job;
-            {
-                std::unique_lock lock(mutex_);
-                available_.wait(lock, [this] { return stopping_ || !jobs_.empty(); });
-                if (stopping_ && jobs_.empty()) return;
-                job = std::move(jobs_.front());
-                jobs_.pop_front();
-            }
-            job();
-        }
-    }
-    std::mutex mutex_;
-    std::condition_variable available_;
-    std::deque<std::function<void()>> jobs_;
-    std::vector<std::thread> workers_;
-    bool stopping_ = false;
-};
-
-inline BlockingExecutor& blockingExecutor() {
-    static BlockingExecutor executor;
-    return executor;
-}
+// Pool de hilos para trabajo bloqueante (curl, etc.); vive en ets_async.cpp (#450).
+ETS_API void blockingSubmit(std::function<void()> job);
 
 template <typename T, typename Function>
 class BlockingAwaiter {
@@ -102,7 +57,7 @@ public:
         auto state = state_;
         auto function = std::move(function_);
         EventLoop* loop = &defaultEventLoop;
-        blockingExecutor().submit([state, function = std::move(function), loop, handle]() mutable {
+        blockingSubmit([state, function = std::move(function), loop, handle]() mutable {
             state->result.emplace(function());
             loop->post(handle);
         });
@@ -212,16 +167,11 @@ template <typename T>
 T syncWait(Task<T>&& task) { task.start(); while (!task.done()) defaultEventLoop.runOne(); return task.await_resume(); }
 template <typename T>
 T syncWait(const Task<T>& task) { task.start(); while (!task.done()) defaultEventLoop.runOne(); return task.await_resume(); }
-inline void syncWait(Task<void>&& task) { task.start(); while (!task.done()) defaultEventLoop.runOne(); }
-inline void syncWait(Task<void>& task) { task.start(); while (!task.done()) defaultEventLoop.runOne(); }
-inline void syncWait(const Task<void>& task) { task.start(); while (!task.done()) defaultEventLoop.runOne(); }
+ETS_API void syncWait(Task<void>&& task);
+ETS_API void syncWait(Task<void>& task);
+ETS_API void syncWait(const Task<void>& task);
 
-inline void spawn(Task<void>&& task) {
-    // La tarea ya empezó al crearla (#365): solo se entrega al EventLoop.
-    auto handle = task.release();
-    if (!handle) return;
-    defaultEventLoop.detach(handle);
-}
+ETS_API void spawn(Task<void>&& task);
 
 // `all(tasks...)`: espera a que todas las tareas terminen y devuelve un
 // `std::vector<T>` con los resultados en el mismo orden. Se implementa
@@ -287,12 +237,12 @@ T race(std::vector<Task<T>>&& tasks) {
 
 struct SleepAwaiter {
     double milliseconds;
-    bool await_ready() const noexcept { return milliseconds <= 0; }
-    void await_suspend(std::coroutine_handle<> handle) const { defaultEventLoop.waitUntil(std::chrono::steady_clock::now() + std::chrono::milliseconds(static_cast<long long>(milliseconds)), handle); }
-    void await_resume() const noexcept {}
+    bool await_ready() const noexcept;
+    void await_suspend(std::coroutine_handle<> handle) const;
+    void await_resume() const noexcept;
 };
 
-inline Task<void> sleep(double milliseconds) { co_await SleepAwaiter{milliseconds}; }
+ETS_API Task<void> sleep(double milliseconds);
 
 // V29.3: FdAwaiter / CancellableFdAwaiter (backend poll) eliminados.
 // Solo existen UvFdAwaiter / UvCancellableFdAwaiter (backend libuv),
@@ -303,7 +253,7 @@ inline Task<void> sleep(double milliseconds) { co_await SleepAwaiter{millisecond
 // Lo expongo bajo `ets::` namespace para que el codegen pueda
 // emitirlo como `::ets::delay(...)` (mismo patron que los demas
 // combinators).
-inline Task<void> delay(double ms) { return sleep(ms); }
+ETS_API Task<void> delay(double ms);
 // Task que contiene el resultado de `all`/`race` respectivamente. Esto
 // permite encadenarlos con `await` igual que cualquier otra Task. La
 // Task resultante se puede usar tanto dentro de una funcion async
@@ -389,3 +339,7 @@ Task<T> retry(std::function<Task<T>()> fn, int times, double delayMs, T sentinel
 }
 
 } // namespace ets
+
+#if !defined(ETS_RUNTIME_PRECOMPILED)
+#include "runtime/ets_async.cpp"
+#endif

@@ -25,7 +25,7 @@ inline void print(const Args&... args) {
 // V28: numberToString en el global (sin namespace ets) para que el
 // codegen del dialecto lo emita como llamada libre. Vive tambien en
 // ets::string_numberToString para uso desde C++.
-inline std::string numberToString(double value) { return ets::js_number(value); }
+ETS_API std::string numberToString(double value);
 
 template <typename... Args>
 inline void write(const Args&... args) {
@@ -108,12 +108,12 @@ struct ets_math {
 // que se modelan como funciones que devuelven el valor constante. El
 // codegen se encarga de emitir `Math.PI` → `ets::math_pi()` automaticamente.
 namespace ets_math_consts {
-    inline double math_pi() noexcept { return 3.14159265358979323846; }
-    inline double math_e() noexcept { return 2.71828182845904523536; }
+    ETS_API double math_pi() noexcept;
+    ETS_API double math_e() noexcept;
 }
 namespace ets {
-    inline double math_pi() noexcept { return ets_math_consts::math_pi(); }
-    inline double math_e() noexcept { return ets_math_consts::math_e(); }
+    ETS_API double math_pi() noexcept;
+    ETS_API double math_e() noexcept;
 }
 
 inline ets_math Math{};

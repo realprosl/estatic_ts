@@ -158,6 +158,13 @@ jobs:
           done
           rm -rf build/incremental/cache build/incremental/user-cache
           exit "$status"
+      - name: Runtime header cost per unit (#450)
+        # Lo que cuesta el runtime en una unidad del programa con su cabecera
+        # precompilada: sale como anotación; no falla por tiempos.
+        run: |
+          bash scripts/runtime-header-bench.sh --compiler build/ets-compiler/etsc-stage2 --out build/header-bench
+          while IFS= read -r line; do echo "::notice title=Cabeceras del runtime::$line"; done < build/header-bench/report.txt
+          rm -rf build/header-bench/cache
       - name: Report build and execution timings
         if: always()
         shell: bash

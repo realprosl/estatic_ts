@@ -33,3 +33,50 @@ ETS_API std::vector<std::string> processArgv() {
     return result;
 }
 } // namespace ets
+
+// Movido de la cabecera (#450).
+ETS_API int ets_run_main(int (*program)()) {
+    pthread_attr_t attributes;
+    if (pthread_attr_init(&attributes) != 0) return program();
+    struct Call { int (*program)(); int status; } call{program, 0};
+    pthread_t thread;
+    const bool started = pthread_attr_setstacksize(&attributes, static_cast<std::size_t>(512) << 20) == 0
+        && pthread_create(&thread, &attributes, [](void* data) -> void* { auto* c = static_cast<Call*>(data); c->status = c->program(); return nullptr; }, &call) == 0;
+    pthread_attr_destroy(&attributes);
+    if (!started) return program();
+    pthread_join(thread, nullptr);
+    return call.status;
+}
+ETS_API bool fail(const std::string& message, std::string& error) noexcept {
+    error = message;
+    return false;
+}
+ETS_API void clearError(std::string& error) noexcept { error.clear(); }
+ETS_API bool hasError(const std::string& error) noexcept { return !error.empty(); }
+ETS_API double argumentCount() { return static_cast<double>(ets_argc); }
+namespace ets {
+ETS_API double processArgc() { return ets_argc > 0 ? static_cast<double>(ets_argc) + 1 : 0; }
+} // namespace ets
+ETS_API std::string argument(double index) {
+    const auto i = static_cast<int>(index);
+    return i >= 0 && i < ets_argc ? std::string(ets_argv[i]) : std::string();
+}
+namespace ets::detail {
+ETS_API size_t size_of_part(const std::string& s) noexcept { return s.size(); }
+ETS_API size_t size_of_part(const char* s) noexcept { return std::char_traits<char>::length(s); }
+ETS_API size_t size_of_part(double n) noexcept { return ets::string_size(n); }
+ETS_API size_t size_of_part(float n) noexcept { return ets::string_size(static_cast<double>(n)); }
+ETS_API size_t size_of_part(int n) noexcept { return ets::string_size(static_cast<double>(n)); }
+ETS_API size_t size_of_part(long n) noexcept { return ets::string_size(static_cast<double>(n)); }
+ETS_API size_t size_of_part(long long n) noexcept { return ets::string_size(static_cast<double>(n)); }
+ETS_API size_t size_of_part(unsigned n) noexcept { return ets::string_size(static_cast<double>(n)); }
+ETS_API size_t size_of_part(unsigned long n) noexcept { return ets::string_size(static_cast<double>(n)); }
+ETS_API size_t size_of_part(unsigned long long n) noexcept { return ets::string_size(static_cast<double>(n)); }
+ETS_API size_t size_of_part(bool b) noexcept { return b ? 4 : 5; }
+} // namespace ets::detail
+
+// La implementación de ets_string.hpp va en este objeto (#450): así la compilan
+// también los compiladores que solo conocen la lista de fuentes de #377.
+#if defined(ETS_RUNTIME_PRECOMPILED)
+#include "runtime/ets_string.cpp"
+#endif

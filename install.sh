@@ -369,9 +369,14 @@ terminal|import { isTTY } from "estatic:terminal"; print(isTTY());
 number|import { toFixed } from "estatic:number"; print(toFixed(1.5, 1));
 math|import { PI } from "estatic:math"; print(PI);
 LIBRARIES
-  # La PCH del programa de prueba solo serviria a esa combinacion de APIs y
-  # ocupa mas de 100 MB: cada usuario compone las suyas en su cache.
+  # Cabeceras precompiladas del runtime (#450): son dos y fijas (con y sin
+  # asincronia), asi que valen para cualquier proyecto con los flags por defecto.
   rm -rf "$release/build/pch"
+  for source in 'print(1);' 'async function main(): Promise<void> { await sleep(0); } await main();'; do
+    printf '%s\n' "$source" > "$probe/src/main.ts"
+    (cd "$probe" && ESTC_ROOT="$current" ESTC_OBJECT_CACHE="$release/build/objects" ESTATIC_PCH_SYNC=1 "$destination" build --no-progress) >>"$work/warm.log" 2>&1 \
+      || echo "    aviso: no se pudo precompilar la cabecera del runtime (se creara al primer uso)" >&2
+  done
   echo "    runtime compilado: $(find "$release/build/objects" -name '*.o' | wc -l | tr -d ' ') objetos en $release/build/objects ($libraries_ok librerias estatic: precompiladas)"
 else
   echo "    aviso: no se pudo precompilar el runtime; el compilador lo hara al primer uso." >&2

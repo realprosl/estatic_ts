@@ -201,3 +201,10 @@ ETS_API ets::Result<bool> removeFile(const std::string& path) {
 ETS_API FileReader openFileReader(const std::string& path) {
     return FileReader::open(path);
 }
+
+// estatic:fs (#450): su implementación va en este objeto, que ya compilan los
+// compiladores con la lista de fuentes de #377 siempre que el programa usa ficheros.
+#if defined(ETS_RUNTIME_PRECOMPILED)
+#include "runtime/lib/fs.cpp"
+#include "runtime/lib/fs_watch.cpp"
+#endif
