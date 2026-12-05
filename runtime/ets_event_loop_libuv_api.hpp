@@ -100,6 +100,10 @@ public:
     void closeUserWatch(UserWatch* watch) noexcept;
     // Sigue mientras queden temporizadores (o tareas que lancen); stop() lo corta.
     void runTimers();
+    // Workers (#445): ¿queda algo que este bucle deba esperar?
+    bool hasPendingWork();
+    // Descarta sin reanudar todo lo pendiente (terminate() de un worker).
+    void abandon() noexcept;
     // V26: solicita a run() que termine tras el `it` ciclo de eventos.
     // Thread-safe (puede llamarse desde otro thread).
     void stop() noexcept;
