@@ -31,22 +31,11 @@ inline char** ets_argv = nullptr;
 // etsc reventaba con unos 90 paréntesis anidados (~87 KB de pila por nivel).
 // La reserva es virtual: solo ocupa memoria la parte que se usa. Si el sistema
 // no deja crear el hilo, el programa corre en el hilo principal.
-inline int ets_run_main(int (*program)()) {
-    pthread_attr_t attributes;
-    if (pthread_attr_init(&attributes) != 0) return program();
-    struct Call { int (*program)(); int status; } call{program, 0};
-    pthread_t thread;
-    const bool started = pthread_attr_setstacksize(&attributes, static_cast<std::size_t>(512) << 20) == 0
-        && pthread_create(&thread, &attributes, [](void* data) -> void* { auto* c = static_cast<Call*>(data); c->status = c->program(); return nullptr; }, &call) == 0;
-    pthread_attr_destroy(&attributes);
-    if (!started) return program();
-    pthread_join(thread, nullptr);
-    return call.status;
-}
+ETS_API int ets_run_main(int (*program)());
 
 // Forward declarations de las primitivas libres; permiten que los structs
 // estilo Node (`ets_process`) las referencien sin importar el orden.
-inline double argumentCount();
+ETS_API double argumentCount();
 [[noreturn]] inline void exitProcess(double code) noexcept;
 
 // La E/S de libuv (`ets_child_process.hpp`) registra aquí cómo salir sin
@@ -69,17 +58,14 @@ inline std::string typeofOf() {
 }
 } // namespace ets
 
-inline bool fail(const std::string& message, std::string& error) noexcept {
-    error = message;
-    return false;
-}
+ETS_API bool fail(const std::string& message, std::string& error) noexcept;
 
-inline void clearError(std::string& error) noexcept { error.clear(); }
-inline bool hasError(const std::string& error) noexcept { return !error.empty(); }
+ETS_API void clearError(std::string& error) noexcept;
+ETS_API bool hasError(const std::string& error) noexcept;
 
 ETS_API bool ensureParentDirectory(const std::string& path, std::string& error) noexcept;
 
-inline double argumentCount() { return static_cast<double>(ets_argc); }
+ETS_API double argumentCount();
 
 // `process.argv` y `process.argc` al estilo Node. Como en Node, argv[0] es el
 // ejecutable y argv[1] el programa (aqui, el mismo binario compilado), asi que
@@ -87,7 +73,7 @@ inline double argumentCount() { return static_cast<double>(ets_argc); }
 // funciona igual. `process.argc` es una extension: `process.argv.length`.
 namespace ets {
 ETS_API std::vector<std::string> processArgv();
-inline double processArgc() { return ets_argc > 0 ? static_cast<double>(ets_argc) + 1 : 0; }
+ETS_API double processArgc();
 } // namespace ets
 
 [[noreturn]] inline void exitProcess(double code) noexcept {
@@ -95,10 +81,7 @@ inline double processArgc() { return ets_argc > 0 ? static_cast<double>(ets_argc
     std::exit(static_cast<int>(code));
 }
 
-inline std::string argument(double index) {
-    const auto i = static_cast<int>(index);
-    return i >= 0 && i < ets_argc ? std::string(ets_argv[i]) : std::string();
-}
+ETS_API std::string argument(double index);
 
 // `ets::concat(parts...)`: concatena cualquier número de partes heterogéneas
 // en un único `std::string`. Es una de las primitivas más usadas por el
@@ -113,17 +96,17 @@ namespace detail {
 // Tamaño que ocupa una parte al concatenarse. Para `std::string` y
 // `const char*` es el tamaño de la cadena; para números se delega a
 // `ets::string_size` que devuelve el tamaño exacto sin alocar.
-inline size_t size_of_part(const std::string& s) noexcept { return s.size(); }
-inline size_t size_of_part(const char* s) noexcept { return std::char_traits<char>::length(s); }
-inline size_t size_of_part(double n) noexcept { return ets::string_size(n); }
-inline size_t size_of_part(float n) noexcept { return ets::string_size(static_cast<double>(n)); }
-inline size_t size_of_part(int n) noexcept { return ets::string_size(static_cast<double>(n)); }
-inline size_t size_of_part(long n) noexcept { return ets::string_size(static_cast<double>(n)); }
-inline size_t size_of_part(long long n) noexcept { return ets::string_size(static_cast<double>(n)); }
-inline size_t size_of_part(unsigned n) noexcept { return ets::string_size(static_cast<double>(n)); }
-inline size_t size_of_part(unsigned long n) noexcept { return ets::string_size(static_cast<double>(n)); }
-inline size_t size_of_part(unsigned long long n) noexcept { return ets::string_size(static_cast<double>(n)); }
-inline size_t size_of_part(bool b) noexcept { return b ? 4 : 5; }  // "true" / "false"
+ETS_API size_t size_of_part(const std::string& s) noexcept;
+ETS_API size_t size_of_part(const char* s) noexcept;
+ETS_API size_t size_of_part(double n) noexcept;
+ETS_API size_t size_of_part(float n) noexcept;
+ETS_API size_t size_of_part(int n) noexcept;
+ETS_API size_t size_of_part(long n) noexcept;
+ETS_API size_t size_of_part(long long n) noexcept;
+ETS_API size_t size_of_part(unsigned n) noexcept;
+ETS_API size_t size_of_part(unsigned long n) noexcept;
+ETS_API size_t size_of_part(unsigned long long n) noexcept;
+ETS_API size_t size_of_part(bool b) noexcept;  // "true" / "false"
 }  // namespace detail
 
 template <typename... Parts>

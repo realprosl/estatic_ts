@@ -491,3 +491,9 @@ void LibuvEventLoop::onWake(uv_async_t* h) {
 }
 
 }  // namespace ets
+
+// Implementación de ets_async.hpp (#450): este objeto se enlaza siempre que el
+// programa es asíncrono, también con compiladores que solo conocen la lista de #377.
+#if defined(ETS_RUNTIME_PRECOMPILED)
+#include "runtime/ets_async.cpp"
+#endif

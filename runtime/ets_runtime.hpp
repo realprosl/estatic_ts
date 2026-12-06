@@ -76,296 +76,32 @@ struct ets_json_parser {
     std::string input;
     std::string error;
     explicit ets_json_parser(const std::string& src) : pos(0), input(src) {}
-    static bool parseDocument(const std::string& src, ets_json_value& value, std::string& error) {
-        ets_json_parser parser(src);
-        value = parser.parseAny();
-        parser.skipWhitespace();
-        if (parser.error.empty() && parser.pos != src.size()) parser.error = "unexpected trailing JSON input";
-        error = parser.error;
-        return error.empty();
-    }
-    static ets_json_value parseValue(const std::string& src) {
-        ets_json_parser parser(src);
-        ets_json_value value = parser.parseAny();
-        if (!parser.error.empty()) return ets_json_value();
-        return value;
-    }
+    static bool parseDocument(const std::string& src, ets_json_value& value, std::string& error);
+    static ets_json_value parseValue(const std::string& src);
 private:
-    void skipWhitespace() {
-        while (pos < input.size() && (input[pos] == ' ' || input[pos] == '\t' || input[pos] == '\n' || input[pos] == '\r')) ++pos;
-    }
-    bool consume(char c) {
-        skipWhitespace();
-        if (pos < input.size() && input[pos] == c) { ++pos; return true; }
-        error = std::string("expected '") + c + "'";
-        return false;
-    }
-    ets_json_value parseAny() {
-        skipWhitespace();
-        if (pos >= input.size()) { error = "unexpected end of input"; return ets_json_value(); }
-        char c = input[pos];
-        if (c == '{') return parseObject();
-        if (c == '[') return parseArray();
-        if (c == '"') return parseString();
-        if (c == 't' || c == 'f') return parseBool();
-        if (c == 'n') return parseNull();
-        return parseNumber();
-    }
-    ets_json_value parseObject() {
-        ets_json_value::Object object;
-        if (!consume('{')) return ets_json_value();
-        skipWhitespace();
-        if (pos < input.size() && input[pos] == '}') { ++pos; return ets_json_value(std::move(object)); }
-        while (true) {
-            skipWhitespace();
-            ets_json_value key = parseString();
-            if (!key.isString()) return ets_json_value();
-            skipWhitespace();
-            if (!consume(':')) return ets_json_value();
-            ets_json_value value = parseAny();
-            if (!error.empty()) return ets_json_value();
-            object.emplace(std::get<std::string>(key.storage), std::move(value));
-            skipWhitespace();
-            if (pos < input.size() && input[pos] == ',') { ++pos; continue; }
-            if (consume('}')) break;
-            return ets_json_value();
-        }
-        return ets_json_value(std::move(object));
-    }
-    ets_json_value parseArray() {
-        ets_json_value::Array array;
-        if (!consume('[')) return ets_json_value();
-        skipWhitespace();
-        if (pos < input.size() && input[pos] == ']') { ++pos; return ets_json_value(std::move(array)); }
-        while (true) {
-            ets_json_value item = parseAny();
-            if (!error.empty()) return ets_json_value();
-            array.push_back(std::move(item));
-            skipWhitespace();
-            if (pos < input.size() && input[pos] == ',') { ++pos; continue; }
-            if (consume(']')) break;
-            return ets_json_value();
-        }
-        return ets_json_value(std::move(array));
-    }
-    ets_json_value parseString() {
-        if (!consume('"')) return ets_json_value();
-        std::string out;
-        while (pos < input.size() && input[pos] != '"') {
-            if (input[pos] == '\\' && pos + 1 < input.size()) {
-                char esc = input[pos + 1];
-                switch (esc) {
-                    case '"': out.push_back('"'); break;
-                    case '\\': out.push_back('\\'); break;
-                    case '/': out.push_back('/'); break;
-                    case 'b': out.push_back('\b'); break;
-                    case 'f': out.push_back('\f'); break;
-                    case 'n': out.push_back('\n'); break;
-                    case 'r': out.push_back('\r'); break;
-                    case 't': out.push_back('\t'); break;
-                    case 'u': {
-                        auto hex4 = [&](std::size_t start, unsigned& code) -> bool {
-                            if (start + 4 > input.size()) return false;
-                            code = 0;
-                            for (std::size_t j = 0; j < 4; ++j) {
-                                const char c = input[start + j];
-                                unsigned digit;
-                                if (c >= '0' && c <= '9') digit = static_cast<unsigned>(c - '0');
-                                else if (c >= 'a' && c <= 'f') digit = static_cast<unsigned>(c - 'a' + 10);
-                                else if (c >= 'A' && c <= 'F') digit = static_cast<unsigned>(c - 'A' + 10);
-                                else return false;
-                                code = (code << 4) | digit;
-                            }
-                            return true;
-                        };
-                        unsigned code = 0;
-                        if (!hex4(pos + 2, code)) { error = "invalid unicode escape"; return ets_json_value(); }
-                        pos += 4;
-                        if (code >= 0xd800 && code <= 0xdbff) {
-                            unsigned low = 0;
-                            if (pos + 8 > input.size() || input[pos + 2] != '\\' || input[pos + 3] != 'u' || !hex4(pos + 4, low) || low < 0xdc00 || low > 0xdfff) {
-                                error = "invalid unicode surrogate pair"; return ets_json_value();
-                            }
-                            code = 0x10000 + ((code - 0xd800) << 10) + (low - 0xdc00);
-                            pos += 6;
-                        } else if (code >= 0xdc00 && code <= 0xdfff) {
-                            error = "invalid unicode surrogate"; return ets_json_value();
-                        }
-                        if (code < 0x80) out.push_back(static_cast<char>(code));
-                        else if (code < 0x800) {
-                            out.push_back(static_cast<char>(0xc0 | (code >> 6)));
-                            out.push_back(static_cast<char>(0x80 | (code & 0x3f)));
-                        } else if (code < 0x10000) {
-                            out.push_back(static_cast<char>(0xe0 | (code >> 12)));
-                            out.push_back(static_cast<char>(0x80 | ((code >> 6) & 0x3f)));
-                            out.push_back(static_cast<char>(0x80 | (code & 0x3f)));
-                        } else {
-                            out.push_back(static_cast<char>(0xf0 | (code >> 18)));
-                            out.push_back(static_cast<char>(0x80 | ((code >> 12) & 0x3f)));
-                            out.push_back(static_cast<char>(0x80 | ((code >> 6) & 0x3f)));
-                            out.push_back(static_cast<char>(0x80 | (code & 0x3f)));
-                        }
-                        break;
-                    }
-                    default: error = "invalid escape"; return ets_json_value();
-                }
-                pos += 2;
-            } else { out.push_back(input[pos]); ++pos; }
-        }
-        if (!consume('"')) return ets_json_value();
-        return ets_json_value(std::move(out));
-    }
-    ets_json_value parseNumber() {
-        // JSON number grammar: -? (0 | [1-9][0-9]*) ( . [0-9]+ )? ( [eE] [+-]? [0-9]+ )?
-        // The runtime is compiled with -fno-exceptions, so std::stod cannot be
-        // used: an out-of-range literal would throw and terminate the process.
-        // std::from_chars never throws; it reports the failure through errc.
-        std::size_t start = pos;
-        if (pos < input.size() && input[pos] == '-') ++pos;
-        std::size_t integerStart = pos;
-        while (pos < input.size() && std::isdigit(static_cast<unsigned char>(input[pos]))) ++pos;
-        if (pos == integerStart) { error = "expected number"; return ets_json_value(); }
-        if (input[integerStart] == '0' && pos - integerStart > 1) { error = "invalid number"; return ets_json_value(); }
-        if (pos < input.size() && input[pos] == '.') {
-            ++pos;
-            std::size_t fractionStart = pos;
-            while (pos < input.size() && std::isdigit(static_cast<unsigned char>(input[pos]))) ++pos;
-            if (pos == fractionStart) { error = "invalid number"; return ets_json_value(); }
-        }
-        if (pos < input.size() && (input[pos] == 'e' || input[pos] == 'E')) {
-            ++pos;
-            if (pos < input.size() && (input[pos] == '+' || input[pos] == '-')) ++pos;
-            std::size_t exponentStart = pos;
-            while (pos < input.size() && std::isdigit(static_cast<unsigned char>(input[pos]))) ++pos;
-            if (pos == exponentStart) { error = "invalid number"; return ets_json_value(); }
-        }
-        double value = 0.0;
-        const char* first = input.data() + start;
-        const char* last = input.data() + pos;
-#if defined(__APPLE__)
-        // libc++ only ships floating-point std::from_chars from macOS 26: use
-        // strtod_l with the "C" locale (locale-independent, same contract).
-        static const locale_t cLocale = newlocale(LC_ALL_MASK, "C", nullptr);
-        const std::string text(first, last);
-        char* end = nullptr;
-        errno = 0;
-        value = strtod_l(text.c_str(), &end, cLocale);
-        if (errno == ERANGE) { error = "number out of range"; return ets_json_value(); }
-        if (end != text.c_str() + text.size()) { error = "invalid number"; return ets_json_value(); }
-#else
-        const auto parsed = std::from_chars(first, last, value);
-        if (parsed.ec == std::errc::result_out_of_range) { error = "number out of range"; return ets_json_value(); }
-        if (parsed.ec != std::errc{} || parsed.ptr != last) { error = "invalid number"; return ets_json_value(); }
-#endif
-        return ets_json_value(value);
-    }
-    ets_json_value parseBool() {
-        if (input.compare(pos, 4, "true") == 0) { pos += 4; return ets_json_value(true); }
-        if (input.compare(pos, 5, "false") == 0) { pos += 5; return ets_json_value(false); }
-        error = "expected boolean";
-        return ets_json_value();
-    }
-    ets_json_value parseNull() {
-        if (input.compare(pos, 4, "null") == 0) { pos += 4; return ets_json_value(); }
-        error = "expected null";
-        return ets_json_value();
-    }
+    void skipWhitespace();
+    bool consume(char c);
+    ets_json_value parseAny();
+    ets_json_value parseObject();
+    ets_json_value parseArray();
+    ets_json_value parseString();
+    ets_json_value parseNumber();
+    ets_json_value parseBool();
+    ets_json_value parseNull();
 };
 
 struct ets_json {
     using Value = ets_json_value;
     using Array = ets_json_value::Array;
     using Object = ets_json_value::Object;
-    static std::string parse(const std::string& input) noexcept {
-        ets_json_value value = ets_json_parser::parseValue(input);
-        if (value.isString()) return std::get<std::string>(value.storage);
-        if (value.isNumber()) {
-            std::ostringstream out; out << std::get<double>(value.storage); return out.str();
-        }
-        if (value.isBool()) return std::get<bool>(value.storage) ? "true" : "false";
-        if (value.isNull()) return "null";
-        return std::string();
-    }
-    static Value parseValue(const std::string& input) noexcept {
-        return ets_json_parser::parseValue(input);
-    }
-    static std::string stringify(const Value& value) {
-        return stringifyValue(value.storage);
-    }
-    static std::string stringify(const std::string& value) {
-        std::string output; output.reserve(value.size() + 2);
-        output.push_back('"');
-        for (const unsigned char character : value) {
-            switch (character) {
-                case '"': output += "\\\""; break;
-                case '\\': output += "\\\\"; break;
-                case '\b': output += "\\b"; break;
-                case '\f': output += "\\f"; break;
-                case '\n': output += "\\n"; break;
-                case '\r': output += "\\r"; break;
-                case '\t': output += "\\t"; break;
-                default:
-                    if (character < 0x20) {
-                        constexpr char hex[] = "0123456789abcdef";
-                        output += "\\u00";
-                        output += hex[(character >> 4) & 0x0f];
-                        output += hex[character & 0x0f];
-                    } else output += static_cast<char>(character);
-            }
-        }
-        output.push_back('"');
-        return output;
-    }
-    static std::string stringify(const double value) { std::ostringstream out; out << value; return out.str(); }
-    static std::string stringify(const bool value) { return value ? "true" : "false"; }
+    static std::string parse(const std::string& input) noexcept;
+    static Value parseValue(const std::string& input) noexcept;
+    static std::string stringify(const Value& value);
+    static std::string stringify(const std::string& value);
+    static std::string stringify(const double value);
+    static std::string stringify(const bool value);
 private:
-    static std::string stringifyValue(const ets_json_value::Storage& storage) {
-        return std::visit([](auto&& arg) -> std::string {
-            using T = std::decay_t<decltype(arg)>;
-            if constexpr (std::is_same_v<T, std::monostate>) return "null";
-            else if constexpr (std::is_same_v<T, std::string>) {
-                std::string output; output.reserve(arg.size() + 2);
-                output.push_back('"');
-                constexpr char hex[] = "0123456789abcdef";
-                for (const unsigned char c : arg) {
-                    switch (c) {
-                        case '"': output += "\\\""; break;
-                        case '\\': output += "\\\\"; break;
-                        case '\b': output += "\\b"; break;
-                        case '\f': output += "\\f"; break;
-                        case '\n': output += "\\n"; break;
-                        case '\r': output += "\\r"; break;
-                        case '\t': output += "\\t"; break;
-                        default:
-                            if (c < 0x20) {
-                                output += "\\u00"; output += hex[(c >> 4) & 0x0f]; output += hex[c & 0x0f];
-                            } else output += static_cast<char>(c);
-                    }
-                }
-                output.push_back('"');
-                return output;
-            }
-            else if constexpr (std::is_same_v<T, double>) {
-                std::ostringstream out; out << arg; return out.str();
-            }
-            else if constexpr (std::is_same_v<T, bool>) return arg ? "true" : "false";
-            else if constexpr (std::is_same_v<T, ets_json_value::Array>) {
-                std::string out = "[";
-                bool first = true;
-                for (const auto& item : arg) { if (!first) out += ","; out += stringifyValue(item.storage); first = false; }
-                out += "]";
-                return out;
-            }
-            else if constexpr (std::is_same_v<T, ets_json_value::Object>) {
-                std::string out = "{";
-                bool first = true;
-                for (const auto& [k, v] : arg) { if (!first) out += ","; out += "\"" + k + "\":" + stringifyValue(v.storage); first = false; }
-                out += "}";
-                return out;
-            }
-            else return "null";
-        }, storage);
-    }
+    static std::string stringifyValue(const ets_json_value::Storage& storage);
 };
 
 inline bool jsonIsString(const ets_json_value& v) { return v.isString(); }

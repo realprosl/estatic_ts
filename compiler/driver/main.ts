@@ -235,6 +235,16 @@ function includesIdentity(root:string,includes:string[]):string{
  let text="";for(const line of includes){const open=line.indexOf("\"",0);const close=open>=0?line.indexOf("\"",open+1):-1;if(open<0||close<0)continue;const path=line.slice(open+1,close);const file=exists(path)?path:root+"/"+path;if(exists(file))text=text+path+" "+fileMetadata(file)+"\n";}
  return text;
 }
+// Cabecera precompilada del runtime (#450): la misma para todos los programas
+// (solo cambia si el programa es asíncrono), así la instalación la deja hecha y
+// cada proyecto la reutiliza. Lo que una unidad use además (lib/fs.hpp, red...)
+// se analiza aparte: las cabeceras del runtime ya solo declaran.
+const pchBase:string[]=["#include <array>","#include <tuple>","#include <functional>","#include <iterator>","#include <variant>","#include \"runtime/ets_runtime.hpp\"","#include \"runtime/ets_ir.hpp\"","#include \"runtime/ets_result.hpp\""];
+function runtimePchLines(includes:constRef<string[]>):string[]{
+ let lines:string[]=[];for(const line of pchBase)lines.push(line);
+ if(includes.includes("#include \"runtime/ets_async.hpp\""))lines.push("#include \"runtime/ets_async.hpp\"");
+ return lines;
+}
 function pchArtifact(header:string,compiler:string):string{return header+(compiler.includes("clang",0)?".pch":".gch");}
 // Deja solo las `keep` PCH usadas más recientemente en la caché del usuario.
 function prunePch(directory:string,keep:number):void{
@@ -331,22 +341,26 @@ function compileCpp(result:constRef<IrCppResult>,cpp:string,binary:string,root:s
  let pchPid:number=-1;let pchPartial="";let pchFinal="";
  let buildsProgram:boolean=false;for(let k:number=0;k<plan.programUnits;k=k+1)if(build[k])buildsProgram=true;
  if(buildsProgram){
-  const includes=generatedIncludes(includeSource);const compiler=compilerIdentity(cxx,binary);
-  if(includes.length>0){
-   const key=contentHash(identity+"\n"+plan.programFlags.join("\n")+"\n"+includes.join("\n")+"\n"+includesIdentity(root,includes));
+  const generated=generatedIncludes(includeSource);const compiler=compilerIdentity(cxx,binary);
+  if(generated.length>0){
+   // Solo con los flags comunes: si una unidad añade otros incompatibles (-fexceptions),
+   // g++ descarta la PCH y analiza las cabeceras normalmente.
+   const includes=runtimePchLines(generated);
+   const key=contentHash(identity+"\n"+includes.join("\n")+"\n"+includesIdentity(root,includes));
    const shippedHeader=shipped+"/../pch/"+key+"/pch.hpp";
    if(cacheObjects&&exists(pchArtifact(shippedHeader,compiler)))plan.pchHeader=shippedHeader;
    else if(userCache!=""&&directories(userCache+"/../pch/"+key)){
     const header=userCache+"/../pch/"+key+"/pch.hpp";if(!exists(header))checkedWrite(header,includes.join("\n")+"\n");
     if(exists(pchArtifact(header,compiler)))plan.pchHeader=header;
-    else{pchFinal=pchArtifact(header,compiler);pchPartial=pchFinal+"."+numberToString(now())+".tmp";let command:string[]=[];for(const flag of plan.flags)command.push(flag);for(const flag of plan.programFlags)command.push(flag);command.push("-x");command.push("c++-header");command.push(header);command.push("-o");command.push(pchPartial);
+    else{pchFinal=pchArtifact(header,compiler);pchPartial=pchFinal+"."+numberToString(now())+".tmp";let command:string[]=[];for(const flag of plan.flags)command.push(flag);command.push("-x");command.push("c++-header");command.push(header);command.push("-o");command.push(pchPartial);
      // #361: crear la PCH primero compensa cuando hay muchas unidades por
      // compilar: cuesta ~2 veces analizar la cabecera, y en paralelo cada núcleo
      // la analizaría una vez por unidad. Con pocas (p. ej., las librerías ya
      // vienen precompiladas, #377), se compila sin ella y la PCH se crea en
      // paralelo para el siguiente build.
      let pending:number=0;for(let k:number=0;k<plan.programUnits;k=k+1)if(build[k])pending=pending+1;
-     if(pending>2*compileJobs()){progressStart("Precompilando cabeceras del runtime");const pchStatus=executeAll([command]);if(pchStatus==0&&exists(pchPartial)&&rename(pchPartial,pchFinal)){plan.pchHeader=header;prunePch(userCache+"/../pch",5);}else remove(pchPartial);pchPartial="";}
+     // ESTATIC_PCH_SYNC=1 (install.sh, #450): crearla ya y esperar, para dejarla en la instalación.
+     if(pending>2*compileJobs()||environment("ESTATIC_PCH_SYNC")=="1"){progressStart("Precompilando cabeceras del runtime");const pchStatus=executeAll([command]);if(pchStatus==0&&exists(pchPartial)&&rename(pchPartial,pchFinal)){plan.pchHeader=header;prunePch(userCache+"/../pch",5);}else remove(pchPartial);pchPartial="";}
      else{
       // La PCH nueva es para el siguiente build: se crea en segundo plano y se
       // publica sola (mv atómico) al terminar; etsc no la espera (#377).
@@ -418,6 +432,11 @@ function main():void{
  if(args.length==1&&args[0]=="--codegen-json"){const wireProject=parseIrProject(stdinText());const wireResult=generateCppFromIr(wireProject);print(formatCppResult(wireResult));return;}
  if(args.length==1&&["--help","-h","-H"].includes(args[0])){print(help());return;}
  let root=environment("ESTC_ROOT");if(root=="")root=compilerHome();root=normalizePath(root);
+ // Ruta real (#447): una instalación vive en <prefix>/lib/estc/current, un enlace a
+ // releases/<versión>, y el cargador resuelve los módulos a su ruta real. Sin esto, los
+ // módulos de runtime/ no se reconocían como librerías y no se usaban sus objetos
+ // precompilados al instalar: se compilaban en cada proyecto.
+ {const marker="/runtime/ets_runtime.hpp";const real=canonicalFile(root+marker);if(real.endsWith(marker))root=real.slice(0,real.length-marker.length);}
  if(args.length==1&&["--version","-version","-v","-V","/V"].includes(args[0])){print(versionLabel(root));return;}
  // #215: install.sh compila aquí los .a de las bindings de la distribución.
  if(args.length==1&&args[0]=="--prepare-bindings"){const cxx=environment("CXX")!=""?environment("CXX"):"g++";if(!prepareBindings(root,cxx))driverError("No se pudieron preparar las bindings");return;}
