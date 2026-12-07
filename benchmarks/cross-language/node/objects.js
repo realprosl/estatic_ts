@@ -1,0 +1,1 @@
+class Point{constructor(x,y){this.x=x;this.y=y;}} const n=3000000; const p=[]; for(let i=0;i<n;i++) p.push(new Point(i,i*2)); let sum=0; for(let r=0;r<5;r++) for(let i=0;i<n;i++) sum+=p[i].x+p[i].y; console.log(String(sum));
