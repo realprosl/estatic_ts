@@ -18,6 +18,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: recursive
       - name: Build current C++ snapshot
         run: bash native-cpp/build-all.sh
       - name: Compile short includes programs (positive and negative)

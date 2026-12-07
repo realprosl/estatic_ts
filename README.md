@@ -57,7 +57,7 @@ ejecutar `etsc update-types` en cada proyecto para refrescar
 Desde un clon del repositorio (para desarrollar el compilador):
 
 ```bash
-git clone https://github.com/realprosl/estatic_ts.git
+git clone --recurse-submodules https://github.com/realprosl/estatic_ts.git
 cd estatic_ts
 ./install.sh
 ```
@@ -1373,7 +1373,7 @@ Los tipos viven en `compiler/checker/types.ts` y su representación C++ en `comp
 ## Añadir una feature
 
 1. Agregar tokens, si hacen falta, en `compiler/lexer/lexer.ts`.
-2. Modelar los nodos en `compiler/parser/ast-schema.ts`.
+2. Modelar los nodos en `compiler/ast/ast-schema.ts`.
 3. Reconocer la sintaxis en `compiler/parser/parser.ts`.
 4. Definir reglas de tipos y ámbitos en `compiler/checker/`.
 5. Bajar a IR en `compiler/ir/lower.ts` y emitir C++ en `compiler/backend/cpp/generator.ts`.

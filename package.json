@@ -8,7 +8,7 @@
   "scripts": {
     "generate:estatic-dts": "node --experimental-strip-types scripts/generate-estatic-modules-dts.ts",
     "demos": "node --experimental-strip-types scripts/build-demo-page.ts",
-    "test": "node --experimental-strip-types --test --test-concurrency=1 compiler/audit/layers.test.ts compiler/ir/ir.test.ts compiler/ir/readonly-verifier.test.ts compiler/ir/cpp.test.ts compiler/ir/native-annotations.test.ts compiler/install.test.ts compiler/native-progress.test.ts compiler/notification-project.test.ts compiler/driver/watch.test.ts compiler/parser/ast-schema.test.ts compiler/checker/checker.test.ts compiler/binder/binder.test.ts compiler/modules/loader.test.ts compiler/lexer/lexer.test.ts compiler/parser/parser.test.ts compiler/driver/format.test.ts compiler/parser/listeners/listeners.test.ts compiler/diag/source.test.ts test/unit/docs-sync.test.ts test/unit/estatic-dts.test.ts test/unit/estatic-modules-dts.test.ts test/unit/runtime-sources.test.ts test/unit/terminal.test.ts test/runner.ts",
+    "test": "node --experimental-strip-types --test --test-concurrency=1 compiler/audit/layers.test.ts compiler/ir/ir.test.ts compiler/ir/readonly-verifier.test.ts compiler/ir/cpp.test.ts compiler/ir/native-annotations.test.ts compiler/install.test.ts compiler/native-progress.test.ts compiler/notification-project.test.ts compiler/driver/watch.test.ts compiler/ast/ast-schema.test.ts compiler/checker/checker.test.ts compiler/binder/binder.test.ts compiler/modules/loader.test.ts compiler/lexer/lexer.test.ts compiler/parser/parser.test.ts compiler/driver/format.test.ts compiler/parser/listeners/listeners.test.ts compiler/diag/source.test.ts test/unit/docs-sync.test.ts test/unit/estatic-dts.test.ts test/unit/estatic-modules-dts.test.ts test/unit/runtime-sources.test.ts test/unit/terminal.test.ts test/runner.ts",
     "bootstrap:lexer": "node --experimental-strip-types compiler/lexer/run.ts",
     "bootstrap:parser": "node --experimental-strip-types compiler/parser/run.ts",
     "bootstrap:binder": "node --experimental-strip-types compiler/binder/run.ts",
@@ -17,7 +17,7 @@
     "test:bootstrap:modules": "node --experimental-strip-types --test compiler/modules/loader.test.ts",
     "bootstrap:frontend": "node --experimental-strip-types compiler/diag/run.ts",
     "test:bootstrap:frontend": "node --experimental-strip-types --test compiler/diag/source.test.ts",
-    "test:bootstrap:parser": "node --experimental-strip-types --test compiler/parser/ast-schema.test.ts compiler/parser/parser.test.ts compiler/parser/listeners/listeners.test.ts",
+    "test:bootstrap:parser": "node --experimental-strip-types --test compiler/ast/ast-schema.test.ts compiler/parser/parser.test.ts compiler/parser/listeners/listeners.test.ts",
     "test:bootstrap:lexer": "node --experimental-strip-types --test compiler/modules/loader.test.ts compiler/lexer/lexer.test.ts",
     "test:memory": "bash scripts/check-memory.sh",
     "test:http-limits": "bash scripts/check-http-limits.sh",

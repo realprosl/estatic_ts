@@ -97,11 +97,11 @@ test("bootstrap frontend preserves module syntax without resolving files or merg
   assert.ok(!results[0].ast.nodes.some(n=>n.kind==="VariableDeclaration"));
   assert.equal(results[1].ast.nodes.filter(n=>n.kind==="VariableDeclaration").length,1);
 });
-for(const file of ['compiler/lexer/lexer.ts','compiler/parser/ast-schema.ts','compiler/parser/parser.ts','compiler/diag/source.ts','compiler/diag/demo.ts'])
+for(const file of ['compiler/lexer/lexer.ts','compiler/ast/ast-schema.ts','compiler/parser/parser.ts','compiler/diag/source.ts','compiler/diag/demo.ts'])
   test(`bootstrap frontend parses real source with exact token/AST parity: ${file}`,()=>{assert.deepEqual(parity(readFileSync(join(root,file),"utf8"),file).diagnostics,[]);});
 test("bootstrap frontend graph integrates only the lexer, the parser and the source frontend, and leaves isolated phases independent",()=>{
   const imports=(file:string)=>[...readFileSync(join(root,file),"utf8").matchAll(/^import .* from "([^"]+)";/gm)].map(m=>m[1]).filter(m=>!m.startsWith("estatic:"));
-  assert.deepEqual(imports("compiler/lexer/lexer.ts"),[]);assert.deepEqual(imports("compiler/parser/ast-schema.ts"),[]);
+  assert.deepEqual(imports("compiler/lexer/lexer.ts"),[]);assert.deepEqual(imports("compiler/ast/ast-schema.ts"),[]);
   assert.deepEqual(imports("compiler/diag/source.ts").sort(),["../lexer/index","../parser/index"]);
   const host=readFileSync(join(root,'compiler/diag/run.ts'),'utf8');assert.doesNotMatch(host,/src\/(?:lexer|parser)|template-tokens|token-transport/);
 });

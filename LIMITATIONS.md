@@ -34,7 +34,7 @@ Este documento está dividido en cuatro secciones:
 ## ✅ Implementado
 
 Lista no exhaustiva — ver `README.md`, `examples/` y los nodos AST en
-`compiler/parser/ast-schema.ts` para la cobertura completa.
+`compiler/ast/ast-schema.ts` para la cobertura completa.
 
 ### Sistema de tipos
 
@@ -546,7 +546,7 @@ sección.
 
 `scripts/check-docs-sync.ts` realiza comprobaciones heurísticas sobre:
 
-- Nodos AST de `compiler/parser/ast-schema.ts`.
+- Nodos AST de `compiler/ast/ast-schema.ts`.
 - Palabras clave de `compiler/lexer/lexer.ts`.
 - Ejemplos en `examples/*.ts`.
 - Afirmaciones en este `LIMITATIONS.md`.

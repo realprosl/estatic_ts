@@ -4,7 +4,7 @@
 // propia capa o de las de debajo:
 //
 //   platform     platform/                         (host, platform, progress)
-//   syntax       lexer/, parser/                   (sin dependencias)
+//   syntax       lexer/, ast/, parser/                  (sin dependencias)
 //   diag         diag/                             (diagnósticos, catálogo, parseSource)
 //   semantic     modules/, binder/, checker/, analysis/
 //   ir           ir/
@@ -25,7 +25,7 @@ export const layers=["platform","syntax","diag","semantic","ir","backend-cpp","d
 export type Layer=typeof layers[number];
 
 const directories:Record<string,Layer>={
-  platform:"platform",lexer:"syntax",parser:"syntax",diag:"diag",
+  platform:"platform",lexer:"syntax",ast:"syntax",parser:"syntax",diag:"diag",
   modules:"semantic",binder:"semantic",checker:"semantic",analysis:"semantic",
   ir:"ir",backend:"backend-cpp",driver:"driver",audit:"driver",
 };

@@ -17,6 +17,13 @@
 #
 set -euo pipefail
 
+# --- Submodulos: el compilador vive en varios repos (compiler/ast, parser, checker, ir, backend) ---
+_here="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || true)"
+if [ -n "$_here" ] && [ -f "$_here/.gitmodules" ] && [ ! -f "$_here/compiler/parser/index.ts" ]; then
+  echo "Descargando los submodulos del compilador..."
+  git -C "$_here" submodule update --init --recursive --depth 1 || { echo "ERROR: faltan los submodulos; ejecuta: git submodule update --init --recursive" >&2; exit 1; }
+fi
+
 # --- Instalacion remota: curl -fsSL .../install.sh | bash ---------------------
 # Sin el repositorio al lado (script leido de stdin o copiado suelto), se clona
 # lo minimo en un directorio temporal, se instala desde ahi y se borra. La
@@ -31,7 +38,7 @@ if [ -z "$script_dir" ] || [ ! -f "$script_dir/native-cpp/build-all.sh" ]; then
   checkout="$(mktemp -d "${TMPDIR:-/tmp}/estatic-install.XXXXXX")"
   echo "Descargando estatic_ts ($ref) en $checkout"
   status=0
-  if git clone -q --depth 1 --single-branch --branch "$ref" "$remote" "$checkout/estatic_ts"; then
+  if git clone -q --depth 1 --single-branch --recurse-submodules --shallow-submodules --branch "$ref" "$remote" "$checkout/estatic_ts"; then
     # stdin desde /dev/null: con `curl | bash` el resto del script sigue en el pipe.
     bash "$checkout/estatic_ts/install.sh" "$@" </dev/null || status=$?
   else
