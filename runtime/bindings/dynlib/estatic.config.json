@@ -1,0 +1,7 @@
+{
+  "name": "dynlib",
+  "native": {
+    "includeDirs": ["native"],
+    "linkLibraries": ["dl"]
+  }
+}
