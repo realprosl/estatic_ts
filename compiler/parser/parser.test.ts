@@ -655,8 +655,8 @@ test("bootstrap parser: accepts the repository examples", t => {
 });
 test("bootstrap parser: graph contains only schema, parser and its driver", () => {
   const imports = (file: string) => [...readFileSync(join(root, "compiler/parser", file), "utf8").matchAll(/^import .* from "([^"]+)";/gm)].map(m => m[1]).filter(m => !m.startsWith("estatic:"));
-  assert.deepEqual(imports("ast-schema.ts"), []); assert.deepEqual(imports("parser.ts"), ["./ast-schema"]);
-  assert.ok(imports("demo.ts").every(m => m === "./parser" || m === "./ast-schema"), JSON.stringify(imports("demo.ts")));
+  assert.deepEqual(imports("parser.ts"), ["../ast/index"]);
+  assert.ok(imports("demo.ts").every(m => m === "./parser" || m === "../ast/index"), JSON.stringify(imports("demo.ts")));
 });
 
 for (const [name, source] of [

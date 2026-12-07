@@ -3,7 +3,7 @@ import { parseSource } from "../../diag/index";
 import { astSteps, walkSteps, AstVisit } from "../walker";
 import { DocumentSymbols } from "./document-symbols";
 import { FoldingRanges } from "./folding-ranges";
-import { NodeKind, nodeKindName } from "../ast-schema";
+import { NodeKind, nodeKindName } from "../../ast/index";
 
 // Traza de entradas y salidas; no baja a las clases (enter() == false).
 class Trace {

@@ -1,5 +1,5 @@
 // textDocument/foldingRange (#157): bloques, clases, interfaces y literales de varias líneas.
-import { NodeKind } from "../ast-schema";
+import { NodeKind } from "../../ast/index";
 import { AstVisit } from "../walker";
 
 export class FoldingRanges {

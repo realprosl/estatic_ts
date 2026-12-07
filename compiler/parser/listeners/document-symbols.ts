@@ -1,5 +1,5 @@
 // textDocument/documentSymbol (#157): el esquema del fichero solo con el parser.
-import { NodeKind } from "../ast-schema";
+import { NodeKind } from "../../ast/index";
 import { AstVisit } from "../walker";
 
 // SymbolKind de LSP de cada declaración (0 = no es un símbolo del esquema).

@@ -43,7 +43,7 @@ function escapeRegex(s: string): string {
 // ─── Inventario del código ─────────────────────────────────────────────────
 
 // Nodos del AST y palabras clave del compilador (compiler/).
-const schema = read("compiler/parser/ast-schema.ts");
+const schema = read("compiler/ast/ast-schema.ts");
 const nodeNames = (schema.match(/export enum NodeKind \{([^}]*)\}/)?.[1] ?? "").split(",").map((name) => name.trim()).filter((name) => name !== "");
 const astNodes: { name: string; kind: string }[] = nodeNames.map((name) => ({ name, kind: name }));
 

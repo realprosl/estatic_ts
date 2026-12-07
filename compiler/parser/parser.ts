@@ -1,4 +1,4 @@
-import { AttributeKind, EdgeRole, NodeKind, attributeKindName, edgeRoleName, nodeKindName, operatorMethodNames } from "./ast-schema";
+import { AttributeKind, EdgeRole, NodeKind, attributeKindName, edgeRoleName, nodeKindName, operatorMethodNames } from "../ast/index";
 // Bootstrap parser. Tokens are supplied by the caller; no lexer/checker imports.
 // An arena owns all nodes. Edges are indices, so recursive ASTs need no cycles.
 

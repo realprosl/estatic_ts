@@ -7,7 +7,7 @@
 // El recorrido es en preorden y en el orden de las aristas (el de la fuente). El
 // parser recupera errores, así que también se recorren ficheros a medio escribir.
 import { ParseResult, AstNode } from "./parser";
-import { EdgeRole, NodeKind, edgeRoleName, AttributeKind } from "./ast-schema";
+import { EdgeRole, NodeKind, edgeRoleName, AttributeKind } from "../ast/index";
 
 // Lo que el oyente ve de cada nodo: el recorrido ya resolvió su clase, su nombre
 // y su rango LSP, así que el oyente no necesita el AST (ni tomarlo prestado).
