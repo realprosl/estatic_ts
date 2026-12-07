@@ -58,7 +58,7 @@ export class IrCppGenerator {
   processIo:boolean;
   project:IrProject;
   // inlined[v]: expresión C++ que sustituye al temporal v ("" si se materializa).
-  inlined:string[];consuming:number[];cppGenerators:number[];layoutDone:number[];layoutActive:number[];layoutOutput:string[];
+  inlined:string[];consuming:number[];cppGenerators:number[];shared:boolean;dlExports:number[];dlNames:string[];layoutDone:number[];layoutActive:number[];layoutOutput:string[];
   // Nombres C++ estables (#192): función, tipo y global se nombran por su
   // identidad (symbolId, firma, sustituciones) y no por su posición en el
   // programa. Así una unidad no cambia porque otro módulo gane o pierda
@@ -67,7 +67,7 @@ export class IrCppGenerator {
   // Paso 3b: carpetas de librerías y, para separarlas, qué cabeceras usó cada
   // tipo emitido (layoutIds/layoutHeaders, paralelos a layoutOutput) y cada función.
   libraryRoots:string[];layoutIds:number[];layoutHeaders:string[][];functionHeaders:string[][];
-  constructor(project: IrProject) { this.project=project;this.headers=new HeaderSet();this.links=[];this.backends=new RuntimeBackends();this.processIo=false;this.inlined=[];this.consuming=[];this.cppGenerators=[];this.layoutDone=[];this.layoutActive=[];this.layoutOutput=[];this.functionNames=[];this.typeNames=[];this.globalNames=[];this.usedNames = new Map<string,number>(); this.stableIds = new Map<string,string>();this.libraryRoots=[];this.layoutIds=[];this.layoutHeaders=[];this.functionHeaders=[];this.assignNames(); }
+  constructor(project: IrProject) { this.project=project;this.headers=new HeaderSet();this.links=[];this.backends=new RuntimeBackends();this.processIo=false;this.inlined=[];this.consuming=[];this.cppGenerators=[];this.shared=false;this.dlExports=[];this.dlNames=[];this.layoutDone=[];this.layoutActive=[];this.layoutOutput=[];this.functionNames=[];this.typeNames=[];this.globalNames=[];this.usedNames = new Map<string,number>(); this.stableIds = new Map<string,string>();this.libraryRoots=[];this.layoutIds=[];this.layoutHeaders=[];this.functionHeaders=[];this.assignNames(); }
   // Los tipos del IR nombran las clases por su sid ("#123"), que cambia en
   // cuanto se añade una declaración en cualquier módulo. Para que los nombres
   // C++ (y con ellos las unidades y la caché de objetos) no cambien por un
@@ -1321,14 +1321,57 @@ return `ets_concat_vec<${E}>({${_cppLoop38Result.join(",")}})`;}
   return this.fail(`Capacidad runtime no implementada: ${c.capability}`,i.source);
 }
 
+  // #dlexport: tipos que cruzan la frontera de una librería dinámica (ABI "ets-dl-1", texto).
+  dlScalar(id:number):boolean{return ["string","boolean","number","f64","f32","i8","i16","i32","i64","u8","u16","u32","u64"].includes(this.project.types[id]);}
+  dlReturn(id:number):boolean{const t:string=this.project.types[id];if(t=="void"||this.dlScalar(id))return true;if(!t.startsWith("Result<")||!t.endsWith(",string>"))return false;const inner:string=t.substring(7,t.length-8);return inner=="void"||["string","boolean","number","f64","f32","i8","i16","i32","i64","u8","u16","u32","u64"].includes(inner);}
+  // Una función C por cada @dlexport: int nombre(int argc,const char* const* argv,char** result,char** error).
+  // 0 = bien (result: texto reservado con malloc), 1 = error (error: texto). Se libera con ets_dl_free.
+  dlWrappers():string{
+    let out:string="";let table:string="";
+    for(let i:number=0;i<this.dlExports.length;i=i+1){
+      const k:number=this.dlExports[i];const f:rc<IrFunction>=this.project.functions[k];const name:string=this.dlNames[i];
+      const n:number=f.parameterTypes.length;let body:string="";let args:string="";let sig:string="";
+      for(let p:number=0;p<n;p=p+1){
+        const t:string=this.cppTypeId(f.parameterTypes[p]);
+        body=body+`${t} a${p}{};if(!ets_dl_arg(argv[${p}],a${p}))return ets_dl_fail(error,"${name}: argumento ${p} no valido");`;
+        args=args+(p>0?",":"")+`std::move(a${p})`;sig=sig+(p>0?",":"")+this.project.types[f.parameterTypes[p]];
+      }
+      const call:string=`${this.functionName(k)}(${args})`;
+      const head:string=`if(argc!=${n})return ets_dl_fail(error,"${name}: se esperaban ${n} argumentos");`;
+      const tail:string=this.project.types[f.returns]=="void"?`${call};return ets_dl_finish(std::string(),result,error);`:`return ets_dl_finish(${call},result,error);`;
+      out=out+`extern "C" __attribute__((visibility("default"))) int ${name}(int argc,const char* const* argv,char** result,char** error){${head}${body}${tail}}\n`;
+      table=table+(i>0?"\\n":"")+`${name}(${sig}):${this.project.types[f.returns]}`;
+    }
+    out=out+`extern "C" __attribute__((visibility("default"))) void ets_dl_free(char* p){std::free(p);}\n`;
+    out=out+`extern "C" __attribute__((visibility("default"))) const char* ets_dl_exports(void){return "${table}";}\n`;
+    return out;
+  }
  validateAnnotations():void {
-  this.cppGenerators=[];
+  this.cppGenerators=[];this.dlExports=[];this.dlNames=[];
   for(const a of this.project.annotations){
    if(["cpp_name","cpp_type","cpp_header","cpp_link","cpp_include"].includes(a.name))this.fail("ABI externo no implementado: @"+a.name,a.source);
    // #215: @link("m") enlaza -lm; @link("-framework Cocoa") pasa el flag tal cual. Como @include,
    // solo cuenta si el módulo entra en el programa (su anotación llega al IR).
    if(a.name=="link"){if(a.arguments.length!=1)this.fail("@link requiere un único argumento",a.source);for(const arg of linkArguments(a.arguments[0])){if(arg=="")this.fail("@link: librería inválida",a.source);if(!this.links.includes(arg))this.links.push(arg);}}
    if(a.name=="include"){if(a.arguments.length!=1||!validHeader(a.arguments[0]))this.fail("@include: ruta inválida",a.source);this.headers.add(a.arguments[0]);}
+   if(a.name=="dlexport"){
+    if(a.arguments.length!=1)this.fail("@dlexport requiere un único nombre de símbolo",a.source);
+    let found:boolean=false;
+    for(let k:number=0;k<this.project.functions.length;k=k+1){
+     const f:rc<IrFunction>=this.project.functions[k];
+     if(f.source.file!=a.target.file||f.source.start!=a.target.start||f.source.moduleId!=a.target.moduleId||f.source.node!=a.target.node)continue;
+     found=true;
+     if(this.dlExports.includes(k))continue;
+     if(this.dlNames.includes(a.arguments[0]))this.fail("@dlexport: símbolo duplicado "+a.arguments[0],a.source);
+     if(f.asynchronous||f.captureTypes.length!=0)this.fail("@dlexport requiere una función síncrona y sin capturas",a.source);
+     for(const p of f.parameterTypes)if(!this.dlScalar(p))this.fail("@dlexport: los parámetros solo pueden ser string, number o boolean",a.source);
+     if(!this.dlReturn(f.returns))this.fail("@dlexport: el resultado solo puede ser void, string, number, boolean o un Result de ellos",a.source);
+     this.dlExports.push(k);this.dlNames.push(a.arguments[0]);
+    }
+    if(!found)this.fail("@dlexport: no se encuentra la función",a.source);
+    if(this.shared)this.headers.add("runtime/ets_dl_export.hpp");
+    continue;
+   }
    if(a.name!="cppgen")continue;
    if(a.arguments.length!=0)this.fail("@cppgen: anotación no admite argumentos",a.source);
    let matched:boolean=false;
@@ -1491,7 +1534,8 @@ const id:number=_cppLoop72Input[_cppLoop72Index];
 _cppLoop72Result.push(this.project.functions[id].asynchronous?`ets::syncWait(${this.functionName(id)}());`:`${this.functionName(id)}();`);continue;
 }
 // #430: el cuerpo corre con ets_run_main, en un hilo con pila grande.
-const main=`static int ets_program(){${_cppLoop71Result.join("")}${this.backends.libuv?"ets::defaultEventLoop.drainDetached();":""}${_cppLoop20Result?"ets::defaultEventLoop.runTimers();":""}${_cppLoop72Result.join("")}${this.processIo?"ets::runProcessIo();":""}return 0;}\nint main(int argc,char** argv){ets_argc=argc;ets_argv=argv;return ets_run_main(ets_program);}`;
+if(this.shared&&this.dlExports.length==0)this.fail("--shared necesita al menos una función con @dlexport");
+const main=this.shared?`__attribute__((constructor)) static void ets_dl_load(){${_cppLoop71Result.join("")}}\n__attribute__((destructor)) static void ets_dl_unload(){${_cppLoop72Result.join("")}}\n${this.dlWrappers()}`:`static int ets_program(){${_cppLoop71Result.join("")}${this.backends.libuv?"ets::defaultEventLoop.drainDetached();":""}${_cppLoop20Result?"ets::defaultEventLoop.runTimers();":""}${_cppLoop72Result.join("")}${this.processIo?"ets::runProcessIo();":""}return 0;}\nint main(int argc,char** argv){ets_argc=argc;ets_argv=argv;return ets_run_main(ets_program);}`;
     
 let _cppLoop18Result:string[]=[];
 const _cppLoop18Input:rc<IrType>[]=this.project.typeDefinitions;
@@ -1631,4 +1675,4 @@ function unitName(file:string):string{
 }
 export function generateCppFromIr(project:IrProject):IrCppResult{let generator=new IrCppGenerator(project);return generator.generate();}
 // Con las carpetas (canónicas) de las librerías instaladas (#192, paso 3b).
-export function generateCppWithLibraries(project:IrProject,libraryRoots:string[]):IrCppResult{let generator=new IrCppGenerator(project);generator.libraryRoots=libraryRoots;return generator.generate();}
+export function generateCppWithLibraries(project:IrProject,libraryRoots:string[],shared:boolean):IrCppResult{let generator=new IrCppGenerator(project);generator.libraryRoots=libraryRoots;generator.shared=shared;return generator.generate();}
