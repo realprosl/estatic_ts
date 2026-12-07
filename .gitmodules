@@ -1,0 +1,15 @@
+[submodule "compiler/ast"]
+	path = compiler/ast
+	url = https://github.com/realprosl/estatic-ast
+[submodule "compiler/parser"]
+	path = compiler/parser
+	url = https://github.com/realprosl/estatic-parser
+[submodule "compiler/checker"]
+	path = compiler/checker
+	url = https://github.com/realprosl/estatic-cheker
+[submodule "compiler/ir"]
+	path = compiler/ir
+	url = https://github.com/realprosl/estatic-ir
+[submodule "compiler/backend"]
+	path = compiler/backend
+	url = https://github.com/realprosl/backend-cpp

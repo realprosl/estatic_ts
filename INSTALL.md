@@ -40,7 +40,7 @@ Después conviene ejecutar `etsc update-types` en cada proyecto.
 Desde un clon:
 
 ```sh
-git clone https://github.com/realprosl/estatic_ts.git
+git clone --recurse-submodules https://github.com/realprosl/estatic_ts.git
 cd estatic_ts
 ./install.sh
 etsc init mi-proyecto

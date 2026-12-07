@@ -57,7 +57,7 @@ ejecutar `etsc update-types` en cada proyecto para refrescar
 Desde un clon del repositorio (para desarrollar el compilador):
 
 ```bash
-git clone https://github.com/realprosl/estatic_ts.git
+git clone --recurse-submodules https://github.com/realprosl/estatic_ts.git
 cd estatic_ts
 ./install.sh
 ```
