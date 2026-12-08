@@ -272,6 +272,13 @@ ETS_API std::string js_number(double value) {
     if (value == HUGE_VAL) return "Infinity";
     if (value == -HUGE_VAL) return "-Infinity";
     char buffer[64];
+    // Vía rápida (#460): con un entero de |x| < 2^53 las cifras más cortas que
+    // identifican el double son las del propio entero.
+    constexpr double exactLimit = 9007199254740992.0;
+    if (value > -exactLimit && value < exactLimit) {
+        const long long integer = static_cast<long long>(value);
+        if (static_cast<double>(integer) == value) return std::string(buffer, std::to_chars(buffer, buffer + sizeof(buffer), integer).ptr);
+    }
     const auto converted = std::to_chars(buffer, buffer + sizeof(buffer), value, std::chars_format::scientific);
     if (converted.ec != std::errc{}) return std::string();
     std::string text(buffer, converted.ptr);

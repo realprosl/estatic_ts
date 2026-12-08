@@ -215,28 +215,136 @@ inline std::vector<T> ets_slice_vec(const std::vector<T>& src, int start, int en
 // V14: `ets_sort_vec<T>(src, cmp)` — ordena `src` in-place con `cmp(a, b)`
 // y devuelve el mismo vector. El dialecto emite esto para `arr.sort(cmp)`.
 //
-// Importante: el comparator debe implementar **strict weak ordering**.
-// Comparadores como `(a, b) => a - b` son **incorrectos** para `double`
-// porque la resta puede dar ±0.0 para valores iguales (rompe transitividad
-// y el comportamiento de `std::sort` es indefinido en ese caso). Para
-// hacerlo seguro, el runtime envuelve el comparator devuelto por el
-// usuario en un adaptador que:
-//   - si el comparator ya devuelve bool, lo usa tal cual (caso ideal);
-//   - si devuelve un número, lo convierte a `r < 0` (orden por signo).
-// Esto es seguro para enteros, floats y doubles: para dobles iguales
-// `r == 0`, lo que da `false < 0 == false`, equivalente a `!(b < a)`,
-// manteniendo strict weak ordering (a == b → !(a < b) && !(b < a)).
+// Como `Array.prototype.sort` (ES2019): el orden es estable y un comparador
+// inconsistente (`() => -1`, `a <= b ? -1 : 1`…) deja alguna permutación de los
+// elementos, sin más garantías. `std::sort` no sirve: con esos comparadores es
+// comportamiento indefinido (lee fuera del vector o no termina), y tampoco es
+// estable. Es un merge sort en el que cada bucle está acotado
+// por índices, nunca por lo que responda el comparador (#459).
+//
+// `cmp` puede devolver bool (`a < b`) o un número (se usa `r < 0`; NaN cuenta
+// como 0).
+namespace ets_sort_detail {
+
+// Tramos cortos: inserción, con el límite inferior comprobado en cada paso.
+template <typename T, typename Less>
+inline void insertion(std::vector<T>& v, std::size_t from, std::size_t to, Less& less) {
+    for (std::size_t i = from + 1; i < to; ++i) {
+        if (!less(v[i], v[i - 1])) continue;
+        T x = std::move(v[i]);
+        std::size_t j = i;
+        do {
+            v[j] = std::move(v[j - 1]);
+            --j;
+        } while (j > from && less(x, v[j - 1]));
+        v[j] = std::move(x);
+    }
+}
+
+// Caso general: la mitad izquierda pasa a `buf` y se mezcla sobre `v`.
+template <typename T, typename Less>
+void merge_sort(std::vector<T>& v, std::size_t from, std::size_t to, std::vector<T>& buf, Less& less) {
+    if (to - from <= 16) {
+        insertion(v, from, to, less);
+        return;
+    }
+    const std::size_t mid = from + (to - from) / 2;
+    merge_sort(v, from, mid, buf, less);
+    merge_sort(v, mid, to, buf, less);
+    if (!less(v[mid], v[mid - 1])) return;  // las dos mitades ya están en orden
+    buf.clear();
+    for (std::size_t i = from; i < mid; ++i) buf.push_back(std::move(v[i]));
+    // La salida nunca alcanza a la mitad derecha mientras quede algo en `buf`.
+    const std::size_t half = buf.size();
+    std::size_t l = 0, r = mid, out = from;
+    while (l < half && r < to) {
+        if (less(v[r], buf[l])) v[out++] = std::move(v[r++]);
+        else v[out++] = std::move(buf[l++]);
+    }
+    while (l < half) v[out++] = std::move(buf[l++]);
+}
+
+// Valores pequeños y trivialmente copiables (números, punteros):
+// elegir sin saltos y mezclar a la vez desde los dos extremos, de un búfer al
+// otro. Cada extremo da exactamente n/2 pasos, así que no sale de `src` diga lo
+// que diga el comparador. `src` tiene dos mitades ordenadas (n/2 y n - n/2).
+template <typename T, typename Less>
+inline void merge_ends(const T* src, T* dst, std::size_t n, Less& less) {
+    const std::size_t mid = n / 2;
+    // l, r avanzan desde el principio; le, re (uno más allá) desde el final.
+    std::size_t l = 0, r = mid, le = mid, re = n;
+    for (std::size_t i = 0; i < mid; ++i) {
+        const T a = src[l], b = src[r];
+        const bool first = less(b, a);
+        dst[i] = first ? b : a;
+        r += first;
+        l += !first;
+        const T c = src[le - 1], d = src[re - 1];
+        const bool last = less(d, c);
+        dst[n - 1 - i] = last ? c : d;
+        le -= last;
+        re -= !last;
+    }
+    if (n % 2 != 0) {
+        if (l < le) dst[mid] = src[l++];
+        else dst[mid] = src[r++];
+    }
+    if (l == le && r == re) return;
+    // Los extremos no encajan: el comparador es inconsistente y `dst` puede
+    // repetir elementos. Se rehace con la mezcla de un solo sentido.
+    l = 0;
+    r = mid;
+    for (std::size_t i = 0; i < n; ++i) {
+        const bool right = l == mid || (r < n && less(src[r], src[l]));
+        dst[i] = right ? src[r++] : src[l++];
+    }
+}
+
+// Ordena los n valores de `data`; el resultado queda en `scratch` si `toScratch`.
+template <typename T, typename Less>
+void merge_sort_values(T* data, T* scratch, std::size_t n, bool toScratch, Less& less) {
+    if (n <= 16) {
+        for (std::size_t i = 1; i < n; ++i) {
+            const T x = data[i];
+            std::size_t j = i;
+            for (; j > 0 && less(x, data[j - 1]); --j) data[j] = data[j - 1];
+            data[j] = x;
+        }
+        if (toScratch) std::copy(data, data + n, scratch);
+        return;
+    }
+    const std::size_t mid = n / 2;
+    merge_sort_values(data, scratch, mid, !toScratch, less);
+    merge_sort_values(data + mid, scratch + mid, n - mid, !toScratch, less);
+    const T* src = toScratch ? data : scratch;
+    T* dst = toScratch ? scratch : data;
+    if (!less(src[mid], src[mid - 1])) std::copy(src, src + n, dst);  // ya en orden
+    else merge_ends(src, dst, n, less);
+}
+
+}  // namespace ets_sort_detail
+
 template <typename T, typename Cmp>
 inline std::vector<T>& ets_sort_vec(std::vector<T>& src, Cmp&& cmp) {
-    using R = std::invoke_result_t<Cmp, const T&, const T&>;
-    if constexpr (std::is_same_v<R, bool>) {
-        std::sort(src.begin(), src.end(), std::forward<Cmp>(cmp));
+    auto less = [&cmp](const T& a, const T& b) -> bool {
+        if constexpr (std::is_same_v<std::invoke_result_t<Cmp&, const T&, const T&>, bool>) {
+            return cmp(a, b);
+        } else {
+            return cmp(a, b) < 0;
+        }
+    };
+    const std::size_t n = src.size();
+    // std::vector<bool> no tiene data(): va por el caso general.
+    if constexpr (std::is_trivially_copyable_v<T> && std::is_copy_constructible_v<T> &&
+                  std::is_copy_assignable_v<T> &&
+                  !std::is_same_v<T, bool> && sizeof(T) <= 2 * sizeof(void*)) {
+        std::vector<T> scratch;
+        if (n > 16) scratch = src;
+        ets_sort_detail::merge_sort_values(src.data(), scratch.data(), n, false, less);
     } else {
-        // Adaptador: cualquier R convertible a bool (típicamente number)
-        // se evalúa como `r < 0` (orden ascendente por signo de la resta).
-        std::sort(src.begin(), src.end(), [c = std::forward<Cmp>(cmp)](const T& a, const T& b) mutable -> bool {
-            return c(a, b) < 0;
-        });
+        std::vector<T> buf;
+        if (n > 16) buf.reserve(n / 2);
+        ets_sort_detail::merge_sort(src, 0, n, buf, less);
     }
     return src;
 }

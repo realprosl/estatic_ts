@@ -10,6 +10,10 @@
 #include <limits>
 #include <cmath>
 #include <cstdlib>
+#include <cstddef>
+#if defined(__SSE2__) && defined(__x86_64__)
+#include <emmintrin.h>
+#endif
 
 namespace ets {
 // #412: a >>> b de JavaScript: ToUint32(a) >> (ToUint32(b) & 31).
@@ -94,6 +98,30 @@ template<class T, class U> T cast(U value) {
         if(!std::isfinite(truncated)||truncated<lower||truncated>=upper)std::abort();
         return static_cast<T>(truncated);
     } else return static_cast<T>(value);
+}
+// #467: índice de array/tupla homogénea. Los enteros pasan tal cual (uno
+// negativo da un size_t enorme y lo rechaza la comprobación de rango de at()).
+// Un double se trunca hacia cero (1.5 -> 1, -0.5 -> 0); NaN, infinitos y valores
+// <= -1 dan un índice fuera de rango, así que at() aborta. Convertir esos valores
+// con static_cast sería comportamiento indefinido.
+template<class T> inline std::size_t subscript(T value) {
+    if constexpr (std::is_floating_point_v<T>) {
+#if defined(__SSE2__) && defined(__x86_64__)
+        // cvttsd2si está definida para todo double: devuelve INT64_MIN si no cabe.
+        // Sin ramas propias; basta la comprobación de rango de at().
+        // El asm vacío oculta el valor al optimizador: con una constante, GCC
+        // calcula el intrínseco al compilar y convierte NaN en 0.
+        double x = static_cast<double>(value);
+        __asm__("" : "+x"(x));
+        return static_cast<std::size_t>(_mm_cvttsd_si64(_mm_set_sd(x)));
+#else
+        // 2^63 en 64 bits; 2^32 con size_t de 32 bits (para que no dé la vuelta).
+        constexpr double limit = sizeof(std::size_t) >= 8 ? 9223372036854775808.0 : 4294967296.0;
+        const double x = static_cast<double>(value);
+        if (!(x > -1.0 && x < limit)) return static_cast<std::size_t>(-1);
+        return static_cast<std::size_t>(static_cast<std::int64_t>(x));
+#endif
+    } else return static_cast<std::size_t>(value);
 }
 template<class T> T add(T a, T b) {
     if constexpr(std::is_integral_v<T>) { using U=std::make_unsigned_t<T>; return cast<T>(U(a)+U(b)); }

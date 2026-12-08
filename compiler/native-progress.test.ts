@@ -45,6 +45,22 @@ test("native etsc is quiet in pipes when checking",()=>{
  const input=source("checked",'print("checked");');
  const p=run([input,"--check"]);assert.equal(p.status,0,p.stderr);assert.equal(p.stdout,"");assert.equal(p.stderr,"");
 });
+test("native etsc build warns on stderr when it does not optimize (#461)",()=>{
+ const input=source("unoptimized",'print("slow");'),output=join(dir,"unoptimized-app"),config=join(dir,"unoptimized.json");
+ const warning="etsc: aviso: compilando sin optimizar; usa --release\n";
+ const args=["build",input,"-o",output+".cpp","--binary",output];
+ const build=(command:string[])=>{const p=run(command);assert.equal(p.status,0,p.stderr);assert.equal(p.stdout,"");return p.stderr;};
+ assert.equal(build(args),warning);
+ assert.equal(build([...args,"--no-progress"]),"");
+ assert.equal(build([...args,"--release"]),"");
+ assert.equal(build([...args,"--cxx-flag","-O1"]),"");
+ const configured=(flags:string[])=>{writeFileSync(config,JSON.stringify({entry:input,output:{cpp:"unoptimized/app.cpp",binary:"unoptimized/app"},incremental:{cacheDirectory:"unoptimized/cache"},compiler:{flags}}));return ["build","--config",config];};
+ // También al reutilizar el binario de una construcción anterior.
+ assert.equal(build(configured([])),warning);assert.equal(build(configured([])),warning);
+ assert.equal(build(configured(["-O2"])),"");assert.equal(build(configured(["-O2"])),"");
+ assert.equal(build(configured(["-O2","-O0"])),warning);
+ const executed=run(["run",input]);assert.equal(executed.status,0,executed.stderr);assert.equal(executed.stdout,"slow\n");assert.equal(executed.stderr,"");
+});
 test("native etsc builds update expressions without Node",()=>{
  const input=source("updates",'for(let i:number=0;i<3;i++){print(i);}let n=0;print(n++);print(++n);');
  const output=join(dir,"updates-app");
