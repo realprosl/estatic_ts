@@ -11,6 +11,8 @@
 // en *error (también cuando la función devuelve un Result con error). Ambos textos los reserva
 // la librería con malloc y se liberan con `void ets_dl_free(char*)`. Además la librería exporta
 // `const char* ets_dl_exports(void)`: una línea "nombre(tipos):resultado" por función.
+// Una lista (T[] de string, number o boolean) viaja como texto: por cada elemento, su longitud en bytes,
+// ':' y el elemento ("2:ab3:cde"); una lista vacía es el texto vacío. Los textos no pueden llevar NUL.
 // Los inicializadores de los módulos corren al cargar la librería.
 
 #include <cerrno>
@@ -20,6 +22,8 @@
 #include <cstring>
 #include <string>
 #include <type_traits>
+#include <vector>
+#include "runtime/ets_ir.hpp"
 #include "runtime/ets_result.hpp"
 
 namespace ets_dl_detail {
@@ -73,6 +77,37 @@ std::enable_if_t<std::is_integral_v<T> && !std::is_same_v<T, bool>, bool> ets_dl
     return true;
 }
 
+// boolean[] guarda ets::ir::Boolean (no vector<bool>).
+inline bool ets_dl_arg(const char* text, ets::ir::Boolean& out) {
+    bool value = false;
+    if (!ets_dl_arg(text, value)) return false;
+    out = ets::ir::Boolean(value);
+    return true;
+}
+// Listas: "<bytes>:<elemento>" repetido.
+template <class T>
+bool ets_dl_arg(const char* text, std::vector<T>& out) {
+    if (!text) return false;
+    out.clear();
+    const char* cursor = text;
+    while (*cursor) {
+        if (*cursor < '0' || *cursor > '9') return false;
+        std::size_t length = 0;
+        while (*cursor >= '0' && *cursor <= '9') { length = length * 10 + static_cast<std::size_t>(*cursor - '0'); ++cursor; if (length > (1u << 30)) return false; }
+        if (*cursor != ':') return false;
+        ++cursor;
+        std::size_t available = 0;
+        while (available < length && cursor[available]) ++available;
+        if (available != length) return false;
+        const std::string element(cursor, length);
+        T value{};
+        if (!ets_dl_arg(element.c_str(), value)) return false;
+        out.push_back(std::move(value));
+        cursor += length;
+    }
+    return true;
+}
+
 // ── Resultado -> texto ────────────────────────────────────────────────────
 inline std::string ets_dl_text(const std::string& value) { return value; }
 inline std::string ets_dl_text(bool value) { return value ? "true" : "false"; }
@@ -89,6 +124,19 @@ std::enable_if_t<std::is_arithmetic_v<T> && !std::is_same_v<T, bool>, std::strin
     } else {
         return std::to_string(value);
     }
+}
+
+inline std::string ets_dl_text(const ets::ir::Boolean& value) { return value.value ? "true" : "false"; }
+template <class T>
+std::string ets_dl_text(const std::vector<T>& values) {
+    std::string out;
+    for (const T& value : values) {
+        const std::string element = ets_dl_text(value);
+        out += std::to_string(element.size());
+        out += ':';
+        out += element;
+    }
+    return out;
 }
 
 template <class T>
