@@ -4,6 +4,9 @@
 // recorrer por posición.
 #pragma once
 #include <cstddef>
+#include <cstdint>
+#include <cstdlib>
+#include <functional>
 #include <iterator>
 #include <type_traits>
 #include <optional>
@@ -39,37 +42,123 @@ public:
     iterator end() const { return iterator(entries_, entries_->size()); }
 };
 
+// El índice es una tabla de direccionamiento abierto (sondeo lineal) que solo
+// guarda la posición de cada entrada y 32 bits de su hash: la clave vive una
+// única vez, en entries_, e insertar no reserva memoria por clave (#460).
 template <typename Key, typename Entry>
 class OrderedTable {
+    struct Bucket { std::uint32_t at; std::uint32_t hash; };
+    static constexpr std::uint32_t vacant = UINT32_MAX;
+    std::vector<Bucket> index_;  // vacío o de tamaño potencia de dos
+
+    // std::hash de un entero es la identidad: se mezcla antes de usarlo.
+    static std::uint32_t hashOf(const Key& value) {
+        return static_cast<std::uint32_t>((static_cast<std::uint64_t>(std::hash<Key>{}(value)) * 0x9E3779B97F4A7C15ull) >> 32);
+    }
+    // Hueco del índice que ocupa `value` o, si no está, el libre donde iría.
+    // Requiere index_ no vacío (siempre queda algún hueco libre).
+    std::size_t probe(const Key& value, std::uint32_t hash) const {
+        const std::size_t mask = index_.size() - 1;
+        std::size_t slot = hash & mask;
+        while (index_[slot].at != vacant) {
+            if (index_[slot].hash == hash && std::equal_to<Key>{}(key(*entries_[index_[slot].at]), value)) break;
+            slot = (slot + 1) & mask;
+        }
+        return slot;
+    }
+    void place(Bucket bucket) {
+        const std::size_t mask = index_.size() - 1;
+        std::size_t slot = bucket.hash & mask;
+        while (index_[slot].at != vacant) slot = (slot + 1) & mask;
+        index_[slot] = bucket;
+    }
+    void grow() {
+        std::vector<Bucket> previous(index_.empty() ? 8 : index_.size() * 2, Bucket{vacant, 0});
+        previous.swap(index_);
+        for (const Bucket& bucket : previous) if (bucket.at != vacant) place(bucket);
+    }
+    // Libera un hueco adelantando los que le siguen (sin lápidas).
+    void vacate(std::size_t slot) {
+        const std::size_t mask = index_.size() - 1;
+        for (std::size_t next = (slot + 1) & mask; index_[next].at != vacant; next = (next + 1) & mask) {
+            if (((next - index_[next].hash) & mask) >= ((next - slot) & mask)) { index_[slot] = index_[next]; slot = next; }
+        }
+        index_[slot].at = vacant;
+    }
 protected:
     std::vector<std::optional<Entry>> entries_;
-    std::unordered_map<Key, std::size_t> index_;
     std::size_t holes_ = 0;
-    void compact() {
-        if (holes_ == 0) return;
-        std::vector<std::optional<Entry>> next;
-        next.reserve(index_.size());
-        for (auto& entry : entries_) if (entry) { next.push_back(std::move(entry)); }
-        entries_ = std::move(next);
-        for (std::size_t at = 0; at < entries_.size(); ++at) index_[key(*entries_[at])] = at;
-        holes_ = 0;
-    }
     static const Key& key(const Entry& entry) {
         if constexpr (std::is_same_v<Key, Entry>) return entry; else return entry.first;
     }
+    // Entrada viva con esa clave, o nullptr.
+    const Entry* lookup(const Key& value) const {
+        if (index_.empty()) return nullptr;
+        const std::uint32_t at = index_[probe(value, hashOf(value))].at;
+        return at == vacant ? nullptr : &*entries_[at];
+    }
+    Entry* lookup(const Key& value) { return const_cast<Entry*>(std::as_const(*this).lookup(value)); }
+    // Si la clave no está, añade al final la entrada que construye `make` y
+    // devuelve nullptr; si está, devuelve la existente sin llamar a `make`.
+    template <typename Make>
+    Entry* findOrAppend(const Key& value, Make&& make) {
+        const std::uint32_t hash = hashOf(value);
+        std::size_t slot = 0;
+        if (!index_.empty()) {
+            slot = probe(value, hash);
+            if (index_[slot].at != vacant) return &*entries_[index_[slot].at];
+        }
+        if (entries_.size() >= vacant) std::abort();
+        const Bucket bucket{static_cast<std::uint32_t>(entries_.size()), hash};
+        // Ocupación máxima del índice: 3/4.
+        const bool full = (size() + 1) * 4 > index_.size() * 3;
+        entries_.emplace_back(make());
+        if (full) { grow(); place(bucket); } else index_[slot] = bucket;
+        return nullptr;
+    }
+    void compact() {
+        if (holes_ == 0) return;
+        std::vector<std::optional<Entry>> next;
+        next.reserve(size());
+        // moved[viejo] = posición nueva: el índice se corrige sin rehacer hashes.
+        std::vector<std::uint32_t> moved(entries_.size(), vacant);
+        for (std::size_t at = 0; at < entries_.size(); ++at) if (entries_[at]) {
+            moved[at] = static_cast<std::uint32_t>(next.size()); next.push_back(std::move(entries_[at]));
+        }
+        entries_ = std::move(next);
+        for (Bucket& bucket : index_) if (bucket.at != vacant) bucket.at = moved[bucket.at];
+        holes_ = 0;
+    }
     bool erase(const Key& value) {
-        auto it = index_.find(value);
-        if (it == index_.end()) return false;
-        entries_[it->second].reset();
-        index_.erase(it);
+        if (index_.empty()) return false;
+        const std::size_t slot = probe(value, hashOf(value));
+        const std::uint32_t at = index_[slot].at;
+        if (at == vacant) return false;
+        vacate(slot);
+        entries_[at].reset();  // al final: `value` puede ser la propia clave
         ++holes_;
         if (holes_ > 32 && holes_ * 2 > entries_.size()) compact();
         return true;
     }
 public:
-    bool has(const Key& value) const { return index_.find(value) != index_.end(); }
+    OrderedTable() = default;
+    OrderedTable(const OrderedTable&) = default;
+    OrderedTable& operator=(const OrderedTable&) = default;
+    // El origen de un movimiento queda vacío y utilizable.
+    OrderedTable(OrderedTable&& other) noexcept
+        : index_(std::move(other.index_)), entries_(std::move(other.entries_)), holes_(std::exchange(other.holes_, 0)) {
+        other.index_.clear(); other.entries_.clear();
+    }
+    OrderedTable& operator=(OrderedTable&& other) noexcept {
+        if (this != &other) {
+            index_ = std::move(other.index_); entries_ = std::move(other.entries_); holes_ = std::exchange(other.holes_, 0);
+            other.index_.clear(); other.entries_.clear();
+        }
+        return *this;
+    }
+    bool has(const Key& value) const { return lookup(value) != nullptr; }
     bool removeKey(const Key& value) { return erase(value); }
-    std::size_t size() const { return index_.size(); }
+    std::size_t size() const { return entries_.size() - holes_; }
     void clear() { entries_.clear(); index_.clear(); holes_ = 0; }
     LiveEntries<Entry> data() const { return LiveEntries<Entry>(entries_); }
     // Entrada viva número `position` (para for...of por posición).
@@ -82,15 +171,14 @@ class Map : public OrderedTable<K, std::pair<K, V>> {
 public:
     Map() = default;
     std::optional<V> get(const K& key) const {
-        auto it = this->index_.find(key);
-        if (it == this->index_.end()) return std::nullopt;
-        return this->entries_[it->second]->second;
+        const auto* entry = this->lookup(key);
+        if (entry == nullptr) return std::nullopt;
+        return entry->second;
     }
     // set devuelve el propio Map, como en JavaScript (m.set(a, 1).set(b, 2)).
     Map& set(const K& key, V value) {
-        auto it = this->index_.find(key);
-        if (it != this->index_.end()) this->entries_[it->second]->second = std::move(value);
-        else { this->index_.emplace(key, this->entries_.size()); this->entries_.emplace_back(std::pair<K, V>(key, std::move(value))); }
+        auto* entry = this->findOrAppend(key, [&] { return std::pair<K, V>(key, std::move(value)); });
+        if (entry != nullptr) entry->second = std::move(value);
         return *this;
     }
     // new Map(entradas): cualquier secuencia de pares/tuplas clave-valor.
@@ -118,9 +206,7 @@ public:
     Set() = default;
     // Devuelve si se insertó: el código que genera la semilla lo guarda como boolean.
     bool add(const T& value) {
-        if (this->index_.find(value) != this->index_.end()) return false;
-        this->index_.emplace(value, this->entries_.size()); this->entries_.emplace_back(value);
-        return true;
+        return this->findOrAppend(value, [&]() -> const T& { return value; }) == nullptr;
     }
     // new Set(valores): cualquier secuencia.
     template <typename Source>

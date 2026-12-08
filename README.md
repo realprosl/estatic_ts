@@ -71,6 +71,9 @@ etsc build
 etsc run
 ```
 
+`etsc build` compila **sin optimizar**: para medir o repartir el ejecutable usa
+`etsc build --release` (ver [Rendimiento](#rendimiento---release-number-e-i64)).
+
 `init` nunca sobrescribe: si alguno de los archivos que crearía ya existe, no
 crea nada. Para convertir en proyecto una carpeta que ya tiene su código en
 `src/`, usa `--no-src`. Crea la configuración, `tsconfig.json`, `types/`,
@@ -222,6 +225,51 @@ una forma concreta del error. Para añadir un idioma basta con copiar
 `messages/es.json` a `messages/<código>.json` y traducir los textos; lo que
 falte se muestra en español. Los mensajes que todavía no están en el
 catálogo se muestran con el texto en español que escribe cada fase.
+
+## Rendimiento: `--release`, `number` e `i64`
+
+### Compila con `--release`
+
+Por defecto `build` y `run` usan `-O0`: compilan antes, pero el ejecutable puede
+ser **cientos de veces más lento** en código de cálculo. `--release` añade
+`compiler.releaseFlags` (`-O2` si no hay):
+
+```bash
+etsc build --release
+etsc run --release
+```
+
+Si `etsc build` no va a optimizar, avisa por stderr
+(`compilando sin optimizar; usa --release`). No avisa con `--release`, con un
+nivel de optimización en `compiler.flags` o `--cxx-flag` (`-O1`, `-O2`…), con
+`--no-progress`, ni con `run` o `watch`.
+
+### `number` (double) frente a `i64`
+
+| | `number` | `i64` |
+|---|---|---|
+| Qué es | Coma flotante de 64 bits (`double`), como en TypeScript | Entero con signo de 64 bits (`int64_t`) |
+| Enteros exactos | Hasta ±2^53 | Todo el rango de 64 bits |
+| `7 / 2` | `3.5` | `3` (descarta la parte decimal) |
+
+```typescript
+const a: number = 9007199254740993;  // 9007199254740992: se redondea
+const b: i64 = 9007199254740993;     // 9007199254740993
+let n: i64 = 7;
+print(n / 2);                        // 3
+print(i64(3.9));                     // 3: conversión explícita desde number
+```
+
+Para contadores, índices grandes y aritmética entera intensiva (sobre todo `/`
+y `%`) usa `i64`; para decimales, `number`. El compilador ya usa enteros en
+algunas variables `number` cuando puede demostrar que no cambia el resultado,
+pero no en todas. Como referencia, un bucle de Collatz hasta un millón con
+`--release` tardó alrededor de 1,2 s con `number` y 0,6 s con `i64`; sin
+`--release`, cerca de minuto y medio en ambos casos. Mide siempre con
+`--release`.
+
+El editor (`types/estatic.d.ts`) declara `i64` como alias de `number`, así que
+solo `etsc` distingue los dos.
 
 ## Compilación incremental y cachés
 
@@ -559,6 +607,9 @@ en una línea, el texto se genera ya al compilar.
   / `RangeError`): el dialecto no tiene excepciones.
 - `sort()` y `toSorted()` sin comparador ordenan números por valor (JavaScript
   los ordena como texto).
+- `sort(cmp)` y `toSorted(cmp)` son estables, como en JavaScript. Con un
+  comparador inconsistente (`() => -1`) queda alguna permutación de los
+  elementos, sin comportamiento indefinido.
 - `keys()`, `values()` y `entries()` devuelven arrays, no iteradores (no hay
   `.next()`); `print(a.keys())` muestra el array.
 - Aún no se puede desestructurar en `for (const [i, x] of a.entries())`: usa

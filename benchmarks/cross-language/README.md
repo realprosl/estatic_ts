@@ -21,4 +21,6 @@ Resultados (2 núcleos, mejor de 3, segundos):
 
 Notas: sin `--release` el binario se compila con `-O0`. `number` es un `double`; para enteros hay que usar `i64`.
 
+Tras #459 (`sort` con comparador: merge sort estable y sin comportamiento indefinido en `runtime/ets_collections.hpp`), en una máquina de 2 núcleos con carga, mediana de 21 de tiempo de CPU del programa `sort 3M`: C++ 0,349 s · Estatic antes 0,362 s (ya con #458; con `std::function`, como cuando se midió la tabla, 1,6×) · Estatic 0,391 s (1,12× C++). Medida solo la ordenación: 1,07–1,25× `std::sort` con datos aleatorios; con muchos repetidos, orden inverso o strings cuesta hasta 1,4–1,7× el `std::sort` anterior (precio de la estabilidad).
+
 Tras #458 (callbacks en línea sin `std::function`), en otra máquina de 2 núcleos, mediana de 15: pipeline 2M×20 Estatic 0,10 s (antes 0,26) · C++ 0,10 s.

@@ -16,6 +16,10 @@ etsc src/main.ts -o build/main.cpp --emit-ir build/main.ir.json --build
 etsc --from-ir build/main.ir.json --run
 ```
 
+Sin `--release` se compila con `-O0`, y `etsc build` lo avisa por stderr
+(`compilando sin optimizar; usa --release`); `--no-progress` calla el aviso (ver
+[Rendimiento](../README.md#rendimiento---release-number-e-i64)).
+
 `etsc --help` enumera las opciones. El driver reutiliza la configuración de
 entry, aliases, raíces, outputs, compilador, flags y bibliotecas. `init` genera
 `estatic.config.json` (con `--no-src` no crea `src/`, para una carpeta que ya
