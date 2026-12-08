@@ -20,3 +20,5 @@ Resultados (2 núcleos, mejor de 3, segundos):
 | strcat 2M (`s += "ab"`) | 0,04 (antes >100) | 0,019 | 0,005 | — | 0,126 |
 
 Notas: sin `--release` el binario se compila con `-O0`. `number` es un `double`; para enteros hay que usar `i64`.
+
+Tras #458 (callbacks en línea sin `std::function`), en otra máquina de 2 núcleos, mediana de 15: pipeline 2M×20 Estatic 0,10 s (antes 0,26) · C++ 0,10 s.
