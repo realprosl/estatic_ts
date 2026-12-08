@@ -571,6 +571,15 @@ declare module "estatic:tls" {
   }
 }
 
+declare module "estatic:dynlib" {
+  export function openLibrary(path: string): Result<number, string>;
+  export function closeLibrary(handle: number): boolean;
+  export function libraryExports(handle: number): string;
+  export function callLibrary(handle: number, name: string, args: string[]): Result<string, string>;
+  export function encodeList(items: string[]): string;
+  export function decodeList(text: string): Result<string[], string>;
+}
+
 declare module "estatic:webview" {
   export function configure(title: string, width: number, height: number, debug: boolean): void;
   export function serveDirectory(directory: string): boolean;
