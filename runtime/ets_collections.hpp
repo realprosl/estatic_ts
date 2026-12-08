@@ -234,7 +234,7 @@ inline std::vector<T>& ets_sort_vec(std::vector<T>& src, Cmp&& cmp) {
     } else {
         // Adaptador: cualquier R convertible a bool (típicamente number)
         // se evalúa como `r < 0` (orden ascendente por signo de la resta).
-        std::sort(src.begin(), src.end(), [c = std::forward<Cmp>(cmp)](const T& a, const T& b) -> bool {
+        std::sort(src.begin(), src.end(), [c = std::forward<Cmp>(cmp)](const T& a, const T& b) mutable -> bool {
             return c(a, b) < 0;
         });
     }
