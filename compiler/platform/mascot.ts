@@ -1,4 +1,4 @@
-import {terminal,environment,environmentDefined,pause} from "./host";
+import {terminal,environment,environmentDefined,pause,exists,readText,compilerHome} from "./host";
 // Mascota de etsc ("Etsi"): un chip con antena dibujado con ANSI. Solo se anima en un terminal
 // interactivo (stderr es un tty, sin NO_COLOR ni CI, TERM distinto de dumb) y se puede apagar con
 // ETSC_NO_MASCOT=1. En cualquier otro caso no escribe nada.
@@ -12,18 +12,25 @@ export function mascotFace(frame:number):string{
  const faces:string[]=["(•ᴗ•)","(•ᴗ•)","(•ᴗ•)","(•ᴗ•)","(-ᴗ-)","(•ᴗ•)","(°ᴗ°)","(•ᴗ•)","(•ᴗ•)","(•ᴗ•)","(-ᴗ-)","(•ᴗ•)"];
  return mascotPaint("36",faces[frame%faces.length]);
 }
-// Cinco líneas: antena, cabeza, cara, cuerpo y pies. `eyes` son tres columnas; `raised` levanta el brazo.
+// El dibujo vive en messages/mascot.txt (lo comparten el instalador y etsc); aquí se rellena.
+// Sin el fichero no se dibuja nada. `eyes` son tres columnas; `raised` levanta el brazo.
 function mascotSprite(eyes:string,raised:boolean,spark:boolean,message:string,title:string):string[]{
- const body:string="36";
- const antenna:string=mascotPaint(spark?"33;1":"35","✦");
- const arm:string=raised?mascotPaint(body,"╱"):" ";
- const down:string=raised?" ":mascotPaint(body,"╲");
+ let root:string=environment("ESTC_ROOT");if(root=="")root=compilerHome();
+ const file:string=root+"/messages/mascot.txt";
  let lines:string[]=[];
- lines.push("      "+antenna);
- lines.push("   "+mascotPaint(body,"╭───────╮"));
- lines.push("   "+mascotPaint(body,"│")+"  "+mascotPaint("97;1",eyes)+"  "+mascotPaint(body,"│")+arm+"  "+mascotPaint("1",title));
- lines.push("   "+mascotPaint(body,"╰─┬───┬─╯")+down+"  "+message);
- lines.push("     "+mascotPaint(body,"┴")+"   "+mascotPaint(body,"┴"));
+ if(!exists(file))return lines;
+ const antenna:string=spark?ESC+"[33;1m✦"+ESC+"[36m":ESC+"[35m✦"+ESC+"[36m";
+ const rows:string[]=readText(file).split("\n");
+ for(let k:number=0;k<rows.length;k+=1){
+  if(rows[k]=="")continue;
+  let line:string=rows[k].split("{antenna}").join(antenna);
+  line=line.split("{eyes}").join(ESC+"[97;1m"+eyes+ESC+"[36m");
+  line=line.split("{arm}").join(raised?"╱":" ");
+  line=line.split("{down}").join(raised?" ":"╲");
+  line=line.split("{title}").join(ESC+"[0;1m"+title+ESC+"[0m");
+  line=line.split("{message}").join(ESC+"[0m"+message);
+  lines.push(ESC+"[36m"+line+ESC+"[0m");
+ }
  return lines;
 }
 function mascotDraw(lines:string[]):void{for(let k:number=0;k<lines.length;k+=1)writeError(lines[k]+"\n");}
@@ -35,8 +42,10 @@ function mascotRedraw(lines:string[]):void{
 export function mascotIntro(title:string,message:string):void{
  if(!mascotEnabled())return;
  const steps:string[]=["•ᴗ•","•ᴗ•","-ᴗ-","•ᴗ•","•ᴗ•","-ᴗ-","^ᴗ^"];
+ const first:string[]=mascotSprite(steps[0],true,true,"",title);
+ if(first.length==0)return;
  writeError(ESC+"[?25l");
- mascotDraw(mascotSprite(steps[0],true,true,"",title));
+ mascotDraw(first);
  for(let k:number=1;k<steps.length;k+=1){
   pause(130);
   mascotRedraw(mascotSprite(steps[k],k%2==1,k%2==0,k==steps.length-1?message:"",title));
