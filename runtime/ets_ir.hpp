@@ -145,6 +145,10 @@ template<class C, class I> inline decltype(auto) raw_item(C&& container, I index
 inline std::int64_t xadd(bool& ok, std::int64_t a, std::int64_t b) { std::int64_t r; if (__builtin_add_overflow(a, b, &r)) ok = false; return r; }
 inline std::int64_t xsub(bool& ok, std::int64_t a, std::int64_t b) { std::int64_t r; if (__builtin_sub_overflow(a, b, &r)) ok = false; return r; }
 inline std::int64_t xmul(bool& ok, std::int64_t a, std::int64_t b) { std::int64_t r; if (__builtin_mul_overflow(a, b, &r)) ok = false; return r; }
+// #467: aritmética de índices en i64 con saturación (si no cabe, el índice sale enorme y at() aborta).
+inline std::int64_t sat_add(std::int64_t a, std::int64_t b) { std::int64_t r; if (__builtin_add_overflow(a, b, &r)) return b < 0 ? INT64_MIN : INT64_MAX; return r; }
+inline std::int64_t sat_sub(std::int64_t a, std::int64_t b) { std::int64_t r; if (__builtin_sub_overflow(a, b, &r)) return b > 0 ? INT64_MIN : INT64_MAX; return r; }
+inline std::int64_t sat_mul(std::int64_t a, std::int64_t b) { std::int64_t r; if (__builtin_mul_overflow(a, b, &r)) return ((a < 0) != (b < 0)) ? INT64_MIN : INT64_MAX; return r; }
 inline bool in_range(std::int64_t lo, std::int64_t hi, std::size_t size) { return lo >= 0 && hi >= lo && static_cast<std::uint64_t>(hi) < static_cast<std::uint64_t>(size); }
 template<class T> T add(T a, T b) {
     if constexpr(std::is_integral_v<T>) { using U=std::make_unsigned_t<T>; return cast<T>(U(a)+U(b)); }
