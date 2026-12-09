@@ -19,9 +19,14 @@ set -euo pipefail
 
 # --- Submodulos: el compilador vive en varios repos (compiler/ast, parser, checker, ir, backend) ---
 _here="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || true)"
+[ -n "$_here" ] && [ -f "$_here/compiler/native/mascot.sh" ] && source "$_here/compiler/native/mascot.sh"
+type etsc_mascot_intro >/dev/null 2>&1 && etsc_mascot_intro "etsc" "Estatic · instalador del compilador nativo"
 if [ -n "$_here" ] && [ -f "$_here/.gitmodules" ] && [ ! -f "$_here/compiler/parser/index.ts" ]; then
   echo "Descargando los submodulos del compilador..."
-  git -C "$_here" submodule update --init --recursive --depth 1 || { echo "ERROR: faltan los submodulos; ejecuta: git submodule update --init --recursive" >&2; exit 1; }
+  # Sin la salida de git ("Cloning into", "Submodule path ..."): solo se muestra si falla.
+  _git_log="$(mktemp "${TMPDIR:-/tmp}/estatic-git.XXXXXX")"
+  git -C "$_here" submodule update --quiet --init --recursive --depth 1 >"$_git_log" 2>&1 || { cat "$_git_log" >&2; rm -f "$_git_log"; echo "ERROR: faltan los submodulos; ejecuta: git submodule update --init --recursive" >&2; exit 1; }
+  rm -f "$_git_log"
 fi
 
 # --- Instalacion remota: curl -fsSL .../install.sh | bash ---------------------
@@ -38,11 +43,12 @@ if [ -z "$script_dir" ] || [ ! -f "$script_dir/native-cpp/build-all.sh" ]; then
   checkout="$(mktemp -d "${TMPDIR:-/tmp}/estatic-install.XXXXXX")"
   echo "Descargando estatic_ts ($ref) en $checkout"
   status=0
-  if git clone -q --depth 1 --single-branch --recurse-submodules --shallow-submodules --branch "$ref" "$remote" "$checkout/estatic_ts"; then
+  _git_log="$checkout/git.log"
+  if git clone -q --depth 1 --single-branch --recurse-submodules --shallow-submodules --branch "$ref" "$remote" "$checkout/estatic_ts" >"$_git_log" 2>&1; then
     # stdin desde /dev/null: con `curl | bash` el resto del script sigue en el pipe.
     bash "$checkout/estatic_ts/install.sh" "$@" </dev/null || status=$?
   else
-    echo "ERROR: no se pudo clonar $remote ($ref)" >&2; status=1
+    cat "$_git_log" >&2; echo "ERROR: no se pudo clonar $remote ($ref)" >&2; status=1
   fi
   rm -rf "$checkout"
   exit "$status"
@@ -404,6 +410,7 @@ if [ -d "$current/runtime/bindings" ]; then
 fi
 
 etsc_info "✓ Instalado: $destination"
+type etsc_mascot_done >/dev/null 2>&1 && etsc_mascot_done "etsc" "¡Instalado! Prueba: etsc init proyecto"
 echo "    etsc init proyecto"
 echo "    cd proyecto"
 echo "    etsc build"

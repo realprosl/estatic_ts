@@ -1,12 +1,13 @@
 import {terminal,columns,environment,environmentDefined} from "./host";
 import { normalizePath } from "estatic:path";
+import {mascotFace} from "./mascot";
 class Progress {
- enabled:boolean;verbose:boolean;animated:boolean;drawn:boolean;label:string;detail:string;started:number;total:number;frame:number;last:number;width:number;
- constructor(){this.enabled=false;this.verbose=false;this.animated=false;this.drawn=false;this.label="";this.detail="";this.started=0;this.total=0;this.frame=0;this.last=0;this.width=80;}
+ enabled:boolean;verbose:boolean;animated:boolean;drawn:boolean;face:boolean;label:string;detail:string;started:number;total:number;frame:number;last:number;width:number;
+ constructor(){this.enabled=false;this.verbose=false;this.animated=false;this.drawn=false;this.face=false;this.label="";this.detail="";this.started=0;this.total=0;this.frame=0;this.last=0;this.width=80;}
  configure(verbose:boolean,animate:boolean):void{
   this.enabled=true;this.verbose=verbose;
   this.animated=animate&&terminal()&&!environmentDefined("NO_COLOR")&&environment("TERM")!="dumb"&&environment("CI")=="";
-  this.width=columns();this.total=Date.now();
+  this.face=this.animated&&environment("ETSC_NO_MASCOT")=="";this.width=columns();this.total=Date.now();
  }
  scope(label:string):string{
   if(label.includes("configuración")||label.startsWith("Leyendo"))return "setup";
@@ -29,10 +30,10 @@ class Progress {
   if(!this.animated||this.label==""||(!force&&Date.now()-this.last<80))return;
   const symbols:string[]=["⠋","⠙","⠹","⠸","⠼","⠴","⠦","⠧","⠇","⠏"];
   const suffix:string=" · "+this.duration(Date.now()-this.started);const prefix:string="["+this.scope(this.label)+"] ";
-  const available:number=Math.max(1,this.width-prefix.length-suffix.length-4);
+  const available:number=Math.max(1,this.width-prefix.length-suffix.length-4-(this.face?4:0));
   let text:string=this.clean(this.detail!=""?this.detail:this.label);
   if(text.length>available){const left:number=Math.floor((available-1)/2);const right:number=available-1-left;text=text.slice(0,left)+"…"+(right>0?text.slice(text.length-right,text.length):"");}
-  this.clear();writeError(this.tag(this.label)+" "+this.paint(symbols[this.frame%10],"36")+" "+text+this.paint(suffix,"2"));
+  this.clear();writeError(this.tag(this.label)+" "+(this.face?mascotFace(this.frame/2):this.paint(symbols[this.frame%10],"36"))+" "+text+this.paint(suffix,"2"));
   this.frame+=1;this.last=Date.now();this.drawn=true;
  }
  finish(ok:boolean=true):void{
