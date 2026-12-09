@@ -251,6 +251,17 @@ fuera de rango aborta igual que antes. Las funciones con esos bucles se
 compilan con `-O3` aunque el resto vaya con `-O2`. Cualquier bucle que no
 encaje en el patrón queda como estaba.
 
+#### Índices `number` sin coma flotante
+
+Con `number` (no `i64`) el patrón anterior también aplica: una global `number`
+que solo usa una función (típicamente el código de primer nivel de su módulo) y
+solo recibe enteros pasa a `i64` como las variables locales, y `a[i * n + j]`,
+`+`, `-` o `*` cuyo resultado solo se usa como índice de un array se calculan en
+`i64` con saturación (si no cabe, el índice sale enorme y el acceso aborta, como
+ya hacía el `double`). Si el producto se usa como valor (`t = t + i * n`) sigue
+en `double`. Un índice calculado con intermedios por encima de 2^53 no es válido
+en ningún caso, y aborta.
+
 ### `--unchecked`: sin comprobación de rango
 
 Cada acceso `a[i]` comprueba que `i` esté dentro del array y aborta si no. Esa
