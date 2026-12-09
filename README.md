@@ -213,6 +213,7 @@ error: no se pudo compilar por un error
 - `etsc --explain E3003` explica un código con más detalle.
 - `ESTC_LANG=en etsc build` muestra los mensajes en inglés (por defecto, español).
 - Sin terminal, o con `NO_COLOR`, no se usan colores.
+- Mascota ANSI animada ("Etsi"): saluda al instalar y en `etsc --version`/`--help`, hace de indicador de progreso al compilar y celebra al terminar `etsc build`/`init`. Solo en un terminal interactivo (sin `NO_COLOR`, `CI` ni `TERM=dumb`); `ETSC_NO_MASCOT=1` la apaga. El instalador no muestra la salida de git al descargar los submódulos (solo si falla).
 - `etsc --check --format json src/main.ts` da los diagnósticos en JSON para el LSP:
   un objeto por fichero, con rangos de LSP (desde 0, en UTF-16). Con
   `--stdin-file <ruta>` analiza el texto sin guardar que llega por stdin.
