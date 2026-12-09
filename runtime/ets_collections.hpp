@@ -519,6 +519,19 @@ inline std::vector<T>& ets_fill_vec(std::vector<T>& vec, const T& value, double 
     return vec;
 }
 
+// sort()/toSorted() sin comparador: orden natural. Con números en coma flotante `<` no es un orden débil
+// estricto si hay NaN (std::sort sería comportamiento indefinido, #469): los NaN van al final, el resto
+// se ordena de forma estable (-0 y +0 son iguales, como en JavaScript).
+template <typename T>
+inline void ets_sort_default(std::vector<T>& vec) {
+    if constexpr (std::is_floating_point_v<T>) {
+        auto middle = std::stable_partition(vec.begin(), vec.end(), [](T x) { return !std::isnan(x); });
+        std::stable_sort(vec.begin(), middle);
+    } else {
+        std::sort(vec.begin(), vec.end());
+    }
+}
+
 // Copias: toReversed(), toSorted(cmp?), with(i, v).
 template <typename T>
 inline std::vector<T> ets_to_reversed_vec(const std::vector<T>& vec) {
@@ -527,7 +540,7 @@ inline std::vector<T> ets_to_reversed_vec(const std::vector<T>& vec) {
 template <typename T>
 inline std::vector<T> ets_to_sorted_vec(const std::vector<T>& vec) {
     std::vector<T> out = vec;
-    std::sort(out.begin(), out.end());
+    ets_sort_default(out);
     return out;
 }
 template <typename T, typename Cmp>

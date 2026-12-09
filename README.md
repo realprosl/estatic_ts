@@ -633,7 +633,9 @@ en una línea, el texto se genera ya al compilar.
   terminan el programa con el mismo mensaje que lanzaría JavaScript (`TypeError`
   / `RangeError`): el dialecto no tiene excepciones.
 - `sort()` y `toSorted()` sin comparador ordenan números por valor (JavaScript
-  los ordena como texto).
+  los ordena como texto).  Los `NaN` quedan al final y `-0` y `+0` se tratan como iguales.
+- En `Map` y `Set` las claves `number` se comparan como `SameValueZero` de
+  JavaScript: `NaN` es igual a `NaN` y `-0` a `+0`.
 - `sort(cmp)` y `toSorted(cmp)` son estables, como en JavaScript. Con un
   comparador inconsistente (`() => -1`) queda alguna permutación de los
   elementos, sin comportamiento indefinido.
