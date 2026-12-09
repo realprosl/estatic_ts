@@ -239,6 +239,21 @@ etsc build --release
 etsc run --release
 ```
 
+### `--unchecked`: sin comprobación de rango
+
+Cada acceso `a[i]` comprueba que `i` esté dentro del array y aborta si no. Esa
+comprobación impide que el compilador de C++ vectorice los bucles numéricos
+(matmul 400²: 0,047 s con comprobación, 0,021 s sin ella, igual que C++).
+`--unchecked` la quita y, con `--release`, compila con `-O3`:
+
+```bash
+etsc build --release --unchecked
+```
+
+Con `--unchecked`, un índice fuera de rango es **comportamiento indefinido**
+(lee o escribe fuera del array, sin aviso). Úsalo solo en programas probados.
+`s[i]` sobre strings no cambia.
+
 Si `etsc build` no va a optimizar, avisa por stderr
 (`compilando sin optimizar; usa --release`). No avisa con `--release`, con un
 nivel de optimización en `compiler.flags` o `--cxx-flag` (`-O1`, `-O2`…), con

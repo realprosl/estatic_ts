@@ -123,6 +123,15 @@ template<class T> inline std::size_t subscript(T value) {
 #endif
     } else return static_cast<std::size_t>(value);
 }
+// Elemento de array/tupla homogénea con el índice ya convertido. Con -DETS_UNCHECKED
+// (etsc --unchecked) no se comprueba el rango: fuera de rango es comportamiento indefinido.
+template<class C, class I> inline decltype(auto) item(C&& container, I index) {
+#ifdef ETS_UNCHECKED
+    return container[subscript(index)];
+#else
+    return container.at(subscript(index));
+#endif
+}
 template<class T> T add(T a, T b) {
     if constexpr(std::is_integral_v<T>) { using U=std::make_unsigned_t<T>; return cast<T>(U(a)+U(b)); }
     else return a+b;

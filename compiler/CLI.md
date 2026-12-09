@@ -20,6 +20,8 @@ Sin `--release` se compila con `-O0`, y `etsc build` lo avisa por stderr
 (`compilando sin optimizar; usa --release`); `--no-progress` calla el aviso (ver
 [Rendimiento](../README.md#rendimiento---release-number-e-i64)).
 
+`--unchecked` quita la comprobación de rango de `a[i]` (fuera de rango = comportamiento indefinido) y, con `--release`, añade `-O3`.
+
 `etsc --help` enumera las opciones. El driver reutiliza la configuración de
 entry, aliases, raíces, outputs, compilador, flags y bibliotecas. `init` genera
 `estatic.config.json` (con `--no-src` no crea `src/`, para una carpeta que ya
