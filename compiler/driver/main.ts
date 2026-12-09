@@ -275,6 +275,32 @@ function includedHeaders(flags:string[]):string{
   if(header!="")text=text+header+"\n"+(exists(header)?contentHash(readText(header)):"missing")+"\n";}
  return text;
 }
+// #444: cabeceras propias (de librerías, por -I) que el programa incluye, también las que ellas incluyen.
+// Su contenido entra en la clave de los objetos del programa y de las librerías; las del runtime y las del
+// sistema no (las cubre runtimeIdentity o no son del proyecto).
+function headerDependencies(texts:string[],flags:string[],root:string):string{
+ let dirs:string[]=[];
+ for(let k:number=0;k<flags.length;k=k+1){let dir="";if(flags[k]=="-I"&&k+1<flags.length)dir=flags[k+1];else if(flags[k].startsWith("-I")&&flags[k].length>2)dir=flags[k].slice(2,flags[k].length);
+  if(dir!=""&&dir!=root&&!dir.startsWith(root+"/runtime")&&!dirs.includes(dir))dirs.push(dir);}
+ if(dirs.length==0)return "";
+ let visited:string[]=[];let text="";let queue:string[]=[];let queueDirs:string[]=[];
+ for(const t of texts){queue.push(t);queueDirs.push("");}
+ for(let head:number=0;head<queue.length&&visited.length<512;head=head+1){
+  for(const line of queue[head].split("\n")){
+   if(!line.startsWith("#include"))continue;
+   let open=line.indexOf("\"",0);let closing="\"";const angle=line.indexOf("<",0);
+   if(open<0||(angle>=0&&angle<open)){open=angle;closing=">";}
+   if(open<0)continue;const close=line.indexOf(closing,open+1);if(close<0)continue;
+   const name=line.slice(open+1,close);
+   let found="";
+   if(queueDirs[head]!=""&&closing=="\""&&exists(queueDirs[head]+"/"+name))found=queueDirs[head]+"/"+name;
+   if(found=="")for(const dir of dirs)if(exists(dir+"/"+name)){found=dir+"/"+name;break;}
+   if(found==""||visited.includes(found))continue;
+   visited.push(found);const content=readText(found);text=text+found+" "+contentHash(content)+"\n";queue.push(content);queueDirs.push(parent(found));
+  }
+ }
+ return text;
+}
 function compileCpp(result:constRef<IrCppResult>,cpp:string,binary:string,root:string,cxx:string,flags:string[],links:string[],cacheObjects:boolean,projectCache:string,unity:boolean,archives:string[],precompiledRuntime:boolean):void{
  if(!directories(parent(binary)))driverError(hostError());progressStart("Preparando runtime");let plan=cppPlan(result,root,cxx,flags,archives,precompiledRuntime);
  // Modo por módulo (#178): cabecera común + una unidad por módulo en <cpp>.units/;
@@ -313,6 +339,9 @@ function compileCpp(result:constRef<IrCppResult>,cpp:string,binary:string,root:s
  // La clave de una unidad del programa incluye la cabecera común: si cambian
  // tipos o firmas se recompilan todas; si cambia un cuerpo, solo la suya.
  const headerText:string=includeSource!=cpp?readText(includeSource):"";
+ // Cabeceras de librerías (-I) que usa el programa: si cambian, los objetos del programa y de las librerías no valen.
+ let dependencyTexts:string[]=[headerText];for(const text of libraryTexts)dependencyTexts.push(text);for(const unit of units)dependencyTexts.push(readText(unit));
+ const dependencies:string=headerDependencies(dependencyTexts,plan.flags,root);
  for(let k:number=0;k<sources.length;k=k+1){
   if(k<plan.programUnits){
    // Unidad de una librería: su clave solo depende de su cabecera y su texto (no
@@ -327,12 +356,12 @@ function compileCpp(result:constRef<IrCppResult>,cpp:string,binary:string,root:s
     if(userCache!=""){targets.push(userCache+"/"+name);build.push(!exists(userCache+"/"+name));publish.push(userCache+"/"+name);drop.push(false);continue;}
    }
    if(cacheObjects&&libraryIndex>=0&&directories(libraryRoots[libraryIndex]+"/.estatic-cache/objects")){
-    const object=libraryRoots[libraryIndex]+"/.estatic-cache/objects/lib-"+contentHash(identity+"\n"+plan.programFlags.join("\n")+"\n"+libraryTexts[libraryIndex]+"\n"+readText(sources[k]))+".o";
+    const object=libraryRoots[libraryIndex]+"/.estatic-cache/objects/lib-"+contentHash(identity+"\n"+plan.programFlags.join("\n")+"\n"+libraryTexts[libraryIndex]+"\n"+dependencies+"\n"+readText(sources[k]))+".o";
     targets.push(object);build.push(!exists(object));publish.push(object);drop.push(false);continue;
    }
    // Con cabecera propia (#377) la clave depende de ella y no de program.hpp:
    // cambiar un tipo de otro módulo no recompila esta unidad si no lo usa.
-   if(programCache!=""){const object=programCache+"/program-"+contentHash(identity+"\n"+plan.programFlags.join("\n")+"\n"+sources[k]+"\n"+(libraryIndex>=0?libraryTexts[libraryIndex]:headerText)+"\n"+readText(sources[k]))+".o";targets.push(object);build.push(!exists(object));publish.push(object);drop.push(false);}
+   if(programCache!=""){const object=programCache+"/program-"+contentHash(identity+"\n"+plan.programFlags.join("\n")+"\n"+sources[k]+"\n"+(libraryIndex>=0?libraryTexts[libraryIndex]:headerText)+"\n"+dependencies+"\n"+readText(sources[k]))+".o";targets.push(object);build.push(!exists(object));publish.push(object);drop.push(false);}
    else{targets.push(binary+".unit"+numberToString(k)+".o");build.push(true);publish.push("");drop.push(true);}
    continue;
   }

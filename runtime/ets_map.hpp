@@ -3,6 +3,7 @@
 // get/set/has/delete en O(1). Los huecos se compactan cuando son muchos o al
 // recorrer por posición.
 #pragma once
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -45,6 +46,20 @@ public:
 // El índice es una tabla de direccionamiento abierto (sondeo lineal) que solo
 // guarda la posición de cada entrada y 32 bits de su hash: la clave vive una
 // única vez, en entries_, e insertar no reserva memoria por clave (#460).
+// Igualdad y hash de claves como SameValueZero de JavaScript (#470): NaN es igual a NaN y -0 a +0.
+// Para el resto de tipos son std::equal_to y std::hash.
+template <typename Key>
+inline bool sameKey(const Key& a, const Key& b) {
+    if constexpr (std::is_floating_point_v<Key>) return a == b || (std::isnan(a) && std::isnan(b));
+    else return std::equal_to<Key>{}(a, b);
+}
+template <typename Key>
+inline std::size_t keyHash(const Key& value) {
+    if constexpr (std::is_floating_point_v<Key>) {
+        if (std::isnan(value)) return 0x7ff8;
+        return std::hash<Key>{}(value == 0 ? Key(0) : value);
+    } else return std::hash<Key>{}(value);
+}
 template <typename Key, typename Entry>
 class OrderedTable {
     struct Bucket { std::uint32_t at; std::uint32_t hash; };
@@ -53,7 +68,7 @@ class OrderedTable {
 
     // std::hash de un entero es la identidad: se mezcla antes de usarlo.
     static std::uint32_t hashOf(const Key& value) {
-        return static_cast<std::uint32_t>((static_cast<std::uint64_t>(std::hash<Key>{}(value)) * 0x9E3779B97F4A7C15ull) >> 32);
+        return static_cast<std::uint32_t>((static_cast<std::uint64_t>(keyHash<Key>(value)) * 0x9E3779B97F4A7C15ull) >> 32);
     }
     // Hueco del índice que ocupa `value` o, si no está, el libre donde iría.
     // Requiere index_ no vacío (siempre queda algún hueco libre).
@@ -61,7 +76,7 @@ class OrderedTable {
         const std::size_t mask = index_.size() - 1;
         std::size_t slot = hash & mask;
         while (index_[slot].at != vacant) {
-            if (index_[slot].hash == hash && std::equal_to<Key>{}(key(*entries_[index_[slot].at]), value)) break;
+            if (index_[slot].hash == hash && sameKey<Key>(key(*entries_[index_[slot].at]), value)) break;
             slot = (slot + 1) & mask;
         }
         return slot;
