@@ -21,6 +21,7 @@
   },
 
   "E1001": { "mensaje": "expected {esperado}, found {encontrado}", "explicacion": "The parser expected a specific symbol here. Usually a parenthesis, brace, colon or comma is missing right before the marked position." },
+  "E1001/abierto": { "mensaje": "expected {esperado}, found {encontrado}", "nota": "the '{delimitador}' opened at {posicion} was never closed" },
   "E1002": { "mensaje": "function '{nombre}' needs a return type", "ayuda": "add ': Type' after the parameters (for example ': void' or ': number')", "explicacion": "Every function and method declares its return type: function add(a: number, b: number): number { ... }. Use ': void' when it returns nothing. Constructors don't have one." },
   "E1002/anonima": { "mensaje": "the function needs a return type", "ayuda": "add ': Type' after the parameters (for example ': void' or ': number')" },
   "E1002/metodo": { "mensaje": "method '{nombre}' needs a return type", "ayuda": "add ': Type' after the parameters (for example ': void' or ': number')" },
@@ -58,6 +59,8 @@
   "E3004": { "mensaje": "not all paths of the function return a value", "ayuda": "add a 'return' of type '{tipo}' at the end, or change the return type to 'void' if it should not return anything" },
   "E3005": { "mensaje": "cannot modify a builtin" },
   "E3006": { "mensaje": "cannot reassign an import", "ayuda": "copy the value into a local 'let' variable if you need to change it" },
+  "E3007": { "mensaje": "wrong number of arguments calling '{funcion}': expected {esperado}, got {recibidos}", "nota": "signature: {firma}", "explicacion": "The call passes more or fewer arguments than the function declares. Parameters marked with '?' or with a default value are optional." },
+  "E3008": { "mensaje": "argument {numero} of '{funcion}' ('{parametro}'): expected '{esperado}' but found '{encontrado}'", "nota": "signature: {firma}", "explicacion": "The argument is not of the parameter's type. Convert the value or change the parameter's type." },
 
   "E4001": { "nota": "E4001 · the variable is used before it has a value on every path; give it an initial value when declaring it" },
   "E4100": { "nota": "E4100 · move(variable) transfers a value without copying it: it accepts owners (ptr<T>, resources) and 'let' variables or parameters of type string, array, Map, Set or class" },

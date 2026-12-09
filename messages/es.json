@@ -24,6 +24,10 @@
     "mensaje": "Se esperaba {esperado} y se encontró {encontrado}",
     "explicacion": "El parser esperaba un símbolo concreto en esta posición. Suele faltar un paréntesis, una llave, dos puntos o una coma justo antes del punto señalado."
   },
+  "E1001/abierto": {
+    "mensaje": "Se esperaba {esperado} y se encontró {encontrado}",
+    "nota": "la '{delimitador}' abierta en {posicion} no se ha cerrado"
+  },
   "E1002": {
     "mensaje": "La función '{nombre}' necesita un tipo de retorno",
     "ayuda": "añade ': Tipo' después de los parámetros (por ejemplo ': void' o ': number')",
@@ -111,6 +115,16 @@
   },
   "E3005": { "mensaje": "No se puede modificar un builtin" },
   "E3006": { "mensaje": "No se puede reasignar un import", "ayuda": "copia el valor a una variable local con 'let' si necesitas cambiarlo" },
+  "E3007": {
+    "mensaje": "Número de argumentos incorrecto al llamar a '{funcion}': esperados {esperado}, recibidos {recibidos}",
+    "nota": "firma: {firma}",
+    "explicacion": "La llamada pasa más o menos argumentos de los que declara la función. Los parámetros con '?' o con valor por defecto son opcionales."
+  },
+  "E3008": {
+    "mensaje": "Argumento {numero} de '{funcion}' ('{parametro}'): se esperaba '{esperado}' y se encontró '{encontrado}'",
+    "nota": "firma: {firma}",
+    "explicacion": "El argumento no es del tipo del parámetro. Convierte el valor o cambia el tipo del parámetro."
+  },
 
   "E4001": { "nota": "E4001 · la variable se usa antes de tener un valor en todos los caminos; dale un valor inicial al declararla" },
   "E4100": { "nota": "E4100 · move(variable) transfiere un valor sin copiarlo: admite owners (ptr<T>, recursos) y variables 'let' o parámetros de tipo string, array, Map, Set o clase" },
