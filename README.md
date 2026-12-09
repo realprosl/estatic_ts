@@ -239,6 +239,18 @@ etsc build --release
 etsc run --release
 ```
 
+### Comprobación de rango en bucles contados (seguro, sin flag)
+
+Un bucle `for (let j: i64 = j0; j < B; j = j + 1)` sin llamadas, sin `push`/`pop`
+ni asignaciones de arrays, cuyos índices son `invariante` o `invariante + j`
+(`a[i * n + j]`), recorre un intervalo de índices que se conoce al entrar. etsc
+lo comprueba **una vez** antes del bucle (con aritmética que detecta desbordes):
+si cabe en el array, el bucle se ejecuta en una copia sin comprobación por
+acceso (que GCC vectoriza); si no, se ejecuta la copia de siempre y un índice
+fuera de rango aborta igual que antes. Las funciones con esos bucles se
+compilan con `-O3` aunque el resto vaya con `-O2`. Cualquier bucle que no
+encaje en el patrón queda como estaba.
+
 ### `--unchecked`: sin comprobación de rango
 
 Cada acceso `a[i]` comprueba que `i` esté dentro del array y aborta si no. Esa

@@ -132,6 +132,20 @@ template<class C, class I> inline decltype(auto) item(C&& container, I index) {
     return container.at(subscript(index));
 #endif
 }
+// #472: funciones con bucles versionados (copia sin comprobación de rango) se optimizan con -O3 (vectorización)
+// aunque el resto vaya con -O2.
+#if defined(__GNUC__) && !defined(__clang__)
+#define ETS_VECTORIZE __attribute__((optimize("O3")))
+#else
+#define ETS_VECTORIZE
+#endif
+// #472: acceso sin comprobación de rango, solo tras una guarda de bucle (in_range) que ya lo ha comprobado.
+template<class C, class I> inline decltype(auto) raw_item(C&& container, I index) { return container[subscript(index)]; }
+// Aritmética i64 para las guardas: ok pasa a false si el resultado no cabe (la guarda falla y el bucle conserva at()).
+inline std::int64_t xadd(bool& ok, std::int64_t a, std::int64_t b) { std::int64_t r; if (__builtin_add_overflow(a, b, &r)) ok = false; return r; }
+inline std::int64_t xsub(bool& ok, std::int64_t a, std::int64_t b) { std::int64_t r; if (__builtin_sub_overflow(a, b, &r)) ok = false; return r; }
+inline std::int64_t xmul(bool& ok, std::int64_t a, std::int64_t b) { std::int64_t r; if (__builtin_mul_overflow(a, b, &r)) ok = false; return r; }
+inline bool in_range(std::int64_t lo, std::int64_t hi, std::size_t size) { return lo >= 0 && hi >= lo && static_cast<std::uint64_t>(hi) < static_cast<std::uint64_t>(size); }
 template<class T> T add(T a, T b) {
     if constexpr(std::is_integral_v<T>) { using U=std::make_unsigned_t<T>; return cast<T>(U(a)+U(b)); }
     else return a+b;
