@@ -6,7 +6,7 @@
 // y se ejecuta su install.sh con el mismo prefijo; install.sh publica en
 // lib/estc/releases/<id> y cambia `current` de golpe, así que si algo falla la
 // versión anterior sigue funcionando.
-import { environment, executable, exists, readText, writeText, remove, temporaryDirectory, launch, poll, pause, hostError } from "../platform/index";
+import { environment, executable, exists, readText, writeText, remove, temporaryDirectory, launch, poll, pause, hostError, configureProgress, progressScope, progressStart, progressTick, progressFinish, progressLine, progressNote } from "../platform/index";
 import { jsonObjectGet, jsonAsString, jsonIsObject } from "estatic:json";
 import { exitProcess } from "estatic:process/args";
 
@@ -20,6 +20,13 @@ function parentPath(path: string): string { let end: number = -1; for (let k: nu
 export function run(command: string[], output: string = "", errors: string = ""): number {
   const pid: number = launch(command, output, errors); if (pid < 0) updateError(hostError());
   let status: number = poll(pid); while (status < 0) { pause(80); status = poll(pid); }
+  return status;
+}
+
+// Como run, pero repinta la etiqueta [update] mientras espera (el destello morado).
+function runAnimated(command: string[], output: string = "", errors: string = ""): number {
+  const pid: number = launch(command, output, errors); if (pid < 0) updateError(hostError());
+  let status: number = poll(pid); while (status < 0) { progressTick(); pause(40); status = poll(pid); }
   return status;
 }
 
@@ -78,6 +85,8 @@ export function updateCommand(args: string[]): void {
     else target = args[k];
   }
   if (target != "" && versionParts(target).length != 3) updateError("Versión no válida: '" + target + "' (formato X.Y.Z, p. ej. 1.77.0)", 2);
+  // Mismo aspecto que el resto de etsc: etiqueta [update] viva y, al terminar, verde o roja.
+  configureProgress(true, true); progressScope("update");
   // La instalación es <prefix>/bin/etsc + <prefix>/lib/estc/current.
   const prefix: string = parentPath(parentPath(executable())); const home: string = prefix + "/lib/estc/current";
   if (!exists(home + "/runtime/ets_runtime.hpp")) updateError("etsc update solo funciona con un etsc instalado (<prefix>/bin/etsc y <prefix>/lib/estc/current)");
@@ -97,20 +106,21 @@ export function updateCommand(args: string[]): void {
     let recent: string[] = []; for (let k: number = versions.length - 1; k >= 0 && recent.length < 5; k = k - 1) recent.push(versions[k]);
     run(["rm", "-rf", work]); updateError("No existe la versión " + wanted + "\nayuda: versiones recientes: " + recent.join(", ") + " (etsc update --list para verlas todas)");
   }
-  if (wanted == installed) { print("[update] ✓ etsc ya está en " + wanted); run(["rm", "-rf", work]); return; }
+  if (wanted == installed) { progressLine("update", true, "etsc ya está en " + wanted, true); run(["rm", "-rf", work]); return; }
   if (dry) { print("etsc " + (installed == "" ? "(versión desconocida)" : installed) + " → " + wanted); run(["rm", "-rf", work]); exitProcess(1); }
   // Comprobar permisos antes de descargar nada.
   const probe: string = prefix + "/lib/estc/.etsc-update-" + wanted;
   if (!writeText(probe, "")) { run(["rm", "-rf", work]); updateError("Sin permisos para escribir en " + prefix + "\nayuda: sudo etsc update " + (target == "" ? "" : target)); }
   remove(probe);
-  printError("[update] > Actualizando etsc " + (installed == "" ? "" : installed + " ") + "→ " + wanted);
-  printError("[update] > Descargando " + wanted);
+  progressNote("update", "Actualizando etsc " + (installed == "" ? "" : installed + " ") + "→ " + wanted);
   // La salida de git (avisos incluidos) solo se muestra si falla.
-  if (run(["git", "-c", "advice.detachedHead=false", "clone", "-q", "--depth", "1", "--branch", wanted, repository, work + "/estatic_ts"], "", work + "/clone.err") != 0) { const detail: string = readText(work + "/clone.err").trim(); run(["rm", "-rf", work]); updateError("[update] ✗ No se pudo descargar " + wanted + " de " + repository + (detail == "" ? "" : "\n" + detail)); }
-  printError("[update] ✓ Descargado " + wanted);
+  progressStart("Descargando " + wanted);
+  const cloned: number = runAnimated(["git", "-c", "advice.detachedHead=false", "clone", "-q", "--depth", "1", "--branch", wanted, repository, work + "/estatic_ts"], "", work + "/clone.err");
+  progressFinish(cloned == 0);
+  if (cloned != 0) { const detail: string = readText(work + "/clone.err").trim(); run(["rm", "-rf", work]); updateError("No se pudo descargar " + wanted + " de " + repository + (detail == "" ? "" : "\n" + detail)); }
   let install: string[] = ["bash", work + "/estatic_ts/install.sh", "--prefix", prefix]; for (const arg of installArgs) install.push(arg);
   const installed2: number = run(install);
   run(["rm", "-rf", work]);
-  if (installed2 != 0) updateError("[update] ✗ La instalación de " + wanted + " falló; se conserva la versión anterior" + (installed == "" ? "" : " (" + installed + ")"), installed2);
-  printError("[update] ✓ etsc actualizado a " + wanted);
+  if (installed2 != 0) { progressLine("update", false, "La instalación de " + wanted + " falló; se conserva la versión anterior" + (installed == "" ? "" : " (" + installed + ")")); exitProcess(installed2); }
+  progressLine("update", true, "etsc actualizado a " + wanted);
 }

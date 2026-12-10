@@ -20,27 +20,63 @@ set -euo pipefail
 # --- Submodulos: el compilador vive en varios repos (compiler/ast, parser, checker, ir, backend) ---
 _here="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || true)"
 # Todo lo que escribe el instalador (y los scripts que llama) lleva la etiqueta
-# [install]; cada paso termina con ✓ si salio bien. Con `curl | bash` todavia no
-# hay repositorio: se usan unas versiones minimas de los mismos helpers.
+# [install]. En un terminal con color la etiqueta es el indicador: un destello
+# morado la recorre mientras el paso trabaja y queda verde si salio bien o roja si
+# fallo; sin color (tuberia, CI) cada paso termina con ✓ o ✗. Con `curl | bash`
+# todavia no hay repositorio: se usan unas versiones minimas de los mismos helpers.
 export ETSC_CLI_SCOPE=install
 if [ -n "$_here" ] && [ -f "$_here/compiler/native/progress.sh" ]; then
   source "$_here/compiler/native/progress.sh"
 else
-  _mark() { printf '[install] %s %s\n' "$1" "$2" >&2; }
-  etsc_info() { printf '[install] %s\n' "$*" >&2; }
-  etsc_ok() { _mark '✓' "$*"; }
-  etsc_warn() { _mark '!' "$*"; }
-  etsc_error() { _mark '✗' "$*"; }
+  _color() { [[ -t 2 && ! ${NO_COLOR+x} && ${TERM:-} != dumb && -z ${CI:-} ]]; }
+  _mark() {
+    if _color; then printf '\033[1;%sm[install]\033[0m %s\n' "$2" "$3" >&2; else printf '[install] %s %s\n' "$1" "$3" >&2; fi
+  }
+  etsc_info() { if _color; then printf '\033[35m[install]\033[0m %s\n' "$*" >&2; else printf '[install] %s\n' "$*" >&2; fi; }
+  etsc_ok() { _mark '✓' 32 "$*"; }
+  etsc_warn() { _mark '!' 33 "$*"; }
+  etsc_error() { _mark '✗' 31 "$*"; }
   etsc_begin() { etsc_info "> $*"; }
   etsc_done() { etsc_ok "$*"; }
+  # Mismo barrido morado que compiler/native/progress.sh (misma paleta y estela).
+  etsc_spin() {
+    local label=$1 started=$SECONDS status=0 pid frame=0 text i n span pos dir d out lv=(183 177 171 135 99 93 57 54)
+    shift
+    if _color; then
+      "$@" & pid=$!
+      trap 'kill "$pid" 2>/dev/null; printf "\r\033[2K\033[0m" >&2; exit 130' INT TERM
+      text='[install]'; n=${#text}; span=$(( (n - 1) * 2 ))
+      while kill -0 "$pid" 2>/dev/null; do
+        pos=$(( frame % (span * 2) )); dir=1
+        if (( pos > span )); then pos=$(( span * 2 - pos )); dir=-1; fi
+        out=''
+        for (( i = 0; i < n; i++ )); do
+          d=$(( i * 2 - pos ))
+          if (( d * dir > 0 )); then d=$(( d * 3 )); fi
+          if (( d < 0 )); then d=$(( -d )); fi
+          if (( d > 7 )); then d=7; fi
+          if (( d == 0 )); then out+=$'\033[1m'; else out+=$'\033[22m'; fi
+          out+=$'\033[38;5;'"${lv[d]}"m"${text:i:1}"
+        done
+        printf '\r\033[2K%s\033[0m %s' "$out" "$label" >&2
+        frame=$((frame + 1)); sleep 0.05
+      done
+      wait "$pid" || status=$?
+      trap - INT TERM
+      printf '\r\033[2K' >&2
+    else
+      etsc_info "> $label"; "$@" || status=$?
+    fi
+    if (( status == 0 )); then etsc_ok "$label ($((SECONDS - started)) s)"; else etsc_error "$label ($((SECONDS - started)) s)"; fi
+    return "$status"
+  }
 fi
 if [ -n "$_here" ] && [ -f "$_here/.gitmodules" ] && [ ! -f "$_here/compiler/parser/index.ts" ]; then
-  etsc_begin "Descargando los submódulos del compilador"
   # Sin la salida de git ("Cloning into", "Submodule path ..."): solo se muestra si falla.
   _git_log="$(mktemp "${TMPDIR:-/tmp}/estatic-git.XXXXXX")"
-  git -C "$_here" submodule update --quiet --init --recursive --depth 1 >"$_git_log" 2>&1 || { cat "$_git_log" >&2; rm -f "$_git_log"; etsc_error "faltan los submódulos; ejecuta: git submodule update --init --recursive"; exit 1; }
+  _fetch_submodules() { git -C "$_here" submodule update --quiet --init --recursive --depth 1 >"$_git_log" 2>&1; }
+  etsc_spin "Descargando los submódulos del compilador" _fetch_submodules || { cat "$_git_log" >&2; rm -f "$_git_log"; etsc_error "faltan los submódulos; ejecuta: git submodule update --init --recursive"; exit 1; }
   rm -f "$_git_log"
-  etsc_done "Submódulos del compilador descargados"
 fi
 
 # --- Instalacion remota: curl -fsSL .../install.sh | bash ---------------------
@@ -55,11 +91,10 @@ if [ -z "$script_dir" ] || [ ! -f "$script_dir/native-cpp/build-all.sh" ]; then
   remote="${ESTC_REPO:-https://github.com/realprosl/estatic_ts.git}"
   ref="${ESTC_REF:-main}"
   checkout="$(mktemp -d "${TMPDIR:-/tmp}/estatic-install.XXXXXX")"
-  etsc_begin "Descargando estatic_ts ($ref)"
   status=0
   _git_log="$checkout/git.log"
-  if git clone -q --depth 1 --single-branch --recurse-submodules --shallow-submodules --branch "$ref" "$remote" "$checkout/estatic_ts" >"$_git_log" 2>&1; then
-    etsc_ok "estatic_ts ($ref) descargado"
+  _clone_repository() { git clone -q --depth 1 --single-branch --recurse-submodules --shallow-submodules --branch "$ref" "$remote" "$checkout/estatic_ts" >"$_git_log" 2>&1; }
+  if etsc_spin "Descargando estatic_ts ($ref)" _clone_repository; then
     # stdin desde /dev/null: con `curl | bash` el resto del script sigue en el pipe.
     bash "$checkout/estatic_ts/install.sh" "$@" </dev/null || status=$?
   else
@@ -194,9 +229,7 @@ mkdir -p "$work/native"
 # la semilla. Si no vale, se sigue por el camino completo.
 fast=0
 if [ "$seed_only" -eq 0 ] && [ "$force_compiler" -eq 0 ] && [ -z "$seed_bin" ]; then
-  etsc_begin "Descargando el compilador precompilado ($platform)"
-  bash "$seed_dir/fetch-prebuilt.sh" --platform "$platform" --compiler-only
-  etsc_done "Descarga de precompilados terminada"
+  etsc_spin "Descargando el compilador precompilado ($platform)" bash "$seed_dir/fetch-prebuilt.sh" --platform "$platform" --compiler-only
   if ESTC_ROOT="$repo_dir" CXX="$cxx" bash "$seed_dir/build-compiler.sh" \
        --prebuilt-only --out "$work/generation/etsc"; then
     fast=1
@@ -208,9 +241,7 @@ fi
 if [ "$fast" -eq 0 ]; then
 # Los precompilados se descargan de la rama `prebuilt` (no estan en main).
 if [ "$force_seed" -eq 0 ] || [ "$force_compiler" -eq 0 ]; then
-  etsc_begin "Descargando los precompilados ($platform)"
-  bash "$seed_dir/fetch-prebuilt.sh" --platform "$platform"
-  etsc_done "Descarga de precompilados terminada"
+  etsc_spin "Descargando los precompilados ($platform)" bash "$seed_dir/fetch-prebuilt.sh" --platform "$platform"
 fi
 etsc_begin "Preparando la semilla C++20"
 # native-cpp/build-all.sh es el unico sitio que construye la semilla: por
@@ -358,11 +389,15 @@ etsc_done "Publicado en $prefix"
 # usuarios: etsc los busca ahi antes que en su cache (~/.cache/estc/objects).
 # Se compila un proyecto de prueba creado con `etsc init`, asi los objetos
 # llevan los flags por defecto de estatic.config.json.
-etsc_begin "Preparando el runtime · libuv, red, HTTP y regex"
 probe="$work/probe"
-mkdir -p "$release/build/objects"
-if ESTC_ROOT="$current" "$destination" init "$probe" >"$work/warm.log" 2>&1; then
-  cat > "$probe/src/main.ts" <<'EOF'
+# Todo el calentamiento va en una funcion para pasarlo por etsc_spin (la etiqueta
+# [install] se anima mientras compila). Devuelve 1 solo si ni el programa base
+# compila; una libreria suelta que falle solo avisa. El recuento queda en un fichero
+# porque la funcion corre en un subproceso.
+warm_runtime() {
+  mkdir -p "$release/build/objects"
+  if ESTC_ROOT="$current" "$destination" init "$probe" >"$work/warm.log" 2>&1; then
+    cat > "$probe/src/main.ts" <<'EOF'
 import http from "estatic:http";
 import process from "estatic:process";
 async function main(): Promise<void> {
@@ -372,8 +407,10 @@ async function main(): Promise<void> {
 }
 await main();
 EOF
-fi
-if [ -f "$probe/estatic.config.json" ] && (cd "$probe" && ESTC_ROOT="$current" ESTC_OBJECT_CACHE="$release/build/objects" "$destination" build --no-progress) >>"$work/warm.log" 2>&1; then
+  fi
+  if ! { [ -f "$probe/estatic.config.json" ] && (cd "$probe" && ESTC_ROOT="$current" ESTC_OBJECT_CACHE="$release/build/objects" "$destination" build --no-progress) >>"$work/warm.log" 2>&1; }; then
+    return 1
+  fi
   # Librerias estatic: precompiladas (#377): cada modulo es una unidad propia
   # (su cabecera solo depende de el), asi que su objeto sirve a cualquier
   # proyecto con los flags por defecto. Un programa minimo por libreria: si
@@ -411,7 +448,10 @@ LIBRARIES
     (cd "$probe" && ESTC_ROOT="$current" ESTC_OBJECT_CACHE="$release/build/objects" ESTATIC_PCH_SYNC=1 "$destination" build --no-progress) >>"$work/warm.log" 2>&1 \
       || etsc_warn "no se pudo precompilar la cabecera del runtime (se creará al primer uso)"
   done
-  etsc_done "Runtime precompilado: $(find "$release/build/objects" -name '*.o' | wc -l | tr -d ' ') objetos, $libraries_ok librerías estatic:"
+  printf '%s\n' "$libraries_ok" > "$work/libraries.ok"
+}
+if etsc_spin "Preparando el runtime · libuv, red, HTTP y regex" warm_runtime; then
+  etsc_info "Runtime precompilado: $(find "$release/build/objects" -name '*.o' | wc -l | tr -d ' ') objetos, $(cat "$work/libraries.ok") librerías estatic:"
 else
   etsc_warn "no se pudo precompilar el runtime; el compilador lo hará al primer uso"
   sed 's/^/    /' "$work/warm.log" >&2 || true
@@ -422,10 +462,10 @@ fi
 # estatic.config.json). Su .a se compila aqui una vez, dentro de la distribucion;
 # un programa solo lo enlaza si importa la binding (estatic:<nombre>).
 if [ -d "$current/runtime/bindings" ]; then
-  etsc_begin "Preparando las bindings"
-  if ESTC_ROOT="$current" "$destination" --prepare-bindings >"$work/bindings.log" 2>&1; then
+  prepare_bindings() { ESTC_ROOT="$current" "$destination" --prepare-bindings >"$work/bindings.log" 2>&1; }
+  if etsc_spin "Preparando las bindings" prepare_bindings; then
     while IFS= read -r line; do etsc_warn "$line"; done < <(grep '^omitida binding' "$work/bindings.log" || true)
-    etsc_done "Bindings precompiladas: $(grep -c '^binding ' "$work/bindings.log" | tr -d ' ')"
+    etsc_info "Bindings precompiladas: $(grep -c '^binding ' "$work/bindings.log" | tr -d ' ')"
   else
     etsc_warn "no se pudieron precompilar las bindings; se compilarán al primer uso"
     sed 's/^/    /' "$work/bindings.log" >&2 || true

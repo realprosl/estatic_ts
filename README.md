@@ -152,7 +152,7 @@ desde la raíz del repositorio. `--help` muestra la ayuda de los que la tienen.
 | `native-cpp/build-compiler.sh` | Construye el **compilador de `compiler/`** (generación 2, el `etsc` que se instala) con la semilla, o copia el precompilado si coincide. | `--seed DIR`, `--out BIN`, `--static`, `--force`, `--update-prebuilt` (CI), `--help` |
 | `native-cpp/fetch-prebuilt.sh` | Descarga los precompilados de la rama `prebuilt` (clon `--depth 1` en un temporal) en `native-cpp/prebuilt/`. Nunca falla: sin red o sin rama, se compila. | `--remote NOMBRE\|URL`, `--branch RAMA`, `--help` |
 | `native-cpp/regenerate.sh` | **Regenera la semilla** con el propio compilador: itera hasta que dos rondas emiten el mismo IR y C++ (punto fijo) y reescribe `native-cpp/compiler/unity.cpp`. Sin Node. | `--compiler ETSC`, `--cxx CXX`, `--max-rounds N`, `--help` |
-| `compiler/native/progress.sh` | Utilidad de presentación (spinner, tiempos) que cargan los demás scripts. No se ejecuta sola. | — |
+| `compiler/native/progress.sh` | Utilidad de presentación (etiqueta animada, tiempos) que cargan los demás scripts. No se ejecuta sola. | — |
 
 ### Compilador ETS (desarrollo del self-hosting)
 
@@ -213,7 +213,7 @@ error: no se pudo compilar por un error
 - `etsc --explain E3003` explica un código con más detalle.
 - `ESTC_LANG=en etsc build` muestra los mensajes en inglés (por defecto, español).
 - Sin terminal, o con `NO_COLOR`, no se usan colores.
-- El instalador (`install.sh`, `etsc update`) etiqueta cada paso con `[install]` (o `[update]`) y marca con `✓` los que salen bien (`!` avisos, `✗` errores), con su duración. Sin mascota. No muestra la salida de git al descargar los submódulos (solo si falla).
+- La etiqueta de cada paso (`[install]`, `[update]`, `[build]`, `[etsc]`…) es el indicador de progreso. En un terminal con color un destello morado la recorre de izquierda a derecha y vuelta (como el Coche Fantástico) mientras el paso trabaja; al terminar queda verde si salió bien o roja si falló, sin marca aparte. Sin color (tubería, CI, `NO_COLOR`, `--no-progress`) no hay animación y la marca `✓`/`!`/`✗` se queda, con la duración. Sin mascota. El instalador no muestra la salida de git al descargar los submódulos (solo si falla).
 - `etsc --check --format json src/main.ts` da los diagnósticos en JSON para el LSP:
   un objeto por fichero, con rangos de LSP (desde 0, en UTF-16). Con
   `--stdin-file <ruta>` analiza el texto sin guardar que llega por stdin.

@@ -103,7 +103,9 @@ test("native etsc animates during real compiler work in a PTY",()=>{
  writeFileSync(compiler,'#!/bin/sh\nsleep 0.3\nexec g++ "$@"\n');chmodSync(compiler,0o755);
  const p=terminal(["run",input,"--cxx",compiler,"--verbose"]);
  assert.equal(p.status,0,p.stderr);assert.equal(p.stdout,"animated\n");
- const compilation=p.stderr.slice(p.stderr.indexOf("Compilando C++"));assert.match(compilation,/⠙/);assert.match(compilation,/⠹/);assert.match(compilation,/Compilación completada/);
+ const compilation=p.stderr.slice(p.stderr.indexOf("Compilando C++"));assert.match(compilation,/Compilación completada/);
+ // La etiqueta se anima con el destello morado y acaba verde, sin ✓ ni símbolos de spinner.
+ assert.match(p.stderr,/\x1b\[38;5;183m/);assert.match(p.stderr,/\x1b\[1;32m\[build\]/);assert.doesNotMatch(p.stderr,/[✓⠋⠙⠹]/);
 });
 test("native etsc disables terminal animation with flags and environment",()=>{
  const input=source("plain",'print("plain");');
@@ -115,7 +117,7 @@ test("native etsc disables terminal animation with flags and environment",()=>{
 test("native etsc clears animated error output and retains diagnostics",()=>{
  const compiler=join(dir,"failing-cxx");writeFileSync(compiler,'#!/bin/sh\nsleep 0.2\necho native-compiler-error >&2\nexit 9\n');chmodSync(compiler,0o755);
  const p=terminal(["build",source("compiler-error",'print("hello");'),"--verbose","--cxx",compiler]);
- assert.equal(p.status,9,p.stderr);assert.match(p.stderr,/native-compiler-error/);assert.match(p.stderr,/✗/);assert.doesNotMatch(p.stderr,/Compilación completada/);
+ assert.equal(p.status,9,p.stderr);assert.match(p.stderr,/native-compiler-error/);assert.match(p.stderr,/\x1b\[1;31m\[build\]/);assert.doesNotMatch(p.stderr,/[✓✗]/);assert.doesNotMatch(p.stderr,/Compilación completada/);
 });
 test("native etsc: ya no hay mascota (ni en un terminal interactivo)",()=>{
  const shown=terminal(["--version"]);assert.equal(shown.status,0);assert.doesNotMatch(shown.stderr,/✦|╭───────╮/);assert.match(shown.stdout,/^etsc /);
@@ -133,4 +135,30 @@ test("instalador: cada paso lleva la etiqueta [install] y un ✓, y git descarga
  assert.doesNotMatch(text,/mascot/i);assert.doesNotMatch(text,/^\s*echo "(ERROR|    )/m);
  assert.match(text,/submodule update --quiet/);assert.match(text,/git clone -q[^\n]*>"\$_git_log" 2>&1/);
 });
-
+test("instalador: en un terminal la etiqueta se anima en morado y acaba verde o roja, sin ✓ ni ✗",()=>{
+ const script=`import os,pty,subprocess,sys
+master,slave=pty.openpty()
+environment=os.environ.copy()
+for key in ['NO_COLOR','CI']: environment.pop(key,None)
+environment['TERM']='xterm-256color'
+p=subprocess.Popen(['bash','-c',sys.argv[1]],stdout=subprocess.PIPE,stderr=slave,env=environment)
+os.close(slave)
+data=b''
+while True:
+ try:
+  block=os.read(master,65536)
+  if not block: break
+  data+=block
+ except OSError: break
+p.communicate(timeout=30)
+sys.stdout.write(data.decode())`;
+ const shell=`export ETSC_CLI_SCOPE=install; source "${root}/compiler/native/progress.sh"; etsc_spin "Paso largo" sleep 0.6; etsc_spin "Paso roto" bash -c 'sleep 0.3; exit 3' || true; etsc_ok "bien"; etsc_warn "aviso"; etsc_error "mal"`;
+ const p=spawnSync("python3",["-c",script,shell],{encoding:"utf8",timeout:60000});
+ assert.equal(p.status,0,p.stderr);
+ // Destello morado: el frente (183) y la estela (54) en la misma etiqueta, y la paleta se desplaza.
+ assert.match(p.stdout,/\x1b\[38;5;183m\[/);assert.match(p.stdout,/\x1b\[38;5;183mn/);assert.match(p.stdout,/\x1b\[38;5;54m/);
+ assert.match(p.stdout,/\x1b\[1;32m\[install\]\x1b\[0m Paso largo \(\d+ s\)/);
+ assert.match(p.stdout,/\x1b\[1;31m\[install\]\x1b\[0m Paso roto \(\d+ s\)/);
+ assert.match(p.stdout,/\x1b\[1;32m\[install\]\x1b\[0m bien/);assert.match(p.stdout,/\x1b\[1;33m\[install\]\x1b\[0m aviso/);assert.match(p.stdout,/\x1b\[1;31m\[install\]\x1b\[0m mal/);
+ assert.doesNotMatch(p.stdout,/[✓✗!⠋]/);
+});
