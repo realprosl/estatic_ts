@@ -106,7 +106,7 @@ export function updateCommand(args: string[]): void {
     let recent: string[] = []; for (let k: number = versions.length - 1; k >= 0 && recent.length < 5; k = k - 1) recent.push(versions[k]);
     run(["rm", "-rf", work]); updateError("No existe la versión " + wanted + "\nayuda: versiones recientes: " + recent.join(", ") + " (etsc update --list para verlas todas)");
   }
-  if (wanted == installed) { progressLine("update", true, "etsc ya está en " + wanted); run(["rm", "-rf", work]); return; }
+  if (wanted == installed) { progressLine("update", true, "etsc ya está en " + wanted, true); run(["rm", "-rf", work]); return; }
   if (dry) { print("etsc " + (installed == "" ? "(versión desconocida)" : installed) + " → " + wanted); run(["rm", "-rf", work]); exitProcess(1); }
   // Comprobar permisos antes de descargar nada.
   const probe: string = prefix + "/lib/estc/.etsc-update-" + wanted;

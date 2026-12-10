@@ -89,5 +89,5 @@ export function progressTick():void{progress.render();}
 export function progressFinish(ok:boolean=true):void{progress.finish(ok);}
 export function progressSummary(cpp:string="",binary:string=""):void{progress.summary(cpp,binary);}
 export function progressScope(name:string):void{progress.named=name;}
-export function progressLine(scope:string,ok:boolean,text:string):void{printError(progress.result(scope,ok,text));}
+export function progressLine(scope:string,ok:boolean,text:string,toStdout:boolean=false):void{const line:string=progress.result(scope,ok,text);if(toStdout)print(line);else printError(line);}
 export function progressNote(scope:string,text:string):void{printError(progress.paint("["+scope+"]","35")+" > "+text);}
