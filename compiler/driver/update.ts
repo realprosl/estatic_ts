@@ -97,17 +97,20 @@ export function updateCommand(args: string[]): void {
     let recent: string[] = []; for (let k: number = versions.length - 1; k >= 0 && recent.length < 5; k = k - 1) recent.push(versions[k]);
     run(["rm", "-rf", work]); updateError("No existe la versión " + wanted + "\nayuda: versiones recientes: " + recent.join(", ") + " (etsc update --list para verlas todas)");
   }
-  if (wanted == installed) { print("etsc ya está en " + wanted); run(["rm", "-rf", work]); return; }
+  if (wanted == installed) { printError("[update] ✓ etsc ya está en " + wanted); run(["rm", "-rf", work]); return; }
   if (dry) { print("etsc " + (installed == "" ? "(versión desconocida)" : installed) + " → " + wanted); run(["rm", "-rf", work]); exitProcess(1); }
   // Comprobar permisos antes de descargar nada.
   const probe: string = prefix + "/lib/estc/.etsc-update-" + wanted;
   if (!writeText(probe, "")) { run(["rm", "-rf", work]); updateError("Sin permisos para escribir en " + prefix + "\nayuda: sudo etsc update " + (target == "" ? "" : target)); }
   remove(probe);
-  print("Actualizando etsc " + (installed == "" ? "" : installed + " ") + "→ " + wanted);
-  if (run(["git", "-c", "advice.detachedHead=false", "clone", "-q", "--depth", "1", "--branch", wanted, repository, work + "/estatic_ts"]) != 0) { run(["rm", "-rf", work]); updateError("No se pudo descargar " + wanted + " de " + repository); }
+  printError("[update] > Actualizando etsc " + (installed == "" ? "" : installed + " ") + "→ " + wanted);
+  printError("[update] > Descargando " + wanted);
+  // La salida de git (avisos incluidos) solo se muestra si falla.
+  if (run(["git", "-c", "advice.detachedHead=false", "clone", "-q", "--depth", "1", "--branch", wanted, repository, work + "/estatic_ts"], "", work + "/clone.err") != 0) { const detail: string = readText(work + "/clone.err").trim(); run(["rm", "-rf", work]); updateError("[update] ✗ No se pudo descargar " + wanted + " de " + repository + (detail == "" ? "" : "\n" + detail)); }
+  printError("[update] ✓ Descargado " + wanted);
   let install: string[] = ["bash", work + "/estatic_ts/install.sh", "--prefix", prefix]; for (const arg of installArgs) install.push(arg);
   const installed2: number = run(install);
   run(["rm", "-rf", work]);
-  if (installed2 != 0) updateError("La instalación de " + wanted + " falló; se conserva la versión anterior" + (installed == "" ? "" : " (" + installed + ")"), installed2);
-  print("✓ etsc actualizado a " + wanted);
+  if (installed2 != 0) updateError("[update] ✗ La instalación de " + wanted + " falló; se conserva la versión anterior" + (installed == "" ? "" : " (" + installed + ")"), installed2);
+  printError("[update] ✓ etsc actualizado a " + wanted);
 }

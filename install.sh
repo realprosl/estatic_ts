@@ -19,14 +19,28 @@ set -euo pipefail
 
 # --- Submodulos: el compilador vive en varios repos (compiler/ast, parser, checker, ir, backend) ---
 _here="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || true)"
-[ -n "$_here" ] && [ -f "$_here/compiler/native/mascot.sh" ] && source "$_here/compiler/native/mascot.sh"
-type etsc_mascot_intro >/dev/null 2>&1 && etsc_mascot_intro "etsc" "Estatic · instalador del compilador nativo"
+# Todo lo que escribe el instalador (y los scripts que llama) lleva la etiqueta
+# [install]; cada paso termina con ✓ si salio bien. Con `curl | bash` todavia no
+# hay repositorio: se usan unas versiones minimas de los mismos helpers.
+export ETSC_CLI_SCOPE=install
+if [ -n "$_here" ] && [ -f "$_here/compiler/native/progress.sh" ]; then
+  source "$_here/compiler/native/progress.sh"
+else
+  _mark() { printf '[install] %s %s\n' "$1" "$2" >&2; }
+  etsc_info() { printf '[install] %s\n' "$*" >&2; }
+  etsc_ok() { _mark '✓' "$*"; }
+  etsc_warn() { _mark '!' "$*"; }
+  etsc_error() { _mark '✗' "$*"; }
+  etsc_begin() { etsc_info "> $*"; }
+  etsc_done() { etsc_ok "$*"; }
+fi
 if [ -n "$_here" ] && [ -f "$_here/.gitmodules" ] && [ ! -f "$_here/compiler/parser/index.ts" ]; then
-  echo "Descargando los submodulos del compilador..."
+  etsc_begin "Descargando los submódulos del compilador"
   # Sin la salida de git ("Cloning into", "Submodule path ..."): solo se muestra si falla.
   _git_log="$(mktemp "${TMPDIR:-/tmp}/estatic-git.XXXXXX")"
-  git -C "$_here" submodule update --quiet --init --recursive --depth 1 >"$_git_log" 2>&1 || { cat "$_git_log" >&2; rm -f "$_git_log"; echo "ERROR: faltan los submodulos; ejecuta: git submodule update --init --recursive" >&2; exit 1; }
+  git -C "$_here" submodule update --quiet --init --recursive --depth 1 >"$_git_log" 2>&1 || { cat "$_git_log" >&2; rm -f "$_git_log"; etsc_error "faltan los submódulos; ejecuta: git submodule update --init --recursive"; exit 1; }
   rm -f "$_git_log"
+  etsc_done "Submódulos del compilador descargados"
 fi
 
 # --- Instalacion remota: curl -fsSL .../install.sh | bash ---------------------
@@ -37,25 +51,25 @@ script_dir=""
 [ -n "${BASH_SOURCE[0]:-}" ] && [ -f "${BASH_SOURCE[0]}" ] && script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if [ -z "$script_dir" ] || [ ! -f "$script_dir/native-cpp/build-all.sh" ]; then
   for arg in "$@"; do [ "$arg" = "--help" ] && { echo "Uso: curl -fsSL https://raw.githubusercontent.com/realprosl/estatic_ts/main/install.sh | bash -s -- [opciones]"; echo "Las opciones son las de ./install.sh --help."; exit 0; }; done
-  command -v git >/dev/null 2>&1 || { echo "ERROR: hace falta git para descargar estatic_ts." >&2; exit 1; }
+  command -v git >/dev/null 2>&1 || { etsc_error "hace falta git para descargar estatic_ts."; exit 1; }
   remote="${ESTC_REPO:-https://github.com/realprosl/estatic_ts.git}"
   ref="${ESTC_REF:-main}"
   checkout="$(mktemp -d "${TMPDIR:-/tmp}/estatic-install.XXXXXX")"
-  echo "Descargando estatic_ts ($ref) en $checkout"
+  etsc_begin "Descargando estatic_ts ($ref)"
   status=0
   _git_log="$checkout/git.log"
   if git clone -q --depth 1 --single-branch --recurse-submodules --shallow-submodules --branch "$ref" "$remote" "$checkout/estatic_ts" >"$_git_log" 2>&1; then
+    etsc_ok "estatic_ts ($ref) descargado"
     # stdin desde /dev/null: con `curl | bash` el resto del script sigue en el pipe.
     bash "$checkout/estatic_ts/install.sh" "$@" </dev/null || status=$?
   else
-    cat "$_git_log" >&2; echo "ERROR: no se pudo clonar $remote ($ref)" >&2; status=1
+    cat "$_git_log" >&2; etsc_error "no se pudo clonar $remote ($ref)"; status=1
   fi
   rm -rf "$checkout"
   exit "$status"
 fi
 
 repo_dir="$script_dir"
-ETSC_CLI_SCOPE=install
 seed_dir="$repo_dir/native-cpp"
 prefix="/usr/local"
 cxx="${CXX:-g++}"
@@ -89,7 +103,7 @@ instalacion.
 EOF
 }
 
-fail() { echo "ERROR: $*" >&2; exit 1; }
+fail() { etsc_error "$*"; exit 1; }
 
 seed_only=0
 seed_bin=""
@@ -119,7 +133,6 @@ case "$prefix" in /*) ;; *) prefix="$PWD/$prefix" ;; esac
 command -v "$cxx" >/dev/null 2>&1 || fail "No se encuentra el compilador '$cxx'. Instala g++ o usa --cxx."
 command -v "$ar_tool" >/dev/null 2>&1 || fail "No se encuentra '$ar_tool'. Forma parte de binutils."
 [ -d "$seed_dir" ] || fail "Falta la semilla C++ en $seed_dir. Clona el repositorio completo."
-source "$repo_dir/compiler/native/progress.sh"
 
 if command -v sha256sum >/dev/null 2>&1; then
   hash_file() { sha256sum "$1" | cut -d" " -f1; }
@@ -181,21 +194,25 @@ mkdir -p "$work/native"
 # la semilla. Si no vale, se sigue por el camino completo.
 fast=0
 if [ "$seed_only" -eq 0 ] && [ "$force_compiler" -eq 0 ] && [ -z "$seed_bin" ]; then
+  etsc_begin "Descargando el compilador precompilado ($platform)"
   bash "$seed_dir/fetch-prebuilt.sh" --platform "$platform" --compiler-only
-  if ETSC_CLI_SCOPE=install ESTC_ROOT="$repo_dir" CXX="$cxx" bash "$seed_dir/build-compiler.sh" \
+  etsc_done "Descarga de precompilados terminada"
+  if ESTC_ROOT="$repo_dir" CXX="$cxx" bash "$seed_dir/build-compiler.sh" \
        --prebuilt-only --out "$work/generation/etsc"; then
     fast=1
     rm -f "$work/native/etsc"; cp "$work/generation/etsc" "$work/native/etsc"; chmod +x "$work/native/etsc"
-    etsc_info "La semilla no hace falta: compilador precompilado válido ($platform)"
+    etsc_ok "La semilla no hace falta: compilador precompilado válido ($platform)"
   fi
 fi
 
 if [ "$fast" -eq 0 ]; then
 # Los precompilados se descargan de la rama `prebuilt` (no estan en main).
 if [ "$force_seed" -eq 0 ] || [ "$force_compiler" -eq 0 ]; then
+  etsc_begin "Descargando los precompilados ($platform)"
   bash "$seed_dir/fetch-prebuilt.sh" --platform "$platform"
+  etsc_done "Descarga de precompilados terminada"
 fi
-etsc_info "Construyendo la semilla C++20"
+etsc_begin "Preparando la semilla C++20"
 # native-cpp/build-all.sh es el unico sitio que construye la semilla: por
 # defecto usa la precompilada de native-cpp/prebuilt/<plataforma> si coincide
 # con las fuentes y, si no (o con --force-seed), la compila.
@@ -204,10 +221,11 @@ seed_args=(--out "$work/native" --cxx "$cxx")
 if [ -n "$seed_bin" ]; then
   [ -x "$seed_bin" ] || fail "Semilla inexistente: $seed_bin"
   rm -f "$work/native/etsc"; cp "$seed_bin" "$work/native/etsc"; chmod +x "$work/native/etsc"
-  echo "    usando la semilla proporcionada: $seed_bin"
+  etsc_info "Usando la semilla proporcionada: $seed_bin"
 else
-  ETSC_CLI_SCOPE=install bash "$seed_dir/build-all.sh" "${seed_args[@]}"
+  bash "$seed_dir/build-all.sh" "${seed_args[@]}"
 fi
+etsc_done "Semilla lista"
 
 # --- Generacion 2: la semilla compila compiler/ ------------------------------
 # La semilla es el generador: con ella se compila `compiler/` y el ejecutable
@@ -218,13 +236,13 @@ fi
 # Con --seed-only se conserva el comportamiento anterior (publicar la
 # semilla) para quien solo quiere el compilador rapido sin Node.
 if [ "$seed_only" -eq 0 ]; then
-  etsc_info "Generacion 2 · compilador de compiler/"
+  etsc_begin "Generación 2 · compilador de compiler/"
   # native-cpp/build-compiler.sh: por defecto usa el compilador precompilado de
   # native-cpp/prebuilt/<plataforma>/compiler si coincide con las fuentes; si no
   # (o con --force-compiler), lo compila con la semilla.
   compiler_args=(--seed "$work/native" --out "$work/generation/etsc")
   [ "$force_compiler" -eq 1 ] && compiler_args+=(--force)
-  ETSC_CLI_SCOPE=install ESTC_ROOT="$repo_dir" CXX="$cxx" bash "$seed_dir/build-compiler.sh" "${compiler_args[@]}"
+  ESTC_ROOT="$repo_dir" CXX="$cxx" bash "$seed_dir/build-compiler.sh" "${compiler_args[@]}"
   # El ejecutable de la generacion 2 sustituye a la semilla como comando
   # publicado: es el que implementa el codigo actual de compiler/.
   # Borrar antes de copiar: si algún proceso aún ejecuta la semilla, sobrescribirla
@@ -232,6 +250,7 @@ if [ "$seed_only" -eq 0 ]; then
   rm -f "$work/native/etsc"
   cp "$work/generation/etsc" "$work/native/etsc"
   chmod +x "$work/native/etsc"
+  etsc_done "Compilador de compiler/ listo"
 fi
 
 fi # fast
@@ -239,7 +258,7 @@ fi # fast
 command_hash="$(hash_file "$work/native/etsc")"
 
 # --- Publicacion ------------------------------------------------------------
-etsc_info "Publicando en $prefix"
+etsc_begin "Publicando en $prefix"
 stage="$library/.install-$$"
 mkdir -p "$stage/native" "$stage/templates"
 
@@ -331,13 +350,15 @@ if [ -e "$legacy_nativo" ] && [ -f "$legacy_nativo_manifest" ]; then
   fi
 fi
 
+etsc_done "Publicado en $prefix"
+
 # --- Runtime precompilado ----------------------------------------------------
 # Los .cpp del runtime se compilan una vez aqui y quedan dentro de la
 # distribucion (<release>/build/objects), de solo lectura y comunes a todos los
 # usuarios: etsc los busca ahi antes que en su cache (~/.cache/estc/objects).
 # Se compila un proyecto de prueba creado con `etsc init`, asi los objetos
 # llevan los flags por defecto de estatic.config.json.
-etsc_info "Preparando runtime · libuv, red, HTTP y regex"
+etsc_begin "Preparando el runtime · libuv, red, HTTP y regex"
 probe="$work/probe"
 mkdir -p "$release/build/objects"
 if ESTC_ROOT="$current" "$destination" init "$probe" >"$work/warm.log" 2>&1; then
@@ -364,7 +385,7 @@ if [ -f "$probe/estatic.config.json" ] && (cd "$probe" && ESTC_ROOT="$current" E
     if (cd "$probe" && ESTC_ROOT="$current" ESTC_OBJECT_CACHE="$release/build/objects" "$destination" build --no-progress) >>"$work/warm.log" 2>&1; then
       libraries_ok=$((libraries_ok + 1))
     else
-      echo "    aviso: estatic:$library no se precompilo (se compilara al primer uso)" >&2
+      etsc_warn "estatic:$library no se precompiló (se compilará al primer uso)"
     fi
   done <<'LIBRARIES'
 fs|import { existsSync } from "estatic:fs"; print(existsSync("/"));
@@ -388,11 +409,11 @@ LIBRARIES
   for source in 'print(1);' 'async function main(): Promise<void> { await sleep(0); } await main();'; do
     printf '%s\n' "$source" > "$probe/src/main.ts"
     (cd "$probe" && ESTC_ROOT="$current" ESTC_OBJECT_CACHE="$release/build/objects" ESTATIC_PCH_SYNC=1 "$destination" build --no-progress) >>"$work/warm.log" 2>&1 \
-      || echo "    aviso: no se pudo precompilar la cabecera del runtime (se creara al primer uso)" >&2
+      || etsc_warn "no se pudo precompilar la cabecera del runtime (se creará al primer uso)"
   done
-  echo "    runtime compilado: $(find "$release/build/objects" -name '*.o' | wc -l | tr -d ' ') objetos en $release/build/objects ($libraries_ok librerias estatic: precompiladas)"
+  etsc_done "Runtime precompilado: $(find "$release/build/objects" -name '*.o' | wc -l | tr -d ' ') objetos, $libraries_ok librerías estatic:"
 else
-  echo "    aviso: no se pudo precompilar el runtime; el compilador lo hara al primer uso." >&2
+  etsc_warn "no se pudo precompilar el runtime; el compilador lo hará al primer uso"
   sed 's/^/    /' "$work/warm.log" >&2 || true
 fi
 
@@ -401,17 +422,15 @@ fi
 # estatic.config.json). Su .a se compila aqui una vez, dentro de la distribucion;
 # un programa solo lo enlaza si importa la binding (estatic:<nombre>).
 if [ -d "$current/runtime/bindings" ]; then
+  etsc_begin "Preparando las bindings"
   if ESTC_ROOT="$current" "$destination" --prepare-bindings >"$work/bindings.log" 2>&1; then
-    echo "    bindings precompiladas: $(grep -c '^binding ' "$work/bindings.log" | tr -d ' ')"
+    while IFS= read -r line; do etsc_warn "$line"; done < <(grep '^omitida binding' "$work/bindings.log" || true)
+    etsc_done "Bindings precompiladas: $(grep -c '^binding ' "$work/bindings.log" | tr -d ' ')"
   else
-    echo "    aviso: no se pudieron precompilar las bindings; se compilaran al primer uso." >&2
+    etsc_warn "no se pudieron precompilar las bindings; se compilarán al primer uso"
     sed 's/^/    /' "$work/bindings.log" >&2 || true
   fi
 fi
 
-etsc_info "✓ Instalado: $destination"
-type etsc_mascot_done >/dev/null 2>&1 && etsc_mascot_done "etsc" "¡Instalado! Prueba: etsc init proyecto"
-echo "    etsc init proyecto"
-echo "    cd proyecto"
-echo "    etsc build"
-echo "    etsc run"
+etsc_ok "Instalado: $destination"
+etsc_info "Prueba: etsc init proyecto · cd proyecto · etsc build · etsc run"

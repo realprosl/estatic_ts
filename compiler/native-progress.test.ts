@@ -101,7 +101,7 @@ test("native etsc verbose reports frontend and compiler failures without success
 test("native etsc animates during real compiler work in a PTY",()=>{
  const input=source("animated",'print("animated");'),compiler=join(dir,"slow-cxx");
  writeFileSync(compiler,'#!/bin/sh\nsleep 0.3\nexec g++ "$@"\n');chmodSync(compiler,0o755);
- const p=terminal(["run",input,"--cxx",compiler,"--verbose"],{ETSC_NO_MASCOT:"1"});
+ const p=terminal(["run",input,"--cxx",compiler,"--verbose"]);
  assert.equal(p.status,0,p.stderr);assert.equal(p.stdout,"animated\n");
  const compilation=p.stderr.slice(p.stderr.indexOf("Compilando C++"));assert.match(compilation,/⠙/);assert.match(compilation,/⠹/);assert.match(compilation,/Compilación completada/);
 });
@@ -117,18 +117,20 @@ test("native etsc clears animated error output and retains diagnostics",()=>{
  const p=terminal(["build",source("compiler-error",'print("hello");'),"--verbose","--cxx",compiler]);
  assert.equal(p.status,9,p.stderr);assert.match(p.stderr,/native-compiler-error/);assert.match(p.stderr,/✗/);assert.doesNotMatch(p.stderr,/Compilación completada/);
 });
-test("native etsc: la mascota solo aparece en un terminal interactivo y se apaga con ETSC_NO_MASCOT",()=>{
- const shown=terminal(["--version"]);assert.equal(shown.status,0);assert.match(shown.stderr,/✦/);assert.match(shown.stderr,/╭───────╮/);assert.match(shown.stdout,/^etsc /);
- const off=terminal(["--version"],{ETSC_NO_MASCOT:"1"});assert.doesNotMatch(off.stderr,/✦/);
+test("native etsc: ya no hay mascota (ni en un terminal interactivo)",()=>{
+ const shown=terminal(["--version"]);assert.equal(shown.status,0);assert.doesNotMatch(shown.stderr,/✦|╭───────╮/);assert.match(shown.stdout,/^etsc /);
  const piped=run(["--version"]);assert.equal(piped.status,0);assert.equal(piped.stderr,"");assert.match(piped.stdout,/^etsc /);
- const input=source("mascot-build",'print("hola");');
- const built=terminal(["build",input,"-o",join(dir,"mascot-app.cpp"),"--binary",join(dir,"mascot-app"),"--release"]);
- assert.equal(built.status,0,built.stderr);assert.match(built.stderr,/\(•ᴗ•\)|\(-ᴗ-\)|\(°ᴗ°\)/);assert.match(built.stderr,/¡Compilación completada!/);
+ const input=source("no-mascot-build",'print("hola");');
+ const built=terminal(["build",input,"-o",join(dir,"no-mascot-app.cpp"),"--binary",join(dir,"no-mascot-app"),"--release"]);
+ assert.equal(built.status,0,built.stderr);assert.doesNotMatch(built.stderr,/\(•ᴗ•\)|\(-ᴗ-\)|\(°ᴗ°\)|✦/);
 });
-test("instalador: la mascota no escribe en pipes y git descarga los submódulos en silencio",()=>{
- const p=spawnSync("bash",["-c",`source "${root}/compiler/native/mascot.sh"; etsc_mascot_intro etsc x; etsc_mascot_done etsc y`],{encoding:"utf8",timeout:30000});
- assert.equal(p.status,0);assert.equal(p.stdout,"");assert.equal(p.stderr,"");
+test("instalador: cada paso lleva la etiqueta [install] y un ✓, y git descarga los submódulos en silencio",()=>{
+ const helpers=spawnSync("bash",["-c",`export ETSC_CLI_SCOPE=install; source "${root}/compiler/native/progress.sh"; etsc_begin "Fase de prueba"; etsc_done "Fase terminada"; etsc_warn "un aviso"; etsc_error "un fallo"; etsc_ok "todo bien"`],{encoding:"utf8",timeout:30000});
+ assert.equal(helpers.status,0);assert.equal(helpers.stdout,"");
+ assert.match(helpers.stderr,/^\[install\] > Fase de prueba\n\[install\] ✓ Fase terminada \(\d+ s\)\n\[install\] ! un aviso\n\[install\] ✗ un fallo\n\[install\] ✓ todo bien\n$/);
  const script=spawnSync("bash",["-n",join(root,"install.sh")]);assert.equal(script.status,0);
  const text=readFileSync(join(root,"install.sh"),"utf8");
+ assert.doesNotMatch(text,/mascot/i);assert.doesNotMatch(text,/^\s*echo "(ERROR|    )/m);
  assert.match(text,/submodule update --quiet/);assert.match(text,/git clone -q[^\n]*>"\$_git_log" 2>&1/);
 });
+

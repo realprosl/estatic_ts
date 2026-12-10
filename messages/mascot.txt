@@ -1,5 +1,0 @@
-      {antenna}
-   ╭───────╮
-   │  {eyes}  │{arm}  {title}
-   ╰─┬───┬─╯{down}  {message}
-     ┴   ┴
