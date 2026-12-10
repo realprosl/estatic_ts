@@ -580,21 +580,6 @@ declare module "estatic:dynlib" {
   export function decodeList(text: string): Result<string[], string>;
 }
 
-declare module "estatic:webview" {
-  export function configure(title: string, width: number, height: number, debug: boolean): void;
-  export function serveDirectory(directory: string): boolean;
-  export function addAssetChunk(path: string, base64: string): void;
-  export function useUrl(url: string): void;
-  export function usePort(port: number): void;
-  export function listFiles(directory: string): string;
-  export function fileBase64(path: string): string;
-  export function writeFile(path: string, text: string): boolean;
-  export function encodeBase64(data: string): string;
-  export function run(handler: (name: string, payload: string) => string): boolean;
-  export function quit(): void;
-  export function runAsync(handler: (name: string, payload: string) => Promise<string>): boolean;
-}
-
 declare module "estatic:zlib" {
   export function crc32(data: string): number;
   export function adler32(data: string): number;

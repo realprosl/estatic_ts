@@ -122,8 +122,6 @@ jobs:
           # anterior no lo hizo, para no degradar su test a un aviso por apt viejo.
           if ((apt_updated == 0)); then sudo apt-get -o Acquire::Retries=5 update; fi
           sudo apt-get -o Acquire::Retries=5 install -y libdrogon-dev libjsoncpp-dev uuid-dev zlib1g-dev || echo "::warning::libdrogon-dev no disponible"
-          # estatic:webview: sin estos paquetes sus tests se saltan.
-          sudo apt-get -o Acquire::Retries=5 install -y libgtk-3-dev libwebkit2gtk-4.1-dev xvfb xauth || echo "::warning::WebKitGTK no disponible"
 
       - name: Install project (precompiles the C++ runtime)
         run: npm install
@@ -200,8 +198,6 @@ jobs:
           # anterior no lo hizo, para no degradar su test a un aviso por apt viejo.
           if ((apt_updated == 0)); then sudo apt-get -o Acquire::Retries=5 update; fi
           sudo apt-get -o Acquire::Retries=5 install -y libdrogon-dev libjsoncpp-dev uuid-dev zlib1g-dev || echo "::warning::libdrogon-dev no disponible"
-          # estatic:webview: sin estos paquetes sus tests se saltan.
-          sudo apt-get -o Acquire::Retries=5 install -y libgtk-3-dev libwebkit2gtk-4.1-dev xvfb xauth || echo "::warning::WebKitGTK no disponible"
 
       - name: Install project (precompiles the C++ runtime)
         run: npm install
