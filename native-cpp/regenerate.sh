@@ -56,7 +56,7 @@ for ((round = 1; round <= max_rounds; round++)); do
     rm -rf "$seed_dir/prebuilt"
     (cd "$seed_dir" && find . -type f -not -path './native/*' -not -path './prebuilt/*' \
       | LC_ALL=C sort > files.txt)
-    etsc_info "✓ Punto fijo en la ronda $round: native-cpp/compiler/unity.cpp actualizado"
+    etsc_ok "Punto fijo en la ronda $round: native-cpp/compiler/unity.cpp actualizado"
     exit 0
   fi
   etsc_spin "Ronda $round · compilar el C++ emitido" "$cxx" -std=c++20 -O1 -pthread -fno-exceptions \

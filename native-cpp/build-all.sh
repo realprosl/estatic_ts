@@ -67,7 +67,7 @@ if ((use_prebuilt)) && [[ -f $prebuilt/inputs.sha256 ]]; then
   if [[ "$(cat "$prebuilt/inputs.sha256")" == "$(seed_inputs)" ]] \
      && "$prebuilt/etsc" --version >/dev/null 2>&1; then
     cp "$prebuilt/etsc" "$out/etsc"; chmod +x "$out/etsc"
-    etsc_info "✓ Semilla precompilada ($platform) · --force-seed para recompilarla"
+    etsc_ok "Semilla precompilada ($platform) · --force-seed para recompilarla"
     exit 0
   fi
   etsc_info "La semilla precompilada ($platform) no coincide con las fuentes; se compila"

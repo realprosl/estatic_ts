@@ -61,7 +61,7 @@ if ((!force)) && [[ -f $prebuilt/inputs.sha256 ]]; then
   if [[ "$(cat "$prebuilt/inputs.sha256")" == "$(compiler_inputs "$root")" ]] \
      && "$prebuilt/etsc" --version >/dev/null 2>&1; then
     cp "$prebuilt/etsc" "$out"; chmod +x "$out"
-    etsc_info "✓ Compilador precompilado ($platform) · --force-compiler para recompilarlo"
+    etsc_ok "Compilador precompilado ($platform) · --force-compiler para recompilarlo"
     exit 0
   fi
   ((prebuilt_only)) || etsc_info "El compilador precompilado ($platform) no coincide con las fuentes; se compila"

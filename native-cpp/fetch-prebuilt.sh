@@ -38,7 +38,10 @@ while (($#)); do
     *) echo "Opción desconocida: $1" >&2; exit 2 ;;
   esac
 done
-note() { printf '    %s\n' "$*" >&2; }
+# Las notas llevan la etiqueta del ámbito ([install] cuando lo llama install.sh).
+export ETSC_CLI_SCOPE="${ETSC_CLI_SCOPE:-prebuilt}"
+if [ -f "$root/compiler/native/progress.sh" ]; then source "$root/compiler/native/progress.sh"; note() { etsc_info "$*"; }
+else note() { printf '[%s] %s\n' "$ETSC_CLI_SCOPE" "$*" >&2; }; fi
 
 if ! command -v git >/dev/null 2>&1 || ! git -C "$root" rev-parse --git-dir >/dev/null 2>&1; then
   note "precompilados: no es un checkout de git; se compilará desde las fuentes"

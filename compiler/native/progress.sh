@@ -12,6 +12,20 @@ etsc_info() {
   if etsc_color; then printf '\033[35m[%s]\033[0m %s\n' "${ETSC_CLI_SCOPE:-compiler}" "$*" >&2;
   else printf '[%s] %s\n' "${ETSC_CLI_SCOPE:-compiler}" "$*" >&2; fi
 }
+# Línea de resultado con la etiqueta del ámbito: marca = ✓ (verde), ! (amarillo) o ✗ (rojo).
+_etsc_mark() {
+  local marker=$1 color=$2; shift 2
+  if etsc_color; then printf '\033[35m[%s]\033[0m \033[%sm%s\033[0m %s\n' "${ETSC_CLI_SCOPE:-compiler}" "$color" "$marker" "$*" >&2;
+  else printf '[%s] %s %s\n' "${ETSC_CLI_SCOPE:-compiler}" "$marker" "$*" >&2; fi
+}
+etsc_ok() { _etsc_mark '✓' 32 "$*"; }
+etsc_warn() { _etsc_mark '!' 33 "$*"; }
+etsc_error() { _etsc_mark '✗' 31 "$*"; }
+# Fase larga sin envolver en una función (así `set -e` sigue valiendo dentro):
+#   etsc_begin "Publicando"; ...; etsc_done "Publicado (detalle)"
+# etsc_begin escribe "[ámbito] > etiqueta" y etsc_done "[ámbito] ✓ texto (duración)".
+etsc_begin() { _etsc_phase_started=$SECONDS; etsc_info "> $*"; }
+etsc_done() { etsc_ok "$* ($(etsc_duration "$((SECONDS-${_etsc_phase_started:-$SECONDS}))"))"; }
 _etsc_command() {
   local spin=$1 label=$2
   shift 2
