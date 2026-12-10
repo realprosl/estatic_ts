@@ -1,5 +1,0 @@
-{
-  "entry": "main.ts",
-  "output": { "cpp": "build/app.cpp", "binary": "build/app" },
-  "compiler": { "flags": ["-std=c++20", "-pthread", "-fno-exceptions"] }
-}
