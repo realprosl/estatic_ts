@@ -28,6 +28,8 @@
 
 #include <atomic>
 #include <cstddef>
+#include <cstdio>
+#include <cstdlib>
 #include <functional>
 #include <map>
 #include <memory>
@@ -106,6 +108,17 @@ struct DrogonWsEntry {
 
 // Conexiones WebSocket simultaneas; las que sobran se cierran con 1008.
 inline constexpr std::size_t kDrogonWsMaxConnections = 1024;
+
+// registerWebSocketControllerRegex existe desde Drogon 1.9; en 1.8 (la de apt en
+// Ubuntu 24.04) solo hay rutas literales. Se detecta por la firma, no por la version.
+template <class App>
+auto registerWsRegex(App& app, const std::string& regex, const std::string& controller, int)
+    -> decltype(app.registerWebSocketControllerRegex(regex, controller), bool()) {
+    app.registerWebSocketControllerRegex(regex, controller);
+    return true;
+}
+template <class App>
+bool registerWsRegex(App&, const std::string&, const std::string&, long) { return false; }
 
 class EtsWebSocketController : public drogon::WebSocketController<EtsWebSocketController, false> {
 public:
@@ -263,7 +276,11 @@ public:
                 const std::size_t pos = regex.find(token);
                 if (pos != std::string::npos) regex.replace(pos, token.size(), "([^/]+)");
             }
-            app.registerWebSocketControllerRegex(regex, controller);
+            if (!registerWsRegex(app, regex, controller, 0)) {
+                std::fprintf(stderr, "websocket: las rutas con :param necesitan Drogon 1.9 o superior (ruta '%s'); "
+                                     "con Drogon 1.8 solo hay rutas literales\n", path.c_str());
+                std::abort();
+            }
         }
         return *this;
     }
