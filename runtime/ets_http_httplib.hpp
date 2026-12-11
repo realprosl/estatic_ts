@@ -30,7 +30,9 @@
 // para auto-detectar. En este caso, dado que el runner e2e linka
 // httplib.cc, este header no emite codigo; solo declaraciones.
 #include "external/httplib/httplib.h"
+#include "ets_http_ws.hpp"
 
+#include <atomic>
 #include <cctype>
 #include <cstddef>
 #include <cstdint>
@@ -57,11 +59,16 @@ struct HttplibServerLimits {
     time_t writeTimeoutSeconds = 5;
     time_t keepAliveTimeoutSeconds = 2;
     std::size_t keepAliveRequests = 100;
+    // Conexiones WebSocket simultaneas. En cpp-httplib cada una ocupa un worker
+    // mientras esta abierta: el limite debe quedar por debajo de `workers`
+    // para que el servidor siga atendiendo peticiones HTTP normales.
+    std::size_t webSocketConnections = 4;
 
     bool valid() const noexcept {
         return workers > 0 && queuedConnections > 0 && bodyBytes > 0 &&
             readTimeoutSeconds > 0 && writeTimeoutSeconds > 0 &&
-            keepAliveTimeoutSeconds > 0 && keepAliveRequests > 0;
+            keepAliveTimeoutSeconds > 0 && keepAliveRequests > 0 &&
+            webSocketConnections > 0;
     }
 };
 
@@ -145,6 +152,7 @@ public:
         impl_->set_write_timeout(limits.writeTimeoutSeconds);
         impl_->set_keep_alive_timeout(limits.keepAliveTimeoutSeconds);
         impl_->set_keep_alive_max_count(limits.keepAliveRequests);
+        webSocketLimit_ = limits.webSocketConnections;
     }
     ~Server() = default;
     Server(Server&& other) noexcept = default;
@@ -176,6 +184,25 @@ public:
         return *this;
     }
 
+    // WebSocket (#482): registra open/message/close para `path` (admite :params).
+    // Cada conexion recibe un id numerico; se envia y se cierra con
+    // ets::ws_send / ets::ws_close (runtime/ets_http_ws.hpp), desde cualquier
+    // hilo. Solo mensajes de texto: un mensaje binario cierra la conexion (1003).
+    // El handshake rechaza (403) un Origin que no coincide con Host, y mas
+    // conexiones que el limite cierran con 1008 (politica).
+    Server& websocket(const std::string& path, WsOpenHandler onOpen,
+                      WsMessageHandler onMessage, WsCloseHandler onClose) {
+        ensureOriginGuard();
+        std::vector<std::string> names;
+        const std::string regex = pathToRegex(path, &names);
+        auto active = webSocketActive_;
+        const std::size_t limit = webSocketLimit_;
+        impl_->WebSocket(regex, [=](const httplib::Request& req, httplib::ws::WebSocket& ws) {
+            serveWebSocket(req, ws, names, active, limit, onOpen, onMessage, onClose);
+        });
+        return *this;
+    }
+
     // Arranca el server en host:port. Bloquea hasta SIGINT.
     void listen(int port) { listen("0.0.0.0", port); }
     void listen(const std::string& host, int port) {
@@ -186,6 +213,67 @@ public:
     httplib::Server& impl() { return *impl_; }
 
 private:
+    // Antes del upgrade (cpp-httplib lo llama antes de cambiar de protocolo),
+    // rechaza con 403 un handshake cuyo Origin no coincide con Host.
+    void ensureOriginGuard() {
+        if (originGuard_) return;
+        originGuard_ = true;
+        impl_->set_pre_routing_handler([](const httplib::Request& req, httplib::Response& res) {
+            if (wsLowerCase(req.get_header_value("Upgrade")) != "websocket") {
+                return httplib::Server::HandlerResponse::Unhandled;
+            }
+            if (ws_origin_allowed(req.get_header_value("Origin"), req.get_header_value("Host"))) {
+                return httplib::Server::HandlerResponse::Unhandled;
+            }
+            res.status = 403;
+            res.set_content("origen no permitido", "text/plain");
+            return httplib::Server::HandlerResponse::Handled;
+        });
+    }
+
+    static void serveWebSocket(const httplib::Request& req, httplib::ws::WebSocket& ws,
+                               const std::vector<std::string>& names,
+                               const std::shared_ptr<std::atomic<std::size_t>>& active,
+                               std::size_t limit, const WsOpenHandler& onOpen,
+                               const WsMessageHandler& onMessage, const WsCloseHandler& onClose) {
+        if (active->fetch_add(1) >= limit) {
+            active->fetch_sub(1);
+            ws.close(httplib::ws::CloseStatus::PolicyViolation, "demasiadas conexiones");
+            return;
+        }
+        std::map<std::string, std::string> params, query, headers;
+        for (std::size_t i = 0; i < names.size() && i + 1 < req.matches.size(); ++i) {
+            params[names[i]] = req.matches[i + 1].str();
+        }
+        for (const auto& kv : req.params) query.emplace(kv.first, kv.second);
+        for (const auto& kv : req.headers) headers[wsLowerCase(kv.first)] = kv.second;
+        auto& registry = WsRegistry::instance();
+        auto connection = std::make_shared<WsConnection>(registry.allocate(), req.path,
+                                                         std::move(params), std::move(query), std::move(headers));
+        const double id = connection->id();
+        connection->attach(
+            [&ws](const std::string& text) { return ws.send(text); },
+            [&ws]() { ws.close(httplib::ws::CloseStatus::Normal); });
+        registry.add(connection);
+        if (onOpen) onOpen(id);
+        std::string message;
+        while (ws.is_open()) {
+            const auto result = ws.read(message);
+            if (result == httplib::ws::Fail) break;
+            if (result == httplib::ws::Timeout) continue;
+            if (result == httplib::ws::Binary) {
+                ws.close(httplib::ws::CloseStatus::UnsupportedData, "solo texto");
+                break;
+            }
+            if (onMessage) onMessage(id, std::move(message));
+            message.clear();
+        }
+        connection->detach();
+        registry.remove(id);
+        if (onClose) onClose(id);
+        active->fetch_sub(1);
+    }
+
     // Convierte el patron del dialecto (`/users/:id`) a regex de cpp-httplib
     // (`/users/([^/]+)`) y registra los nombres de path params para extraer
     // despues del match.
@@ -342,6 +430,9 @@ private:
     }
 
     std::unique_ptr<httplib::Server> impl_;
+    std::shared_ptr<std::atomic<std::size_t>> webSocketActive_ = std::make_shared<std::atomic<std::size_t>>(0);
+    std::size_t webSocketLimit_ = 4;
+    bool originGuard_ = false;
 };
 
 // ----------------------------------------------------------------------------

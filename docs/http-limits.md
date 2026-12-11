@@ -115,3 +115,80 @@ que cambiar de backend mediante decorador conserva esta política de recursos.
 
 El antiguo servidor HTTP experimental se ha eliminado. Los únicos backends
 del servidor mantenidos son cpp-httplib y Drogon; no hay un tercer fallback.
+
+## WebSocket (#482, #483)
+
+`estatic:http` (cpp-httplib) y `estatic:http/drogon` exponen la misma API de
+WebSocket; el código cambia de backend solo con el import. El dialecto no tiene
+un tipo `WebSocket`: **la conexión es un id numérico**, que se puede guardar y
+usar fuera del handler.
+
+```ets
+import http, { websocket, wsSend, wsClose, wsQuery, wsBroadcast } from "estatic:http";
+const server = http.createServer();
+websocket(server, "/ws/:room",
+  (id: number): void => { if (wsQuery(id, "token") != "secreto") wsClose(id); },
+  (id: number, text: string): void => { wsSend(id, "eco: " + text); },
+  (id: number): void => { /* cerrada */ });
+server.listen("127.0.0.1", 8080);
+```
+
+| Función | Qué hace |
+|---|---|
+| `websocket(server, ruta, onOpen, onMessage, onClose)` | Registra la ruta (admite `:params`); los callbacks reciben el id |
+| `wsSend(id, texto)` | Envía un mensaje de texto; `false` si la conexión ya se cerró. Vale desde cualquier hilo |
+| `wsClose(id)` | Cierra la conexión (código 1000) |
+| `wsBroadcast(ruta, texto)` | Envía a las conexiones de esa ruta (`""` = todas) y devuelve cuántas lo recibieron |
+| `wsPath/wsParam/wsQuery/wsHeader(id, ...)` | Datos de la petición de handshake (`""` si no existe o ya se cerró; la cabecera no distingue mayúsculas) |
+| `wsCount()` | Conexiones abiertas ahora mismo |
+
+Ejemplo completo: `examples/websocket-echo.ts`.
+
+- **Drogon 1.8 (apt de Ubuntu 24.04, 1.8.7).** Solo admite rutas WebSocket
+  literales: una ruta con `:param` aborta al registrarla con un mensaje claro
+  (el registro por regex es de Drogon 1.9). cpp-httplib admite `:param` siempre.
+- **Solo texto.** Un mensaje binario cierra la conexión con el código 1003.
+- **Concurrencia.** Los callbacks pueden ejecutarse a la vez en hilos distintos
+  (cpp-httplib: el worker de cada conexión; Drogon: el hilo de E/S de la
+  conexión). No compartas listas de ids ni otro estado mutable entre ellos:
+  para difundir usa `wsBroadcast`. `wsSend`, `wsClose` y `wsBroadcast` son
+  seguros desde cualquier hilo, y un id cerrado no es un error.
+- **Límite de conexiones.** En cpp-httplib cada conexión ocupa un worker
+  mientras está abierta, así que el límite por defecto son 4 conexiones con 8
+  workers (`HttplibServerLimits::webSocketConnections`; debe quedar por debajo de
+  `workers` para seguir atendiendo HTTP normal). La conexión que lo excede
+  termina el handshake y se cierra con el código 1008. En Drogon una conexión no
+  ocupa un hilo y el límite es de 1024 (`kDrogonWsMaxConnections`). Todavía no
+  hay API `.ets` para configurarlos.
+- **Origin.** Antes del upgrade se rechaza con `403` un `Origin` que no coincide
+  con `Host` (o es `null`); un cliente sin `Origin`, que no es un navegador, pasa.
+  Esto frena a las páginas de otro sitio, pero **no sustituye a un token**: un
+  servidor en `localhost` debe exigir un token (p. ej. `wsQuery(id, "token")`
+  en `onOpen`, cerrando con `wsClose`) y comprobar `wsHeader(id, "host")` para
+  no ser víctima de DNS rebinding (donde `Origin` y `Host` coinciden).
+- **Tamaño y timeouts.** cpp-httplib acepta mensajes de hasta 16 MiB, hace ping
+  cada 30 s y cierra una conexión sin ninguna trama durante 300 s (los valores
+  de la librería vendoreada). Drogon usa los suyos.
+- **Cierre desde el servidor.** `wsClose` envía la trama de cierre; la
+  conexión se libera cuando el cliente responde o vence el timeout.
+
+### Pruebas
+
+```bash
+npm run test:http-ws          # cpp-httplib: servidor y clientes reales en loopback
+```
+
+Cubre eco, `open/close`, query/cabecera/parámetro, envío desde otro hilo, cierre
+desde el servidor, difusión por ruta, límite de conexiones, mensaje binario y
+`Origin` ajeno. No requiere libuv ni Drogon.
+
+Con Drogon instalado (`libdrogon`, `libtrantor`, `jsoncpp`), la misma batería:
+
+```bash
+g++ -std=c++20 -DCPPHTTPLIB_NO_EXCEPTIONS -I. runtime/tests/test_http_ws_drogon.cpp \
+  -ldrogon -ltrantor -ljsoncpp -lpthread -lssl -lcrypto -lz -luuid -ldl -lresolv \
+  -o build/http-ws-drogon/test && build/http-ws-drogon/test
+```
+
+Pasa con Drogon 1.9.10 compilado desde el código fuente. No forma parte de
+`npm test`, porque la CI no instala Drogon.

@@ -22,6 +22,7 @@
     "test:memory": "bash scripts/check-memory.sh",
     "test:http-limits": "bash scripts/check-http-limits.sh",
     "test:http-routing": "bash scripts/check-http-routing.sh",
+    "test:http-ws": "bash scripts/check-http-ws.sh",
     "test:e2e": "node --experimental-strip-types --test test/e2e/_shared/runner.ts",
     "postinstall": "bash scripts/postinstall.sh",
     "install:skip-sysdeps": "bash scripts/postinstall.sh --skip-sysdeps",
