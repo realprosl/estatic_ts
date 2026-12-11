@@ -24,16 +24,22 @@
 #pragma once
 
 #include <drogon/drogon.h>
+#include <drogon/WebSocketController.h>
 
+#include <atomic>
 #include <cstddef>
 #include <functional>
 #include <map>
+#include <memory>
+#include <mutex>
+#include <regex>
 #include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "ets_http_query.hpp"
+#include "ets_http_ws.hpp"
 
 namespace ets {
 
@@ -83,6 +89,116 @@ struct HttpResponse {
 using RouteHandler = std::function<void(const HttpRequest&, HttpResponse&)>;
 
 // ----------------------------------------------------------------------------
+// WebSocket (#483). Drogon enruta los WebSocket por clases controlador con
+// rutas fijas en compilacion; el dialecto las registra en ejecucion, asi que
+// un unico controlador (EtsWebSocketController) atiende todas las rutas: cada
+// `server.websocket(ruta, ...)` registra la ruta en drogon::app() apuntando a
+// el, y el controlador elige los handlers por la ruta de la peticion. A
+// diferencia de cpp-httplib, una conexion no ocupa un hilo de trabajo.
+// ----------------------------------------------------------------------------
+struct DrogonWsEntry {
+    std::regex pattern;
+    std::vector<std::string> names;
+    WsOpenHandler onOpen;
+    WsMessageHandler onMessage;
+    WsCloseHandler onClose;
+};
+
+// Conexiones WebSocket simultaneas; las que sobran se cierran con 1008.
+inline constexpr std::size_t kDrogonWsMaxConnections = 1024;
+
+class EtsWebSocketController : public drogon::WebSocketController<EtsWebSocketController, false> {
+public:
+    // Las rutas se registran en ejecucion desde Server::websocket.
+    static void initPathRouting() {}
+
+    static std::mutex& mutex() { static std::mutex m; return m; }
+    static std::vector<DrogonWsEntry>& entries() { static std::vector<DrogonWsEntry> e; return e; }
+    static std::atomic<std::size_t>& active() { static std::atomic<std::size_t> n{0}; return n; }
+
+    void handleNewConnection(const drogon::HttpRequestPtr& req,
+                             const drogon::WebSocketConnectionPtr& conn) override {
+        std::smatch match;
+        const std::string path = req->getPath();
+        std::shared_ptr<State> state = std::make_shared<State>();
+        std::map<std::string, std::string> params;
+        {
+            std::lock_guard<std::mutex> lock(mutex());
+            for (const auto& entry : entries()) {
+                if (!std::regex_match(path, match, entry.pattern)) continue;
+                for (std::size_t i = 0; i < entry.names.size() && i + 1 < match.size(); ++i) {
+                    params[entry.names[i]] = match[i + 1].str();
+                }
+                state->onMessage = entry.onMessage;
+                state->onClose = entry.onClose;
+                state->onOpen = entry.onOpen;
+                state->matched = true;
+                break;
+            }
+        }
+        if (!state->matched) { conn->forceClose(); return; }
+        if (active().fetch_add(1) >= kDrogonWsMaxConnections) {
+            active().fetch_sub(1);
+            conn->shutdown(drogon::CloseCode::kViolation, "demasiadas conexiones");
+            return;
+        }
+        std::map<std::string, std::string> query, headers;
+        for (const auto& kv : req->getParameters()) query.emplace(kv.first, kv.second);
+        for (const auto& kv : req->getHeaders()) headers[wsLowerCase(kv.first)] = kv.second;
+        auto& registry = WsRegistry::instance();
+        state->connection = std::make_shared<WsConnection>(registry.allocate(), path,
+                                                           std::move(params), std::move(query), std::move(headers));
+        std::weak_ptr<drogon::WebSocketConnection> weak = conn;
+        state->connection->attach(
+            [weak](const std::string& text) {
+                const auto c = weak.lock();
+                if (!c || !c->connected()) return false;
+                c->send(text);
+                return true;
+            },
+            [weak]() {
+                if (const auto c = weak.lock()) c->shutdown(drogon::CloseCode::kNormalClosure);
+            });
+        state->counted = true;
+        registry.add(state->connection);
+        conn->setContext(state);
+        if (state->onOpen) state->onOpen(state->connection->id());
+    }
+
+    void handleNewMessage(const drogon::WebSocketConnectionPtr& conn, std::string&& message,
+                          const drogon::WebSocketMessageType& type) override {
+        const auto state = conn->getContext<State>();
+        if (!state || !state->connection) return;
+        if (type == drogon::WebSocketMessageType::Text) {
+            if (state->onMessage) state->onMessage(state->connection->id(), std::move(message));
+        } else if (type == drogon::WebSocketMessageType::Binary) {
+            conn->shutdown(drogon::CloseCode::kInvalidMessage, "solo texto");
+        }
+    }
+
+    void handleConnectionClosed(const drogon::WebSocketConnectionPtr& conn) override {
+        const auto state = conn->getContext<State>();
+        if (!state || !state->connection || !state->counted) return;
+        state->counted = false;
+        const double id = state->connection->id();
+        state->connection->detach();
+        WsRegistry::instance().remove(id);
+        active().fetch_sub(1);
+        if (state->onClose) state->onClose(id);
+    }
+
+private:
+    struct State {
+        std::shared_ptr<WsConnection> connection;
+        WsOpenHandler onOpen;
+        WsMessageHandler onMessage;
+        WsCloseHandler onClose;
+        bool matched = false;
+        bool counted = false;
+    };
+};
+
+// ----------------------------------------------------------------------------
 // Server — clase con API express-style. En Drogon no podemos tener
 // multiples servers en el mismo proceso (es un singleton global,
 // `drogon::app()`), asi que esta clase solo guarda configuracion y
@@ -119,6 +235,39 @@ public:
         return add(drogon::Delete, path, std::move(handler));
     }
 
+    // WebSocket (#483): misma API que el wrapper cpp-httplib. Registra
+    // open/message/close para `path` (admite :params) en drogon::app(); cada
+    // conexion recibe un id numerico y se envia/cierra con ets::ws_send /
+    // ets::ws_close desde cualquier hilo. Solo texto: un mensaje binario cierra
+    // la conexion (1003). Un Origin que no coincide con Host recibe 403 antes
+    // del upgrade.
+    Server& websocket(const std::string& path, WsOpenHandler onOpen,
+                      WsMessageHandler onMessage, WsCloseHandler onClose) {
+        ensureWebSocketSupport();
+        std::vector<std::string> names;
+        const std::string drogonPath = toDrogonPattern(path, names);
+        {
+            std::lock_guard<std::mutex> lock(EtsWebSocketController::mutex());
+            EtsWebSocketController::entries().push_back(DrogonWsEntry{
+                std::regex(wsPathRegex(path)), names,
+                std::move(onOpen), std::move(onMessage), std::move(onClose)});
+        }
+        auto& app = drogon::app();
+        const std::string controller = EtsWebSocketController::classTypeName();
+        if (names.empty()) {
+            app.registerWebSocketController(drogonPath, controller);
+        } else {
+            std::string regex = drogonPath;
+            for (std::size_t i = names.size(); i >= 1; --i) {
+                const std::string token = "{" + std::to_string(i) + "}";
+                const std::size_t pos = regex.find(token);
+                if (pos != std::string::npos) regex.replace(pos, token.size(), "([^/]+)");
+            }
+            app.registerWebSocketControllerRegex(regex, controller);
+        }
+        return *this;
+    }
+
     // Arranca el server. Bloquea hasta SIGINT.
     void listen(int port) { listen("0.0.0.0", port); }
     void listen(const std::string& host, int port) {
@@ -131,6 +280,46 @@ public:
     }
 
 private:
+    // Registra una sola vez el controlador unico y la comprobacion de Origin.
+    static void ensureWebSocketSupport() {
+        static std::once_flag once;
+        std::call_once(once, [] {
+            auto& app = drogon::app();
+            app.registerController(std::make_shared<EtsWebSocketController>());
+            app.registerPreRoutingAdvice([](const drogon::HttpRequestPtr& req,
+                                            drogon::AdviceCallback&& stop,
+                                            drogon::AdviceChainCallback&& pass) {
+                if (wsLowerCase(req->getHeader("upgrade")) == "websocket" &&
+                    !ws_origin_allowed(req->getHeader("origin"), req->getHeader("host"))) {
+                    auto res = drogon::HttpResponse::newHttpResponse();
+                    res->setStatusCode(drogon::k403Forbidden);
+                    res->setBody("origen no permitido");
+                    stop(res);
+                    return;
+                }
+                pass();
+            });
+        });
+    }
+
+    // `/ws/:room` -> `^/ws/([^/]+)$` para elegir los handlers por la ruta.
+    static std::string wsPathRegex(const std::string& path) {
+        std::string out = "^";
+        for (std::size_t i = 0; i < path.size(); ++i) {
+            if (path[i] == ':' && i + 1 < path.size() && path[i + 1] != '/') {
+                std::size_t end = i + 1;
+                while (end < path.size() && path[end] != '/') ++end;
+                out += "([^/]+)";
+                i = end - 1;
+            } else {
+                if (std::string(".+*?()[]{}|^$\\").find(path[i]) != std::string::npos) out.push_back('\\');
+                out.push_back(path[i]);
+            }
+        }
+        out += "$";
+        return out;
+    }
+
     // Convierte `/users/:id` -> `/users/{1}`. Tambien recoge los
     // nombres de los params en orden para mapearlos en invokeHandler.
     static std::string toDrogonPattern(const std::string& path,
