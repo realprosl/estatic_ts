@@ -223,7 +223,7 @@ jobs:
     runs-on: ubuntu-24.04
     needs: plan
     if: needs.plan.outputs.full == 'true'
-    timeout-minutes: 30
+    timeout-minutes: 75
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -234,7 +234,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          packages=(g++ libssl-dev libcurl4-openssl-dev libuv1-dev)
+          packages=(g++ cmake perl libssl-dev libcurl4-openssl-dev libuv1-dev uuid-dev zlib1g-dev)
           missing=()
           apt_updated=0
           for package in "${packages[@]}"; do
@@ -249,6 +249,12 @@ jobs:
           else
             echo 'Native compiler and runtime dependencies already present on runner.'
           fi
+
+      - name: Cache de dependencias del runtime (#485)
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/estc/deps
+          key: runtime-deps-${{ runner.os }}-${{ hashFiles('scripts/runtime-deps.versions', 'scripts/build-runtime-deps.sh') }}
 
       - name: Install from the C++ seed without Node
         shell: bash

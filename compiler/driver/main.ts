@@ -157,7 +157,9 @@ class CppPlan{flags:string[];programFlags:string[];sources:string[];sourceFlags:
 // compilan una vez (caché de objetos del runtime) y se enlazan desde un .a.
 const precompiledRuntimeFlag:string="-DETS_RUNTIME_PRECOMPILED";
 // Cada fuente se compila solo si el programa usa su backend: las de libuv
-// necesitan <uv.h>; las de TLS, OpenSSL, y las de curl, libcurl.
+// necesitan <uv.h>; las de TLS, OpenSSL, y las de curl, libcurl. Las dependencias
+// se toman de <raiz>/build/libs/<nombre> (las compila install.sh, #485) y, si no
+// estan (un checkout de desarrollo), de las del sistema.
 function precompiledRuntimeSources(result:constRef<IrCppResult>):string[]{
  let sources:string[]=["ets_core.cpp","ets_io.cpp","ets_runtime.cpp","ets_net_sync.cpp","ets_process.cpp","ets_terminal.cpp"];
  if(result.runtimeBackends.libuv){const uv:string[]=["ets_file_sync.cpp","ets_file_async.cpp","ets_net.cpp","ets_net_async.cpp","ets_timer.cpp"];for(const source of uv)sources.push(source);}
@@ -174,8 +176,10 @@ function cppPlan(result:constRef<IrCppResult>,root:string,cxx:string,flags:strin
  if(result.runtimeBackends.libuv){const uv=root+"/build/libs/libuv";const none:string[]=[];if(exists(uv+"/include/uv.h"))plan.flags.push("-I"+uv+"/include");plan.sources.push(root+"/runtime/runtime_ets_libuv.cpp");plan.sourceFlags.push(none);plan.archived.push(false);plan.sources.push(root+"/runtime/runtime_ets_net_libuv.cpp");plan.sourceFlags.push(none);plan.archived.push(false);plan.libraries.push(exists(uv+"/lib/libuv.a")?uv+"/lib/libuv.a":"-luv");plan.libraries.push("-ldl");plan.libraries.push("-lrt");}
  if(result.headers.includes("runtime/ets_http_httplib.hpp")){plan.programFlags.push("-DCPPHTTPLIB_NO_EXCEPTIONS");plan.sources.push(root+"/runtime/external/httplib/httplib.cc");plan.sourceFlags.push(["-DCPPHTTPLIB_NO_EXCEPTIONS"]);plan.archived.push(false);}
  if(result.headers.includes("runtime/ets_regex.hpp")){plan.sources.push(root+"/runtime/ets_regex_compile.cpp");plan.sourceFlags.push(["-fexceptions"]);plan.archived.push(false);plan.programFlags.push("-fexceptions");}
+ const sslPrefix:string=root+"/build/libs/openssl";
+ if((result.runtimeBackends.tls||result.runtimeBackends.curl||result.headers.includes("runtime/ets_http_drogon.hpp"))&&exists(sslPrefix+"/include/openssl/ssl.h")&&exists(sslPrefix+"/lib/libssl.a")){plan.flags.push("-I"+sslPrefix+"/include");plan.libraries.push("-L"+sslPrefix+"/lib");}
  if(result.headers.includes("runtime/ets_http_drogon.hpp")){plan.programFlags.push("-fexceptions");plan.flags.push("-I/usr/include/jsoncpp");const drogon=root+"/build/libs/drogon";if(exists(drogon+"/include/drogon/drogon.h"))plan.flags.push("-I"+drogon+"/include");if(exists(drogon+"/lib/libdrogon.a"))plan.libraries.push("-L"+drogon+"/lib");const dependencies:string[]=["-ldrogon","-ltrantor","-ljsoncpp","-luuid","-lz","-lssl","-lcrypto","-lresolv","-ldl"];for(const dependency of dependencies)plan.libraries.push(dependency);}
- if(result.runtimeBackends.tls){plan.libraries.push("-lssl");plan.libraries.push("-lcrypto");}if(result.runtimeBackends.curl)plan.libraries.push("-lcurl");
+ if(result.runtimeBackends.tls){plan.libraries.push("-lssl");plan.libraries.push("-lcrypto");}if(result.runtimeBackends.curl){const curl:string=root+"/build/libs/curl";if(exists(curl+"/include/curl/curl.h")&&exists(curl+"/lib/libcurl.a")){plan.flags.push("-I"+curl+"/include");plan.libraries.push(curl+"/lib/libcurl.a");const curlDependencies:string[]=["-lssl","-lcrypto","-lz","-ldl","-lpthread"];for(const dependency of curlDependencies)plan.libraries.push(dependency);}else plan.libraries.push("-lcurl");}
  for(const link of result.links)if(!plan.libraries.includes(link))plan.libraries.push(link);
  return plan;
 }

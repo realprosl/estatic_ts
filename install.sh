@@ -112,7 +112,7 @@ ar_tool="${AR:-ar}"
 
 usage() {
   cat <<'EOF'
-Uso: ./install.sh [--prefix /usr/local] [--cxx g++] [--seed BIN] [--seed-only] [--force-seed] [--force-compiler]
+Uso: ./install.sh [--prefix /usr/local] [--cxx g++] [--seed BIN] [--seed-only] [--force-seed] [--force-compiler] [--system-deps]
 
 Compila la semilla C++ de native-cpp/ y con ella compila compiler/, y
 publica el ejecutable resultante como el compilador nativo etsc.
@@ -125,6 +125,9 @@ publica el ejecutable resultante como el compilador nativo etsc.
   --force-compiler recompilar el compilador de compiler/ aunque haya uno
                    precompilado valido (alias: --force-compile)
   --force          las dos cosas: --force-seed y --force-compiler
+  --system-deps    no descargar ni compilar las dependencias del runtime
+                   (OpenSSL, libuv, libcurl, Drogon): usar las del sistema
+                   (para empaquetadores; los fallos de precompilacion solo avisan)
   --help           esta ayuda (lista todas las opciones)
 
 Por defecto se descargan (rama `prebuilt`, native-cpp/fetch-prebuilt.sh) y usan
@@ -132,9 +135,18 @@ las versiones precompiladas de native-cpp/prebuilt/<plataforma>
 (Linux x86_64, macOS arm64) de la semilla y del compilador, cada una solo si su
 huella coincide con las fuentes; si no hay o esta desfasada, se compila.
 
-No requiere Node.js. Requisitos: un compilador C++20, `ar` y las cabeceras de
-desarrollo de OpenSSL (libssl-dev). El runtime se precompila durante la
-instalacion.
+Las dependencias nativas del runtime (OpenSSL, libuv, libcurl y Drogon con
+jsoncpp y trantor) se descargan y compilan aqui, en las versiones de
+scripts/runtime-deps.versions, dentro de la carpeta de esta version
+(<prefix>/lib/estc/releases/<version>/build/libs): los programas no dependen de
+las librerias del sistema y varias versiones instaladas no se pisan. Las fuentes y
+lo compilado se reutilizan en ~/.cache/estc/deps ($ESTC_DEPS_CACHE), asi que
+`etsc update` solo recompila lo que cambia de version. Si una no se descarga o no
+compila, la instalacion falla.
+
+No requiere Node.js. Requisitos: un compilador C++20, `ar`, git, cmake, make,
+perl y las cabeceras de zlib y (Linux) libuuid: zlib1g-dev y uuid-dev. El
+runtime se precompila durante la instalacion.
 EOF
 }
 
@@ -144,6 +156,8 @@ seed_only=0
 seed_bin=""
 force_seed=0
 force_compiler=0
+system_deps=0
+[ "${ESTC_SYSTEM_DEPS:-0}" = 1 ] && system_deps=1
 while [ $# -gt 0 ]; do
   case "$1" in
     --help) usage; exit 0 ;;
@@ -151,6 +165,7 @@ while [ $# -gt 0 ]; do
     --force-seed|--no-prebuilt) force_seed=1; shift ;;
     --force-compiler|--force-compile) force_compiler=1; shift ;;
     --force) force_seed=1; force_compiler=1; shift ;;
+    --system-deps) system_deps=1; shift ;;
     --prefix|--cxx|--seed)
       [ $# -ge 2 ] || fail "Opcion sin valor: $1"
       case "$1" in
@@ -336,12 +351,6 @@ if [ -f "$stage/templates/estatic.config.json" ]; then
   mv "$stage/templates/estatic.config.json.tmp" "$stage/templates/estatic.config.json"
 fi
 
-# libuv precompilado: evita depender de libuv1-dev en la maquina destino.
-if [ -d "$repo_dir/build/libs" ]; then
-  mkdir -p "$stage/build"
-  cp -R "$repo_dir/build/libs" "$stage/build/libs"
-fi
-
 version="$(cd "$stage" && find . -type f | LC_ALL=C sort | while IFS= read -r file; do printf '%s %s\n' "$file" "$(hash_file "$file")"; done | hash_stdin)"
 version="${version:0:24}"
 
@@ -350,6 +359,27 @@ package_version="$(sed -n 's/^[[:space:]]*"version"[[:space:]]*:[[:space:]]*"\([
 package_revision="$(sed -n 's/^[[:space:]]*"estaticRevision"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p' "$repo_dir/package.json" | head -1)"
 printf '{\n  "format": "estc-install-1",\n  "version": "%s",\n  "packageVersion": "%s",\n  "revision": "%s",\n  "compiler": "%s",\n  "native": true,\n  "frontend": "native/frontend",\n  "commandHash": "%s"\n}\n' \
   "$version" "$package_version" "$package_revision" "$cxx" "$command_hash" > "$stage/installation.json"
+
+# --- Dependencias nativas del runtime (#485) ------------------------------------
+# OpenSSL, libuv, libcurl y Drogon (con jsoncpp y trantor) se descargan y compilan
+# aqui, en las versiones de scripts/runtime-deps.versions, dentro de la carpeta de
+# ESTA version (<release>/build/libs): el driver las usa en vez de las del
+# sistema. Se hace antes de publicar: si una falla, no se publica nada.
+cp "$repo_dir/scripts/runtime-deps.versions" "$stage/runtime-deps.versions"
+if [ "$system_deps" -eq 0 ]; then
+  mkdir -p "$stage/build/libs"
+  deps_list="$(bash "$repo_dir/scripts/build-runtime-deps.sh" --list)" || { rm -rf "${stage:?}"; fail "no se pudo leer la lista de dependencias del runtime"; }
+  while IFS='|' read -r dep_name dep_label; do
+    [ -n "$dep_name" ] || continue
+    if ! etsc_spin "Dependencias del runtime · $dep_label" \
+         bash "$repo_dir/scripts/build-runtime-deps.sh" --out "$stage/build/libs" --only "$dep_name" --cxx "$cxx"; then
+      rm -rf "${stage:?}"
+      fail "no se pudo compilar $dep_label; la instalacion no se ha publicado. Para usar las librerias del sistema: --system-deps"
+    fi
+  done <<<"$deps_list"
+else
+  etsc_warn "--system-deps: se usaran OpenSSL, libuv, libcurl y Drogon del sistema"
+fi
 
 mkdir -p "$library/releases" "$(dirname "$destination")"
 release="$library/releases/$version-$$"

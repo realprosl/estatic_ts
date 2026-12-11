@@ -1,0 +1,32 @@
+# Dependencias nativas del runtime y su version exacta (#485).
+#
+# Cada version de etsc depende de ESTAS versiones: install.sh y `etsc update` las
+# descargan y compilan (scripts/build-runtime-deps.sh) dentro de la carpeta de esa
+# version (<release>/build/libs/<nombre>), de modo que ningun programa depende de
+# las librerias que el sistema tenga o no tenga instaladas.
+#
+# Cambiar una version aqui cambia el runtime de la siguiente release. RECIPE se
+# sube cuando cambia la forma de compilar (opciones de cmake, etc.) sin cambiar
+# ninguna version: invalida lo ya compilado.
+OPENSSL_VERSION=3.3.2
+OPENSSL_TAG=openssl-3.3.2
+OPENSSL_URL=https://github.com/openssl/openssl
+
+LIBUV_VERSION=1.48.0
+LIBUV_TAG=v1.48.0
+LIBUV_URL=https://github.com/libuv/libuv
+
+CURL_VERSION=8.10.1
+CURL_TAG=curl-8_10_1
+CURL_URL=https://github.com/curl/curl
+
+# Drogon va con jsoncpp y trantor (submodulo de Drogon) en un mismo prefijo.
+JSONCPP_VERSION=1.9.5
+JSONCPP_TAG=1.9.5
+JSONCPP_URL=https://github.com/open-source-parsers/jsoncpp
+
+DROGON_VERSION=1.9.10
+DROGON_TAG=v1.9.10
+DROGON_URL=https://github.com/drogonframework/drogon
+
+RECIPE=1

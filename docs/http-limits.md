@@ -144,7 +144,8 @@ server.listen("127.0.0.1", 8080);
 
 Ejemplo completo: `examples/websocket-echo.ts`.
 
-- **Drogon 1.8 (apt de Ubuntu 24.04, 1.8.7).** Solo admite rutas WebSocket
+- **Drogon 1.8 (el del sistema, p. ej. apt de Ubuntu 24.04, 1.8.7).** Con
+  `install.sh` esto no ocurre: instala Drogon 1.9 propio (#485). Solo admite rutas WebSocket
   literales: una ruta con `:param` aborta al registrarla con un mensaje claro
   (el registro por regex es de Drogon 1.9). cpp-httplib admite `:param` siempre.
 - **Solo texto.** Un mensaje binario cierra la conexión con el código 1003.
