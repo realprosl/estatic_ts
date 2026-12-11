@@ -234,7 +234,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          packages=(g++ cmake perl libssl-dev libcurl4-openssl-dev libuv1-dev uuid-dev zlib1g-dev)
+          packages=(g++ cmake perl libssl-dev libcurl4-openssl-dev libuv1-dev)
           missing=()
           apt_updated=0
           for package in "${packages[@]}"; do
