@@ -126,7 +126,7 @@ publica el ejecutable resultante como el compilador nativo etsc.
                    precompilado valido (alias: --force-compile)
   --force          las dos cosas: --force-seed y --force-compiler
   --system-deps    no descargar ni compilar las dependencias del runtime
-                   (OpenSSL, libuv, libcurl, Drogon): usar las del sistema
+                   (zlib, libuuid, OpenSSL, libuv, libcurl, Drogon): usar las del sistema
                    (para empaquetadores; los fallos de precompilacion solo avisan)
   --help           esta ayuda (lista todas las opciones)
 
@@ -135,8 +135,8 @@ las versiones precompiladas de native-cpp/prebuilt/<plataforma>
 (Linux x86_64, macOS arm64) de la semilla y del compilador, cada una solo si su
 huella coincide con las fuentes; si no hay o esta desfasada, se compila.
 
-Las dependencias nativas del runtime (OpenSSL, libuv, libcurl y Drogon con
-jsoncpp y trantor) se descargan y compilan aqui, en las versiones de
+Las dependencias nativas del runtime (zlib, libuuid, OpenSSL, libuv, libcurl y
+Drogon con jsoncpp y trantor) se descargan y compilan aqui, en las versiones de
 scripts/runtime-deps.versions, dentro de la carpeta de esta version
 (<prefix>/lib/estc/releases/<version>/build/libs): los programas no dependen de
 las librerias del sistema y varias versiones instaladas no se pisan. Las fuentes y
@@ -145,8 +145,8 @@ lo compilado se reutilizan en ~/.cache/estc/deps ($ESTC_DEPS_CACHE), asi que
 compila, la instalacion falla.
 
 No requiere Node.js. Requisitos: un compilador C++20, `ar`, git, cmake, make,
-perl y las cabeceras de zlib y (Linux) libuuid: zlib1g-dev y uuid-dev. El
-runtime se precompila durante la instalacion.
+perl. Ninguna libreria de desarrollo. El runtime se precompila durante la
+instalacion.
 EOF
 }
 
@@ -378,7 +378,7 @@ if [ "$system_deps" -eq 0 ]; then
     fi
   done <<<"$deps_list"
 else
-  etsc_warn "--system-deps: se usaran OpenSSL, libuv, libcurl y Drogon del sistema"
+  etsc_warn "--system-deps: se usaran zlib, libuuid, OpenSSL, libuv, libcurl y Drogon del sistema"
 fi
 
 mkdir -p "$library/releases" "$(dirname "$destination")"

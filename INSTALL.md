@@ -148,12 +148,12 @@ instalación. Un enlace npm de `etsc` al CLI de este mismo clon se sustituye
 por el binario nativo. Un comando
 ajeno no se sobrescribe. El prefijo completo puede trasladarse.
 
-Requisitos de construcción: C++20 (GCC/Clang), `ar`, `git`, `cmake`, `make`,
-`perl` y las cabeceras de zlib y (Linux) libuuid (`zlib1g-dev` y `uuid-dev` en
-Debian/Ubuntu). Nada más: el usuario no instala libuv, libcurl, OpenSSL ni Drogon.
+Requisitos de construcción: C++20 (GCC/Clang), `ar`, `git`, `cmake`, `make` y
+`perl`. Nada más: el usuario no instala libuv, libcurl, OpenSSL, zlib, libuuid ni
+Drogon (ni sus paquetes `-dev`).
 
-Las dependencias nativas del runtime (OpenSSL, libuv, libcurl y Drogon con
-jsoncpp y trantor) las descarga y compila `install.sh` (paso «Dependencias del
+Las dependencias nativas del runtime (zlib, libuuid, OpenSSL, libuv, libcurl y
+Drogon con jsoncpp y trantor) las descarga y compila `install.sh` (paso «Dependencias del
 runtime») en las versiones fijadas en `scripts/runtime-deps.versions`, como
 bibliotecas estáticas dentro de la carpeta de esa versión
 (`<prefijo>/lib/estc/releases/<versión>/build/libs/<nombre>`). El driver las
@@ -163,7 +163,9 @@ fuentes y lo compilado se reutilizan en `~/.cache/estc/deps` (`ESTC_DEPS_CACHE`)
 por lo que `etsc update` solo recompila lo que cambia de versión. La primera
 instalación tarda (varios minutos); si una dependencia no se descarga o no
 compila, la instalación falla y no publica nada. No se modifican paquetes del
-sistema. `--system-deps` (o `ESTC_SYSTEM_DEPS=1`) las omite y usa las del
+sistema. libuuid es una implementación mínima propia (`scripts/deps/uuid`, solo
+UUID v4 aleatorios, lo único que usa Drogon) porque la de util-linux exige
+autotools; en macOS se usa la del sistema. `--system-deps` (o `ESTC_SYSTEM_DEPS=1`) las omite y usa las del
 sistema, para empaquetadores de distribuciones. En un clon de desarrollo,
 `scripts/build-runtime-deps.sh --out build/libs` las deja en `build/libs/`.
 Node sólo hace falta para regenerar la semilla y para las herramientas de

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # scripts/build-runtime-deps.sh — descarga y compila las dependencias nativas del
-# runtime (#485): OpenSSL, libuv, libcurl y Drogon (con jsoncpp y trantor), en las
+# runtime (#485): zlib, libuuid, OpenSSL, libuv, libcurl y Drogon (con jsoncpp y trantor), en las
 # versiones fijadas en scripts/runtime-deps.versions, como librerias estaticas.
 #
 # Uso: scripts/build-runtime-deps.sh --out DIR [--only NOMBRE[,NOMBRE]] [--cxx g++]
@@ -10,7 +10,7 @@
 #
 #   --out DIR    donde dejar <nombre>/{include,lib}; install.sh usa <release>/build/libs
 #                y en un checkout de desarrollo vale `--out build/libs`
-#   --only       solo esas dependencias (openssl, libuv, curl, drogon)
+#   --only       solo esas dependencias (zlib, uuid, openssl, libuv, curl, drogon)
 #   --list       imprime `nombre|descripcion`, una por linea, en orden de compilacion
 #   --cache DIR  fuentes descargadas y compilaciones reutilizables entre
 #                versiones (por defecto ~/.cache/estc/deps, o $ESTC_DEPS_CACHE)
@@ -18,18 +18,22 @@
 # Falla (salida distinta de 0) en cuanto una dependencia no se descarga o no
 # compila, y dice por que: nunca deja un runtime a medias.
 #
-# Requisitos de construccion del sistema (no del usuario final del compilador):
-# git, cmake, make, perl, un compilador C++20 y las cabeceras de zlib y, en Linux,
-# de libuuid (zlib1g-dev y uuid-dev en Debian/Ubuntu). Se comprueban antes de empezar.
+# Requisitos de construccion del sistema: git, cmake, make, perl, ar y un compilador
+# C++20. Nada de librerias de desarrollo: zlib y libuuid tambien se compilan aqui.
+# Se comprueban antes de empezar.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=runtime-deps.versions
 source "$here/runtime-deps.versions"
 
-order=(openssl libuv curl drogon)
+order=(zlib openssl libuv curl drogon)
+# libuuid solo en Linux/BSD: macOS la trae en libSystem.
+if [ "$(uname -s)" != Darwin ]; then order=(zlib uuid openssl libuv curl drogon); fi
 describe() {
   case "$1" in
+    zlib) echo "zlib $ZLIB_VERSION" ;;
+    uuid) echo "libuuid (minima)" ;;
     openssl) echo "OpenSSL $OPENSSL_VERSION" ;;
     libuv) echo "libuv $LIBUV_VERSION" ;;
     curl) echo "libcurl $CURL_VERSION" ;;
@@ -38,6 +42,7 @@ describe() {
 }
 version_of() {
   case "$1" in
+    zlib) echo "$ZLIB_VERSION" ;; uuid) echo "$UUID_VERSION" ;;
     openssl) echo "$OPENSSL_VERSION" ;; libuv) echo "$LIBUV_VERSION" ;;
     curl) echo "$CURL_VERSION" ;; drogon) echo "$DROGON_VERSION" ;;
   esac
@@ -80,20 +85,14 @@ fi
 
 # --- Requisitos del sistema ----------------------------------------------------
 if [ -z "$jobs" ]; then jobs="$(getconf _NPROCESSORS_ONLN 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 2)"; fi
-os="$(uname -s)"
 missing=()
-for tool in git cmake make perl "$cxx"; do command -v "$tool" >/dev/null 2>&1 || missing+=("$tool"); done
-header_ok() { printf '#include <%s>\n' "$1" | "$cxx" -x c++ -E - >/dev/null 2>&1; }
-if command -v "$cxx" >/dev/null 2>&1; then
-  header_ok zlib.h || missing+=("zlib (cabeceras: zlib1g-dev / zlib-devel)")
-  if [ "$os" != Darwin ]; then header_ok uuid/uuid.h || missing+=("libuuid (cabeceras: uuid-dev / libuuid-devel)"); fi
-fi
+for tool in git cmake make perl ar "$cxx"; do command -v "$tool" >/dev/null 2>&1 || missing+=("$tool"); done
 if [ "${#missing[@]}" -gt 0 ]; then
   {
     echo "build-runtime-deps: faltan requisitos para compilar las dependencias del runtime:"
     for item in "${missing[@]}"; do echo "  - $item"; done
-    echo "  Debian/Ubuntu: sudo apt install git cmake make perl g++ zlib1g-dev uuid-dev"
-    echo "  Fedora:        sudo dnf install git cmake make perl gcc-c++ zlib-devel libuuid-devel"
+    echo "  Debian/Ubuntu: sudo apt install git cmake make perl g++"
+    echo "  Fedora:        sudo dnf install git cmake make perl gcc-c++"
     echo "  macOS:         brew install git cmake"
   } >&2
   exit 1
@@ -119,6 +118,24 @@ fetch() { # name url tag [--recurse] -> ruta de las fuentes (cacheadas)
   printf '%s\n' "$dest"
 }
 
+build_zlib() {
+  local prefix=$1 src
+  src="$(fetch zlib "$ZLIB_URL" "$ZLIB_TAG")" || return 1
+  cmake -S "$src" -B "$work/zlib" -DCMAKE_BUILD_TYPE=Release -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
+    -DCMAKE_INSTALL_PREFIX="$prefix" &&
+  cmake --build "$work/zlib" -j"$jobs" && cmake --install "$work/zlib" &&
+  rm -f "${prefix:?}"/lib/libz.so* "${prefix:?}"/lib/libz*.dylib "${prefix:?}"/lib/libz.dll* &&
+  rm -rf "${prefix:?}/share" "${prefix:?}/lib/pkgconfig"
+}
+
+build_uuid() { # libuuid minima del repo: scripts/deps/uuid
+  local prefix=$1 dir="$here/deps/uuid"
+  mkdir -p "$prefix/include/uuid" "$prefix/lib" &&
+  cp "$dir/uuid/uuid.h" "$prefix/include/uuid/uuid.h" &&
+  "$cxx" -x c -std=gnu11 -O2 -fPIC -I"$dir" -c "$dir/uuid.c" -o "$work/uuid.o" &&
+  ar rcs "$prefix/lib/libuuid.a" "$work/uuid.o"
+}
+
 build_openssl() { # prefix
   local prefix=$1 src certs=/etc/ssl
   src="$(fetch openssl "$OPENSSL_URL" "$OPENSSL_TAG")" || return 1
@@ -142,12 +159,13 @@ build_libuv() {
 
 build_curl() {
   local prefix=$1 src ssl="$out/openssl"
+  [ -f "$out/zlib/lib/libz.a" ] || { echo "libcurl necesita zlib en $out/zlib (se compila antes)" >&2; return 1; }
   [ -f "$ssl/lib/libssl.a" ] || { echo "libcurl necesita OpenSSL en $ssl (se compila antes)" >&2; return 1; }
   src="$(fetch curl "$CURL_URL" "$CURL_TAG")" || return 1
   cmake -S "$src" -B "$work/curl" -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DBUILD_STATIC_LIBS=ON \
     -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
     -DCURL_USE_OPENSSL=ON -DOPENSSL_ROOT_DIR="$ssl" -DOPENSSL_USE_STATIC_LIBS=TRUE \
-    -DCURL_ZLIB=ON -DCURL_BROTLI=OFF -DCURL_ZSTD=OFF -DUSE_NGHTTP2=OFF -DUSE_LIBIDN2=OFF \
+    -DCURL_ZLIB=ON -DZLIB_INCLUDE_DIR="$out/zlib/include" -DZLIB_LIBRARY="$out/zlib/lib/libz.a" -DCURL_BROTLI=OFF -DCURL_ZSTD=OFF -DUSE_NGHTTP2=OFF -DUSE_LIBIDN2=OFF \
     -DCURL_USE_LIBPSL=OFF -DCURL_USE_LIBSSH2=OFF -DCURL_USE_LIBSSH=OFF -DCURL_DISABLE_LDAP=ON \
     -DCURL_DISABLE_LDAPS=ON -DBUILD_CURL_EXE=OFF -DBUILD_TESTING=OFF -DENABLE_CURL_MANUAL=OFF \
     -DBUILD_LIBCURL_DOCS=OFF -DBUILD_MISC_DOCS=OFF -DCMAKE_INSTALL_PREFIX="$prefix" &&
@@ -157,6 +175,9 @@ build_curl() {
 build_drogon() { # jsoncpp + trantor + Drogon en un mismo prefijo
   local prefix=$1 json drogon ssl="$out/openssl"
   [ -f "$ssl/lib/libssl.a" ] || { echo "Drogon necesita OpenSSL en $ssl (se compila antes)" >&2; return 1; }
+  [ -f "$out/zlib/lib/libz.a" ] || { echo "Drogon necesita zlib en $out/zlib (se compila antes)" >&2; return 1; }
+  local uuid_args=()
+  if [ -f "$out/uuid/lib/libuuid.a" ]; then uuid_args=(-DUUID_DIR="$out/uuid"); fi
   json="$(fetch jsoncpp "$JSONCPP_URL" "$JSONCPP_TAG")" || return 1
   drogon="$(fetch drogon "$DROGON_URL" "$DROGON_TAG" --recurse)" || return 1
   cmake -S "$json" -B "$work/jsoncpp" -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DBUILD_STATIC_LIBS=ON \
@@ -166,7 +187,9 @@ build_drogon() { # jsoncpp + trantor + Drogon en un mismo prefijo
   cmake -S "$drogon" -B "$work/drogon" -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DBUILD_EXAMPLES=OFF \
     -DBUILD_CTL=OFF -DBUILD_ORM=OFF -DBUILD_TESTING=OFF -DBUILD_YAML_CONFIG=OFF -DBUILD_BROTLI=OFF \
     -DCMAKE_CXX_STANDARD=20 -DCMAKE_PREFIX_PATH="$prefix" \
-    -DOPENSSL_ROOT_DIR="$ssl" -DOPENSSL_USE_STATIC_LIBS=TRUE -DCMAKE_INSTALL_PREFIX="$prefix" &&
+    -DOPENSSL_ROOT_DIR="$ssl" -DOPENSSL_USE_STATIC_LIBS=TRUE \
+    -DZLIB_INCLUDE_DIR="$out/zlib/include" -DZLIB_LIBRARY="$out/zlib/lib/libz.a" ${uuid_args[@]+"${uuid_args[@]}"} \
+    -DCMAKE_INSTALL_PREFIX="$prefix" &&
   cmake --build "$work/drogon" -j"$jobs" && cmake --install "$work/drogon" &&
   rm -rf "${prefix:?}/lib/cmake" "${prefix:?}/lib/pkgconfig" "${prefix:?}/lib/objects-Release"
 }
@@ -174,8 +197,9 @@ build_drogon() { # jsoncpp + trantor + Drogon en un mismo prefijo
 for name in "${selected[@]}"; do
   version="$(version_of "$name")"
   key="$name-$version-r$RECIPE-$tool_id"
-  [ "$name" = drogon ] && key="$key-jsoncpp$JSONCPP_VERSION-openssl$OPENSSL_VERSION"
-  [ "$name" = curl ] && key="$key-openssl$OPENSSL_VERSION"
+  [ "$name" = drogon ] && key="$key-jsoncpp$JSONCPP_VERSION-openssl$OPENSSL_VERSION-zlib$ZLIB_VERSION-uuid$UUID_VERSION"
+  [ "$name" = curl ] && key="$key-openssl$OPENSSL_VERSION-zlib$ZLIB_VERSION"
+  [ "$name" = uuid ] && key="$name-$version-r$RECIPE-$tool_id-$(sha <"$here/deps/uuid/uuid.c" | cut -c1-12)"
   label="$name $version"
   if [ "$(cat "$out/$name/.estc-dep" 2>/dev/null || true)" = "$key" ]; then
     echo "$label: ya compilado en $out/$name"
@@ -196,6 +220,8 @@ for name in "${selected[@]}"; do
     fi
     ok=0
     case "$name" in
+      zlib) [ -f "$prefix/lib/libz.a" ] && [ -f "$prefix/include/zlib.h" ] && ok=1 ;;
+      uuid) [ -f "$prefix/lib/libuuid.a" ] && [ -f "$prefix/include/uuid/uuid.h" ] && ok=1 ;;
       openssl) [ -f "$prefix/lib/libssl.a" ] && [ -f "$prefix/lib/libcrypto.a" ] && ok=1 ;;
       libuv) [ -f "$prefix/lib/libuv.a" ] && [ -f "$prefix/include/uv.h" ] && ok=1 ;;
       curl) [ -f "$prefix/lib/libcurl.a" ] && [ -f "$prefix/include/curl/curl.h" ] && ok=1 ;;
