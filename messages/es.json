@@ -31,7 +31,7 @@
   "E1002": {
     "mensaje": "La función '{nombre}' necesita un tipo de retorno",
     "ayuda": "añade ': Tipo' después de los parámetros (por ejemplo ': void' o ': number')",
-    "explicacion": "En este dialecto toda función y método declara su tipo de retorno: function suma(a: number, b: number): number { ... }. Si no devuelve nada, usa ': void'. Los constructores no lo llevan."
+    "explicacion": "Una función o un método que devuelve un valor declara su tipo de retorno: function suma(a: number, b: number): number { ... }. Si no hay ningún 'return valor', se puede omitir y es void (Promise<void> si es async). Las firmas sin cuerpo, los métodos de interface, los generadores y las funciones decoradas lo llevan siempre."
   },
   "E1002/anonima": {
     "mensaje": "La función necesita un tipo de retorno",

@@ -107,6 +107,22 @@ Funciones tipadas, con retorno explícito o inferido. Los parámetros
 pueden ser por valor, por préstamo (`ref<T>`, `constRef<T>`) o por
 ownership (`ptr<T>`, `constPtr<T>`).
 
+El tipo de retorno se escribe cuando la función devuelve un valor. Si no hay
+ningún `return valor`, se puede omitir: es `void`, o `Promise<void>` si es
+`async`. Las firmas sin cuerpo, los métodos de interface, los generadores y las
+funciones decoradas lo llevan siempre.
+
+```ts
+class Counter {
+  n: number = 0;
+  inc() { this.n++; }
+}
+function show(c: constRef<Counter>) { print(c.n); }
+const c = new Counter();
+c.inc();
+show(c);
+```
+
 **Ejemplo verificado** ([`test/e2e/basics/functions/`](../test/e2e/basics/functions/)):
 
 ```ts
