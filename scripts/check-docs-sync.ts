@@ -74,12 +74,12 @@ const issues: Issue[] = [];
 // Regla (d): feature implementada por el frontend nativo que LIMITATIONS.md
 // declara pendiente sin acotarlo a stage 0.
 //
-// Las filas I de compiler/PENDING.md son el inventario de lo que el frontend
-// nativo ya soporta. No se cruzan aqui de forma automatica: la seccion
+// La lista de abajo recoge features que el frontend ya soporta. No se deducen
+// de forma automatica: la seccion
 // "Pendiente" es prosa que puede mencionar una feature implementada para
 // contrastarla, y un cruce por palabras produciría falsos positivos (por
 // ejemplo "comptime" o "narrowing" aparecen en ambos sitios). La lista es
-// corta, explicita y cita la fila de PENDING.md que la respalda.
+// corta y explicita; `row` es un identificador estable de cada feature.
 //
 // Un bullet que menciona "stage 0" queda fuera: describe el alcance del
 // compilador de bootstrap, no una feature pendiente del dialecto.
@@ -171,7 +171,7 @@ export function implementedAsPendingIssues(pending: string): Issue[] {
     if (bullet) {
       found.push({
         rule: "implemented-as-pending",
-        symbol: `PENDING.md ${row}`,
+        symbol: `feature ${row}`,
         detail: `LIMITATIONS.md declara pendiente una feature que el frontend nativo ya implementa: ${bullet.trim()}`,
       });
     }

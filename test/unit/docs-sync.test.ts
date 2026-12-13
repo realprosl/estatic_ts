@@ -26,7 +26,7 @@ test("docs-sync: LIMITATIONS.md coherente con el código", () => {
 });
 
 test("docs-sync: la regla implemented-as-pending detecta una feature ya implementada", () => {
-  // `as` (shape `expr as T`) lo implementa el frontend nativo (PENDING.md T08).
+  // `as` (shape `expr as T`) lo implementa el frontend nativo (fila T08).
   // Si vuelve a figurar como pendiente, el doc contradice al codigo.
   const issues = implementedAsPendingIssues(
     "## 🟡 Pendiente\n\n- `as` / `<T>x` type assertions — se prefiere `match` para narrowing.\n",
