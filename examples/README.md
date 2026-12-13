@@ -1,6 +1,6 @@
 # `examples/` — programas de prueba
 
-Cada `.ets` aquí es un *smoke test* de una característica del lenguaje o del
+Cada `.ts` aquí es un *smoke test* de una característica del lenguaje o del
 runtime. Útiles como referencia y como entrada rápida para experimentar.
 
 ## Cómo correr uno
@@ -26,16 +26,16 @@ etsc run --config estatic.config.ts
 | `composition.ts` | Composición de clases como alternativa a herencia. |
 | `interface.ts` | Interface aislada y satisfacción estructural. |
 | `instanceof-demo.ts` | `instanceof` con clases, uniones y primitivos. |
-| `memory-values.ts` | **V22**: `T` significa copia (value semantics). |
-| `memory-borrows.ts` | **V22**: `ref<T>` y `constRef<T>` modelan préstamos. |
-| `memory-ownership.ts` | **V22**: `ptr<T>` para ownership exclusivo. |
+| `memory-values.ts` | `T` significa copia (value semantics). |
+| `memory-borrows.ts` | `ref<T>` y `constRef<T>` modelan préstamos. |
+| `memory-ownership.ts` | `ptr<T>` para ownership exclusivo. |
 | `memory-safe-ownership.ts` | Ownership completo: crear, mover y consumir un `ptr<T>`. |
 | `memory-safe-borrows.ts` | Préstamos mutables e inmutables de alcance corto. |
 | `memory-safe-timer.ts` | Ciclo de vida de un intervalo y cierre explícito del handle. |
-| `mut-demo.ts` | **V22** (antes `Mut<T>`): `ref<T>` es una referencia mutable. |
-| `mutref-demo.ts` | **V22** (antes `MutRef<T>`): `ref<T>` es T&. |
-| `rc-demo.ts` | **V22** (antes `Rc<T>`): ownership exclusivo vía `ptr<T>`. |
-| `un-demo.ts` | **V22** (antes `Unq<T>`): ownership exclusivo. |
+| `mut-demo.ts` | `ref<T>` es una referencia mutable. |
+| `mutref-demo.ts` | `ref<T>` es T&. |
+| `rc-demo.ts` | ownership exclusivo vía `ptr<T>`. |
+| `un-demo.ts` | ownership exclusivo. |
 | `type-aliases.ts` | `type X = …`. |
 | `typeof-value.ts` / `typeof-type.ts` | `typeof` como valor y como tipo. |
 | `default-type-params.ts` | Parámetros de tipo con `= default`. |
@@ -73,7 +73,7 @@ build/configured-app → 26   # sumRange(10) con break/continue
 
 Para una integración más completa, [`todo-project/`](./todo-project/) contiene
 modelo, repositorio, validación, servicio, presentación, ocho comprobaciones
-ejecutables y un servidor HTTP opcional seleccionado con `@cpp_drogon`.
+ejecutables y un servidor HTTP opcional con Drogon.
 
 ## Proyecto modular con el compilador nativo
 

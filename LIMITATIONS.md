@@ -81,7 +81,7 @@ implementación: se mantienen aunque el resto de TypeScript se incorpore.
 
 - No hay análisis completo de lifetimes: una closure que captura por referencia
   no puede escapar (`E4210`). Ver
-  [`docs/closure-return-safety.md`](./docs/closure-return-safety.md).
+  [`docs/closures.md`](./docs/closures.md).
 
 ### Runtime
 

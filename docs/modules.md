@@ -22,4 +22,3 @@ const perezoso = await import("./ruta");   // solo rutas literales
 Ejemplos: [`module-exports`](../examples/module-exports/main.ts),
 [`imports-as`](../examples/imports-as/main.ts),
 [`module-private-symbols`](../examples/module-private-symbols/main.ts).
-Detalle del cargador: [`compiler/modules/README.md`](../compiler/modules/README.md).

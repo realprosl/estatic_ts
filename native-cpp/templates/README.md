@@ -22,7 +22,7 @@ El proyecto incluye:
   `"types": []`. Eso evita que tsserver añada APIs de DOM o de Node
   (`Buffer`, `__dirname`, etc.) que el dialecto no implementa.
 - `types/estatic.d.ts` — declaraciones de los built-ins del dialecto
-  (modificadores de memoria V22 `ptr<T>`, `constPtr<T>`, `ref<T>`,
+  (modificadores de memoria `ptr<T>`, `constPtr<T>`, `ref<T>`,
   `constRef<T>`; `readonly<T>`; envoltorios `Optional<T>`, `Result`,
   `Promise`, `Map`, `Set`; handles `Timer`, red/TLS y
   cancelación; `fs.*Sync`, `path.*`, `process.*`, `JSON`, `Console`

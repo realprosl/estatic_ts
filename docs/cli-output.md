@@ -12,10 +12,10 @@ programa real; los tiempos corresponden a esa ejecución de ejemplo.
 ## Compilar proyectos
 
 ```sh
-etsc build main.ets
-etsc run main.ets
-etsc build main.ets --verbose
-etsc build main.ets --no-progress
+etsc build main.ts
+etsc run main.ts
+etsc build main.ts --verbose
+etsc build main.ts --no-progress
 ```
 
 Las etiquetas distinguen configuración (`setup`), análisis (`check`), generación
