@@ -1,6 +1,6 @@
 # `editors/` — soporte de editor para Estatic
 
-Plugins y gramática para colorear/parsear `.ets` en distintos editores.
+Plugins y gramática para colorear/parsear `.ts` y `.ets` en distintos editores.
 
 ## Subcarpetas
 

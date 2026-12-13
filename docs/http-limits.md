@@ -2,24 +2,13 @@
 
 ## Selección de backend
 
-cpp-httplib es el backend por defecto. `@cpp_drogon` sobre una variable de tipo
-`Server` selecciona el wrapper Drogon sin importar cómo se llame la variable.
-El tipo puede estar escrito o inferirse del inicializador:
+El backend lo decide el import: `estatic:http` usa cpp-httplib y
+`estatic:http/drogon` usa Drogon. No se pueden mezclar en un mismo programa.
 
-```ets
-@cpp_drogon
+```ts
+import http from "estatic:http";
 const api = http.createServer();
 ```
-
-La selección se hace al generar C++, no por petición. En el programa generado
-se incluye un solo wrapper y todas las instancias `Server` usan ese backend;
-no se pueden mezclar cpp-httplib y Drogon por instancia. El decorador sobre una
-variable que no sea `Server` no selecciona Drogon.
-
-Las pruebas del backend IR (`compiler/ir/cpp.test.ts`) generan, compilan y
-ejecutan peticiones reales con ambos wrappers. Requieren los headers y
-bibliotecas correspondientes; Drogon puede instalarse en `build/libs/drogon/`.
-El CLI de bootstrap respeta esta misma selección.
 
 ## cpp-httplib
 
@@ -57,7 +46,7 @@ URI. No se han añadido controles configurables en runtime para esos campos.
 
 ### Configuración
 
-El dialecto aplica los defaults automáticamente. Todavía no hay una API `.ets`
+El dialecto aplica los defaults automáticamente. Todavía no hay una API en el dialecto
 para cambiarlos. Para integración C++ existe un constructor explícito:
 
 ```cpp
@@ -123,7 +112,7 @@ WebSocket; el código cambia de backend solo con el import. El dialecto no tiene
 un tipo `WebSocket`: **la conexión es un id numérico**, que se puede guardar y
 usar fuera del handler.
 
-```ets
+```ts
 import http, { websocket, wsSend, wsClose, wsQuery, wsBroadcast } from "estatic:http";
 const server = http.createServer();
 websocket(server, "/ws/:room",

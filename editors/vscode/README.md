@@ -1,6 +1,6 @@
 # Estatic Language Support para VS Code
 
-Extensión sintáctica inicial para `.ets`:
+Extensión sintáctica inicial para `.ts` y `.ets`:
 
 - identificación del lenguaje;
 - resaltado TypeScript reutilizado;
@@ -15,5 +15,5 @@ Development Host`. Para empaquetar:
 npx @vscode/vsce package
 ```
 
-Los diagnósticos, navegación y autocompletado semántico se añadirán mediante un
-único servidor `estatic-lsp`, reutilizable también por Neovim.
+Para diagnósticos y autocompletado, ver
+[estatic-lsp-proxy](https://github.com/realprosl/estatic-lsp-proxy).

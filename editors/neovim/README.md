@@ -19,5 +19,5 @@ vim.cmd("TSInstall estatic")
 ```
 
 El plugin registra el filetype, el parser y las queries de resaltado, locales,
-indentación y folding. Un futuro `estatic-lsp` podrá conectarse mediante el
-cliente LSP nativo sin cambiar esta integración.
+indentación y folding. Para diagnósticos y autocompletado, ver
+[estatic-lsp-proxy](https://github.com/realprosl/estatic-lsp-proxy).

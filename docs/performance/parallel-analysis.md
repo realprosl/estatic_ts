@@ -7,7 +7,7 @@ generado desde estas fuentes; los snapshots de instalación anteriores necesitan
 regenerarse para incorporar las opciones nuevas.
 
 ```sh
-ESTC_ROOT="$PWD" build/ets-compiler/etsc programa.ets --check --jobs 2 --profile-analysis
+ESTC_ROOT="$PWD" build/ets-compiler/etsc programa.ts --check --jobs 2 --profile-analysis
 ```
 
 El análisis de efectos, capturas, procedencia y flujo global se completa antes de

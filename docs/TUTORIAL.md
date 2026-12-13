@@ -1,18 +1,7 @@
-# Tutorial del dialecto Estatic (V30.6.0)
+# Tutorial del dialecto Estatic
 
-> ℹ️ **Versión verídica.** Cada ejemplo de este tutorial es un test e2e
-> real que se compila, ejecuta y produce el output indicado. El código
-> vive en `test/e2e/<categoría>/<nombre>/source.ts` y se ejecuta
-> automáticamente con `npm run test:e2e`. Si un ejemplo de este
-> tutorial falla, el test correspondiente también falla.
->
-> **Si quieres verificar un ejemplo tú mismo:**
-> ```bash
-> cd /ruta/a/Ts2cpp
-> E2E_BUCKET=basics node test/e2e/_shared/runner.ts
-> ```
-> Los buckets son: `basics`, `types`, `collections`, `ownership`,
-> `async`, `filesystem`, `networking`, `timers`, `dns`, `tls`, `http`.
+> Los ejemplos completos se comprueban con `etsc 1.251.0`. Los enlaces a
+> `test/e2e/` llevan a la prueba correspondiente (`npm run test:e2e`).
 
 **Estatic** es un dialecto de TypeScript que compila a C++20 idiomático.
 Te permite escribir código con la sintaxis familiar de TypeScript y
@@ -41,9 +30,9 @@ obtener binarios nativos con control total sobre memoria y rendimiento.
 
 Programa mínimo: una función `greet` que imprime un saludo.
 
-**Ejemplo verificado** ([`test/e2e/basics/hello-world/`](test/e2e/basics/hello-world/)):
+**Ejemplo verificado** ([`test/e2e/basics/hello-world/`](../test/e2e/basics/hello-world/)):
 
-```ets
+```ts
 // hello-world — primer test E2E del proyecto.
 //
 // Verifica que un programa trivial se transpila, compila y ejecuta
@@ -82,9 +71,9 @@ Los primitivos son `number` (double por defecto), `string`, `boolean`
 y `void`. Hay enteros explícitos (`i32`, `u32`, `i64`, etc.) y floats
 (`f32`, `f64`).
 
-**Ejemplo verificado** ([`test/e2e/basics/booleans/`](test/e2e/basics/booleans/)):
+**Ejemplo verificado** ([`test/e2e/basics/booleans/`](../test/e2e/basics/booleans/)):
 
-```ets
+```ts
 // booleans — operadores logicos y negacion.
 let a: boolean = true;
 let b: boolean = false;
@@ -107,7 +96,7 @@ a != b = true
 ```
 
 Los strings se concatenan con `+` y tienen los métodos de TypeScript
-(`s.length`, `s.charAt(i)`, `s.trim()`…); ver [`docs/build-system.md`](./build-system.md)
+(`s.length`, `s.charAt(i)`, `s.trim()`…); ver [`INSTALL.md`](../INSTALL.md)
 para el detalle del flujo de build.
 
 ---
@@ -118,9 +107,9 @@ Funciones tipadas, con retorno explícito o inferido. Los parámetros
 pueden ser por valor, por préstamo (`ref<T>`, `constRef<T>`) o por
 ownership (`ptr<T>`, `constPtr<T>`).
 
-**Ejemplo verificado** ([`test/e2e/basics/functions/`](test/e2e/basics/functions/)):
+**Ejemplo verificado** ([`test/e2e/basics/functions/`](../test/e2e/basics/functions/)):
 
-```ets
+```ts
 // functions — declaracion, retorno, recursion, funciones anidadas.
 function add(a: number, b: number): number {
   return a + b;
@@ -155,9 +144,9 @@ hello, Estatic
 Las clases son tipos por valor (no herencia, no vtable). Los argumentos
 del constructor corresponden, en orden, a los campos.
 
-**Ejemplo verificado** ([`test/e2e/basics/class-basic/`](test/e2e/basics/class-basic/)):
+**Ejemplo verificado** ([`test/e2e/basics/class-basic/`](../test/e2e/basics/class-basic/)):
 
-```ets
+```ts
 // class-basic — clase con campos, constructor y metodos.
 class Counter {
   value: number;
@@ -222,9 +211,9 @@ Las interfaces son **conceptos C++20** (duck typing estructural). Una
 clase satisface una interface automáticamente si tiene los métodos
 con la firma correcta.
 
-**Ejemplo verificado** ([`test/e2e/basics/interface-basic/`](test/e2e/basics/interface-basic/)):
+**Ejemplo verificado** ([`test/e2e/basics/interface-basic/`](../test/e2e/basics/interface-basic/)):
 
-```ets
+```ts
 // interface-basic — interface estructural satisfecha por composicion.
 interface Adder {
   add(x: number, y: number): number;
@@ -266,9 +255,9 @@ cualquier valor cuyo tipo implemente el concepto `Adder`.
 `if/else`, `while`, `for`, `for..of`, `break`, `continue` y el
 operador ternario están soportados.
 
-**Ejemplo verificado** ([`test/e2e/basics/if-else/`](test/e2e/basics/if-else/)):
+**Ejemplo verificado** ([`test/e2e/basics/if-else/`](../test/e2e/basics/if-else/)):
 
-```ets
+```ts
 // if-else — control de flujo basico con dos ramas.
 function classify(n: number): string {
   if (n < 0) {
@@ -297,9 +286,9 @@ classify(7)  = small positive
 classify(42) = large positive
 ```
 
-**Bucles** ([`test/e2e/basics/while-loop/`](test/e2e/basics/while-loop/)):
+**Bucles** ([`test/e2e/basics/while-loop/`](../test/e2e/basics/while-loop/)):
 
-```ets
+```ts
 // while-loop — bucle while con acumulador.
 let sum: number = 0;
 let i: number = 1;
@@ -316,9 +305,9 @@ Output:
 sum(1..10) = 55
 ```
 
-**`for..of`** ([`test/e2e/basics/for-of/`](test/e2e/basics/for-of/)):
+**`for..of`** ([`test/e2e/basics/for-of/`](../test/e2e/basics/for-of/)):
 
-```ets
+```ts
 // for-of — iteracion sobre arrays.
 let nums: number[] = [10, 20, 30, 40, 50];
 let total: number = 0;
@@ -343,9 +332,9 @@ Arrays `T[]` se emiten como `std::vector<T>`. Hay pipelines
 después `map` y después `reduce`. Se conservan los vectores intermedios y el
 array inicial. La fusión antigua se retiró por errores de efectos y capturas.
 
-**Ejemplo verificado** ([`test/e2e/collections/array-push/`](test/e2e/collections/array-push/)):
+**Ejemplo verificado** ([`test/e2e/collections/array-push/`](../test/e2e/collections/array-push/)):
 
-```ets
+```ts
 // array-push — push_back y size.
 let xs: number[] = [];
 xs.push(1);
@@ -364,9 +353,9 @@ xs[0] = 1
 xs[2] = 3
 ```
 
-**Pipeline** ([`test/e2e/collections/array-pipeline-filter-map-reduce/`](test/e2e/collections/array-pipeline-filter-map-reduce/)):
+**Pipeline** ([`test/e2e/collections/array-pipeline-filter-map-reduce/`](../test/e2e/collections/array-pipeline-filter-map-reduce/)):
 
-```ets
+```ts
 // array-pipeline — filter + map + reduce con etapas independientes.
 let nums: number[] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 let result: number = nums
@@ -382,10 +371,10 @@ Output esperado:
 even squares sum = 220
 ```
 
-**Map y Set** ([`test/e2e/collections/map-basic/`](test/e2e/collections/map-basic/) y
-[`test/e2e/collections/set-basic/`](test/e2e/collections/set-basic/)):
+**Map y Set** ([`test/e2e/collections/map-basic/`](../test/e2e/collections/map-basic/) y
+[`test/e2e/collections/set-basic/`](../test/e2e/collections/set-basic/)):
 
-```ets
+```ts
 // map-basic — Map<string, number> con forEach.
 let ages: Map<string, number> = new Map();
 ages.set("Alice", 30);
@@ -408,9 +397,9 @@ Bob is 25
 
 Genéricos con constraints, uniones, intersecciones, `satisfies`, narrowing.
 
-**Genéricos** ([`test/e2e/types/generic-function/`](test/e2e/types/generic-function/)):
+**Genéricos** ([`test/e2e/types/generic-function/`](../test/e2e/types/generic-function/)):
 
-```ets
+```ts
 // generic-function — funcion generica con type parameter.
 function identity<T>(value: T): T {
   return value;
@@ -427,7 +416,7 @@ identity(42) = 42
 identity(hola) = hola
 ```
 
-**`satisfies`** ([`test/e2e/types/satisfies-literal/`](test/e2e/types/satisfies-literal/)):
+**`satisfies`** ([`test/e2e/types/satisfies-literal/`](../test/e2e/types/satisfies-literal/)):
 
 ```ts
 // satisfies-literal — operador satisfies con literal type.
@@ -442,9 +431,9 @@ Output:
 color = red
 ```
 
-**Unions con narrowing** ([`test/e2e/types/union-narrowing/`](test/e2e/types/union-narrowing/)):
+**Unions con narrowing** ([`test/e2e/types/union-narrowing/`](../test/e2e/types/union-narrowing/)):
 
-```ets
+```ts
 // union-narrowing — narrowing con instanceof y campo discriminador.
 type Shape = Circle | Square;
 class Circle { radius: number; constructor(r: number) { this.radius = r; } }
@@ -476,9 +465,9 @@ V30.5.1 unifica **una sola forma válida**: `match(value, [when(pat, cb), ...])`
 o `match(value, "key", [when(pat, cb)])` con discriminator. Es
 TypeScript-compatible (CallExpression regular, no keyword).
 
-**Por valor** ([`test/e2e/basics/match-value-pattern/`](test/e2e/basics/match-value-pattern/)):
+**Por valor** ([`test/e2e/basics/match-value-pattern/`](../test/e2e/basics/match-value-pattern/)):
 
-```ets
+```ts
 // match-value-pattern — match por igualdad de valor.
 function describe(n: number): string {
   return match(n, [
@@ -502,35 +491,12 @@ uno
 muchos
 ```
 
-**Por discriminator** ([`test/e2e/basics/match-exhaustive-union/`](test/e2e/basics/match-exhaustive-union/)):
+> `match` con discriminador sobre uniones de tipos objeto falla hoy con
+> `IR_UNSUPPORTED`; ver [`LIMITATIONS.md`](../LIMITATIONS.md).
 
-```ets
-// match-exhaustive-union — match por campo discriminator, exhaustivo.
-type Result_ = { kind: "ok", value: number } | { kind: "err", msg: string };
-function ok(v: number): Result_ { return { kind: "ok", value: v }; }
-function err(m: string): Result_ { return { kind: "err", msg: m }; }
+**Con narrowing** ([`test/e2e/basics/match-type-pattern/`](../test/e2e/basics/match-type-pattern/)):
 
-function handle(r: Result_): string {
-  return match(r, "kind", [
-    when("ok",  (x: Result_): string => "yes:" + numberToString(x.value)),
-    when("err", (x: Result_): string => "no:"  + x.msg),
-  ]);
-}
-
-print(handle(ok(42)));
-print(handle(err("oops")));
-```
-
-Output:
-
-```
-yes:42
-no:oops
-```
-
-**Con narrowing** ([`test/e2e/basics/match-type-pattern/`](test/e2e/basics/match-type-pattern/)):
-
-```ets
+```ts
 // match-type-pattern — whenType<T> narrowa y pasa el valor.
 type Value = string | number | boolean;
 function describe2(v: Value): string {
@@ -563,9 +529,9 @@ V22 introduce el modelo de memoria explícito. `T` es copia, `ref<T>` y
 exclusivo (`std::unique_ptr<T>`). Ver [`docs/memory-model.md`](./memory-model.md)
 para el detalle.
 
-**Copia** ([`test/e2e/ownership/value-copy/`](test/e2e/ownership/value-copy/)):
+**Copia** ([`test/e2e/ownership/value-copy/`](../test/e2e/ownership/value-copy/)):
 
-```ets
+```ts
 // value-copy — T es copia, no referencia implicita.
 class Box { value: number; constructor(v: number) { this.value = v; } }
 function mutate(b: Box): void {
@@ -582,9 +548,9 @@ Output:
 b.value = 1
 ```
 
-**Préstamo mutable** ([`test/e2e/ownership/ref-mutate/`](test/e2e/ownership/ref-mutate/)):
+**Préstamo mutable** ([`test/e2e/ownership/ref-mutate/`](../test/e2e/ownership/ref-mutate/)):
 
-```ets
+```ts
 // ref-mutate — ref<T> permite mutar el valor del caller.
 class Counter { value: number; constructor(v: number) { this.value = v; } }
 function increment(c: ref<Counter>): void {
@@ -601,9 +567,9 @@ Output:
 c.value = 11
 ```
 
-**Préstamo inmutable** ([`test/e2e/ownership/constref-read/`](test/e2e/ownership/constref-read/)):
+**Préstamo inmutable** ([`test/e2e/ownership/constref-read/`](../test/e2e/ownership/constref-read/)):
 
-```ets
+```ts
 // constref-read — constRef<T> permite leer sin copiar.
 class Point { x: number; y: number; constructor(x: number, y: number) { this.x = x; this.y = y; } }
 function sum(p: constRef<Point>): number {
@@ -619,9 +585,9 @@ Output:
 sum = 7
 ```
 
-**Ownership exclusivo** ([`test/e2e/ownership/ptr-from-new/`](test/e2e/ownership/ptr-from-new/)):
+**Ownership exclusivo** ([`test/e2e/ownership/ptr-from-new/`](../test/e2e/ownership/ptr-from-new/)):
 
-```ets
+```ts
 // ptr-from-new — ptr<T> desde new T() con move semantica.
 class Data { payload: string; constructor(s: string) { this.payload = s; } }
 let p: ptr<Data> = new Data("hello");
@@ -641,9 +607,9 @@ payload = hello
 `async function` se compila a corutinas C++20 sobre el event loop
 libuv. `await` solo funciona con `Promise<T>` (= `Task<T>`).
 
-**Básico** ([`test/e2e/async/async-basic/`](test/e2e/async/async-basic/)):
+**Básico** ([`test/e2e/async/async-basic/`](../test/e2e/async/async-basic/)):
 
-```ets
+```ts
 // async-basic — corutina simple con sleep.
 async function greet(name: string): Promise<string> {
   await sleep(10);
@@ -664,64 +630,23 @@ Output:
 hello, world
 ```
 
-**`spawn`** ([`test/e2e/async/spawn-await/`](test/e2e/async/spawn-await/)):
+**En paralelo**: cada llamada `async` arranca su tarea; `Promise.all` las espera.
 
-```ets
-// spawn-await — lanzar varias corutinas en paralelo y esperar todas.
+```ts
 async function work(id: number, ms: number): Promise<string> {
   await sleep(ms);
   return "task " + numberToString(id) + " done";
 }
 
 async function main(): Promise<void> {
-  const t1: Task<string> = spawn(work(1, 30));
-  const t2: Task<string> = spawn(work(2, 10));
-  const t3: Task<string> = spawn(work(3, 20));
-  const r1: string = await t1;
-  const r2: string = await t2;
-  const r3: string = await t3;
-  print(r1);
-  print(r2);
-  print(r3);
+  const results: string[] = await Promise.all([work(1, 30), work(2, 10), work(3, 20)]);
+  for (const r of results) print(r);
 }
 
-main();
+await main();
 ```
 
-Output (orden no garantizado, sleeps variables):
-
-```
-task 2 done
-task 3 done
-task 1 done
-```
-
-**`Promise.all` / `Promise.race`** ([`test/e2e/async/task-all-numbers/`](test/e2e/async/task-all-numbers/),
-[`test/e2e/async/task-race/`](test/e2e/async/task-race/)):
-
-```ets
-// task-all — esperar a que todas las tareas terminen.
-async function slow(n: number): Promise<number> {
-  await sleep(n);
-  return n;
-}
-
-async function main(): Promise<void> {
-  const tasks: Task<number>[] = [spawn(slow(30)), spawn(slow(10)), spawn(slow(20))];
-  const results: number[] = await all(tasks);
-  for (const r of results) print("got: " + r);
-}
-
-main();
-```
-
-Output:
-
-```
-got: 30
-got: 10
-got: 20
-```
+`Promise.race`, `any` y `allSettled` funcionan igual.
 
 **Métodos `async`**: un método de clase puede ser `async` o `static async`.
 
@@ -751,7 +676,7 @@ el event loop de libuv.
 
 **TCP básico** ([`test/e2e/networking/tcp-port-error/`](../test/e2e/networking/tcp-port-error/)):
 
-```ets
+```ts
 import { listen } from "estatic:net";
 
 const first = listen(19110, "127.0.0.1");
@@ -763,87 +688,30 @@ if (first.isOk()) first.value().close();
 El servidor y el cliente en el mismo programa están en
 [`test/e2e/networking/tcp-echo/`](../test/e2e/networking/tcp-echo/).
 
-**DNS** ([`test/e2e/dns/resolve-basic/`](test/e2e/dns/resolve-basic/)):
+**DNS**:
 
-```ets
-// resolve-basic — resolucion DNS async.
-async function main(): Promise<void> {
-  const ip: Result<string> = await resolveDns("example.com");
-  if (ip.isOk()) {
-    print("example.com -> " + ip.value());
-  } else {
-    print("error: " + ip.error());
-  }
-}
+```ts
+import { lookup } from "estatic:dns";
 
-main();
+const ip = await lookup("localhost");
+if (ip.isOk()) print(ip.value());
+else print(ip.error().message);
 ```
 
-Output (depende de la red):
+**HTTP cliente**:
 
+```ts
+import fetch from "estatic:fetch";
+
+const r = await fetch("http://127.0.0.1:1/never");
+print(r.isOk() ? "respuesta" : "sin conexión");
 ```
-example.com -> 93.184.216.34
-```
-
-**HTTP cliente (smoke test)** ([`test/e2e/http/async-get/`](test/e2e/http/async-get/)):
-
-```ets
-// async-get — smoke test del codepath async de http.get.
-// El await se hace contra 127.0.0.1:1 (puerto reservado sin servicio),
-// asi curl_easy_perform falla rapido con "connection refused" (~ms).
-// Eso valida que el await completa (no se cuelga) y que el main async
-// termina limpiamente.
-async function main(): Promise<void> {
-  let r: Result<HttpClientResponse, string> = await http.get("http://127.0.0.1:1/never");
-  print("compiled-with-http-async-await");
-}
-main();
-```
-
-Output:
-
-```
-compiled-with-http-async-await
-```
-
-**TLS** ([`test/e2e/tls/server-basic/`](test/e2e/tls/server-basic/)):
-
-```ets
-// server-basic — smoke test del handshake TLS.
-async function main(): Promise<void> {
-  const cert: string = readFile("runtime/libuv/tests/tls/cert.pem");
-  const key: string = readFile("runtime/libuv/tests/tls/key.pem");
-  const ctxResult: Result<TlsContext> = createTlsServer(cert, key);
-  if (ctxResult.isOk() == false) {
-    print("TLS context error");
-    return;
-  }
-  const ctx: TlsContext = ctxResult.value();
-  const listener: TcpListener = await listenTcp("127.0.0.1", 8443);
-  print("tls-listener-ready");
-  // El test hace handshake contra el server con openssl s_client.
-}
-
-main();
-```
-
-Para ver el uso async real (servidor que acepta conexiones, escribe
-respuesta, etc.) revisa:
-
-- `examples/http-server.ts` — servidor HTTP estilo Express (33 líneas, V30.3+).
-- `examples/tls-server.ts` — servidor TLS sobre TCP (V30.5).
-- `examples/fs-demo.ts` — `watchFs` y async/await sobre libuv.
-
-Estos ejemplos **funcionan y se compilan** (los pasa el `test/runner.ts`),
-aunque no tienen test e2e automatizado que verifique el roundtrip.
-
----
 
 ## 13. Timers y filesystem watchers
 
-**`setTimeout`** ([`test/e2e/timers/set-timeout/`](test/e2e/timers/set-timeout/)):
+**`setTimeout`** ([`test/e2e/timers/set-timeout/`](../test/e2e/timers/set-timeout/)):
 
-```ets
+```ts
 let t: Timer = setTimeout((): void => { print("timer-fired"); }, 80);
 print("scheduled");
 ```
@@ -853,7 +721,7 @@ cuando no quedan temporizadores.
 
 **`watchFs`** ([`test/e2e/timers/watch-fs/`](../test/e2e/timers/watch-fs/)):
 
-```ets
+```ts
 import { watchFs, unwatchFs, FsEvent } from "estatic:fs";
 
 const watcher = watchFs("src", (event: FsEvent): void => {
@@ -871,16 +739,16 @@ directorio recién creado antes de que llegue su aviso pueden no notificarse.
 
 ### Import / export
 
-```ets
-// math.ets
+```ts
+// math.ts
 export function add(a: number, b: number): number {
   return a + b;
 }
 ```
 
-```ets
-// main.ets
-import { add } from "./math.ets";
+```ts
+// main.ts
+import { add } from "./math.ts";
 print(add(2, 3));
 ```
 
@@ -892,13 +760,13 @@ Configuración mínima recomendada:
 export default {
   entry: "src/main.ts",
   moduleRoots: ["src"],
-  aliases: {},
+  aliases: {} as Record<string, string>,
   output: { cpp: "build/app.cpp", binary: "build/app" },
   compiler: {
     enabled: true,
     command: "g++",
     flags: ["-std=c++20", "-O2", "-pthread", "-fno-exceptions"],
-    linkFlags: [],
+    linkFlags: [] as string[],
   },
   incremental: {
     enabled: true,
@@ -908,15 +776,13 @@ export default {
 };
 ```
 
-No hace falta añadir `-luv`, `-lssl`, etc. — el CLI detecta los
-backends desde el AST y los añade solo (V30.6.0).
+No hace falta añadir `-luv`, `-lssl`, etc.: `etsc` los añade según lo que use el programa.
 
 ### Compilar
 
 ```bash
-etsc --build
-./build/app
+etsc build
+etsc run
 ```
 
-Para el detalle del flujo de build, postinstall y AST detection, ver
-[`docs/build-system.md`](./build-system.md).
+Para la instalación y la configuración, ver [`INSTALL.md`](../INSTALL.md).

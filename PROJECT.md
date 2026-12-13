@@ -1,12 +1,12 @@
-# Ts2cpp — Guía de desarrollo
+# Estatic — Guía de desarrollo
 
 Este documento contiene las reglas técnicas para trabajar en el repositorio.
-El estado actual se mantiene en [`status.md`](./status.md) y las limitaciones
-del lenguaje en [`LIMITATIONS.md`](./LIMITATIONS.md).
+Las limitaciones del lenguaje están en [`LIMITATIONS.md`](./LIMITATIONS.md) y los
+cambios por versión en [`CHANGELOG.md`](./CHANGELOG.md).
 
 ## Objetivo
 
-Ts2cpp implementa **Estatic**, un lenguaje de sintaxis inspirada en TypeScript
+Este repositorio implementa **Estatic**, un lenguaje de sintaxis inspirada en TypeScript
 que se transpila a C++20. No pretende aceptar TypeScript arbitrario: prioriza
 tipado estático, ownership explícito, RAII y costes visibles.
 
@@ -30,8 +30,9 @@ Principios que deben conservarse:
 - OpenSSL y libcurl únicamente para las funcionalidades que los requieren.
 - Drogon únicamente cuando se selecciona el backend HTTP `drogon`.
 
-La detección e instalación se explica en
-[`docs/build-system.md`](./docs/build-system.md).
+La instalación se explica en [`INSTALL.md`](./INSTALL.md). `compiler/ast`,
+`parser`, `checker`, `ir` y `backend` son submódulos; ver
+[`docs/repositories.md`](./docs/repositories.md).
 
 ## Comandos habituales
 
@@ -124,27 +125,11 @@ Todo cambio en este subsistema debe preservar:
 explícito, auditable y limitado. `@etsgen` debe evolucionar hacia generación
 de AST tipado, no manipulación de C++ mediante expresiones regulares.
 
-## Riesgos abiertos que condicionan el desarrollo
-
-Consultar [`status.md`](./status.md) y
-[`docs/MEMORY-AUDIT.md`](./docs/MEMORY-AUDIT.md). En particular, antes de
-declarar el runtime listo para producción deben resolverse:
-
-- validación con sanitizers del nuevo lifetime estable de handles libuv;
-- cancelación cooperativa de las tareas perdedoras de `race` (el drenaje y el
-  ownership seguro ya están implementados);
-- límites de memoria y backpressure de los backends HTTP;
-- validación de requests y política de recursos equivalente entre cpp-httplib
-  y Drogon.
-
 ## Documentación
 
 - [`README.md`](./README.md): instalación, sintaxis y uso.
-- [`status.md`](./status.md): fotografía verificable del estado actual.
 - [`LIMITATIONS.md`](./LIMITATIONS.md): soporte y límites conocidos.
 - [`docs/README.md`](./docs/README.md): índice técnico.
-- [`CHANGELOG.md`](./CHANGELOG.md): historial de versiones.
-- [`docs/historical/`](./docs/historical/): planes antiguos, no normativos.
 
 Si la documentación y el código discrepan, el comportamiento probado del
 código tiene prioridad y la documentación debe corregirse en el mismo cambio.

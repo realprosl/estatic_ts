@@ -1,8 +1,5 @@
 # Contrato de diagnósticos del frontend nativo
 
-> **Histórico:** las comparaciones con stage 0 (`src/`) describen el compilador de
-> arranque retirado en #140.
-
 Los puntos de entrada de fuentes, cargador, binder, checker y auditoría emiten
 el mismo contrato `ets-diagnostic-1`. La función ETS `formatDiagnostic` es el
 único serializador. [diagnostic.ts](diagnostic.ts) publica el tipo del JSON
@@ -35,16 +32,11 @@ identifican la fase; no se presentan como una clasificación granular de todos
 los errores. Una nueva clasificación específica debe asignarse en el productor,
 sin derivarla de traducciones ni posiciones.
 
-La salida del proyecto cambia de `ets-checked-1` a **`ets-checked-2`** porque
-`message` deja de incluir el código y `generated` siempre está presente.
 Los clientes deben consultar `code` directamente y aceptar `generated:null`.
-Se conservan las coordenadas planas, pero el renderizador debe usar `span`.
-La supresión de duplicados compara también el código normalizado.
 
 Los registros internos de lexer/parser y los diagnósticos dentro del AST aislado
 siguen siendo estructuras de fase. El puente `parseSource` los convierte al
 contrato público, que es el de las listas `diagnostics` de fuentes y proyectos.
-El CLI TypeScript de stage 0 conserva su propio contrato.
 
 ## Fuentes generadas
 
