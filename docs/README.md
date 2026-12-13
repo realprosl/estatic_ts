@@ -1,46 +1,24 @@
-# Documentación de Ts2cpp
+# Documentación de Estatic
 
-Esta carpeta contiene la documentación técnica de Ts2cpp.
-
-## Estado actual
-
-| Doc | Para qué |
+| Documento | Contenido |
 |---|---|
-| [`../compiler/audit/FRONTEND-REVIEW.md`](../compiler/audit/FRONTEND-REVIEW.md) | Auditoría del frontend nativo (2026-10-24). |
-| [`../compiler/ir/README.md`](../compiler/ir/README.md) | IR escalar nativo: contrato, lowering, verificador y CLI. |
-| [`../compiler/PENDING.md`](../compiler/PENDING.md) | Inventario vigente antes del IR: implementación, restricciones y obligaciones. |
-| [`../status.md`](../status.md) | Estado verificable, riesgos y prioridades actuales. |
-| [`../PROJECT.md`](../PROJECT.md) | Guía de arquitectura, desarrollo y pruebas. |
-| [`../LIMITATIONS.md`](../LIMITATIONS.md) | Matriz de soporte y límites conocidos. |
-| [`build-system.md`](./build-system.md) | Flujo de build actual: `npm install` (postinstall), `etsc --build`, AST detection, linkado. **Doc de referencia para "cómo se compila hoy".** |
-| [`runtime-async-libuv.md`](./runtime-async-libuv.md) | Cómo se mapea el dialecto a corutinas sobre libuv (único backend V30+). Sustituye al antiguo "reactor". |
-| [`MEMORY-AUDIT.md`](./MEMORY-AUDIT.md) | Correcciones realizadas y riesgos de lifetime todavía abiertos. |
-| [`http-limits.md`](./http-limits.md) | Límites de recursos HTTP, configuración y regresiones por backend. |
-| [`comptime-scopes.md`](./comptime-scopes.md) | Ámbitos léxicos del evaluador, regresiones y límites pendientes. |
-| [`memory-model.md`](./memory-model.md) | Ownership, préstamos, punteros V22. Verificado contra `compiler/checker/`. |
-| [`audit-object-passing.md`](./audit-object-passing.md) | Auditoría del paso de objetos en `compiler/`: cuántas copias evita `ref<T>`/`constRef<T>` y cuáles quedan. |
-| [`ts-vs-ets.md`](./ts-vs-ets.md) | TypeScript frente a ETS: qué se acepta igual, qué cambia y qué no tiene traducción; `etsc convert` (#161). |
-| [`match-syntax.md`](./match-syntax.md) | Sintaxis V23 única de `match` (V30.5.1+). |
-| [`TUTORIAL.md`](./TUTORIAL.md) | Tutorial del dialecto. Cada ejemplo es un test e2e real (`test/e2e/<bucket>/<name>/`). |
-| [`vision.md`](./vision.md) | Visión a largo plazo. Aspiracional, no refleja el estado actual. |
+| [`TUTORIAL.md`](./TUTORIAL.md) | El dialecto paso a paso |
+| [`modules.md`](./modules.md) | `import` y `export` |
+| [`closures.md`](./closures.md) | Capturas y escape |
+| [`memory-model.md`](./memory-model.md) | Préstamos, punteros, `rc` y `weak` |
+| [`match-syntax.md`](./match-syntax.md) | `match` |
+| [`comptime.md`](./comptime.md) | Evaluación en compilación |
+| [`etsgen.md`](./etsgen.md) | Generación de código |
+| [`native-include-cppgen.md`](./native-include-cppgen.md) | C y C++ desde Estatic |
+| [`dynamic-libraries.md`](./dynamic-libraries.md) | Librerías dinámicas |
+| [`terminal.md`](./terminal.md) | `console` |
+| [`http-limits.md`](./http-limits.md) | Límites de los servidores HTTP |
+| [`cli-output.md`](./cli-output.md) | Salida de `etsc` |
+| [`analysis-cache.md`](./analysis-cache.md) | Caché de análisis |
+| [`repositories.md`](./repositories.md) | Submódulos del compilador |
 
-## Históricos (V0..V10)
+Fuera de esta carpeta: [instalación](../INSTALL.md),
+[limitaciones](../LIMITATIONS.md), [desarrollo](../PROJECT.md),
+[compilador](../compiler/README.md) y [runtime](../runtime/README.md).
 
-Ver [`historical/`](./historical/). Contiene planes detallados de
-versiones anteriores. Útil para entender cómo se llegó a la
-arquitectura actual, pero **no refleja el estado presente**. Para saber qué
-está implementado hoy, consulta [`../status.md`](../status.md),
-[`../LIMITATIONS.md`](../LIMITATIONS.md), `examples/` y las pruebas.
-
-## Política
-
-Cuando algo cambia (PR mergeado, deprecation, etc.):
-
-1. Si es una corrección: actualizar el doc activo relevante.
-2. Si el doc activo describe una versión anterior: añadir banner "⚠️ HISTÓRICO (Vxx)" al inicio.
-3. Si el cambio invalida completamente el doc: moverlo a `historical/`.
-
-> **Nota:** desde V29.3 el "reactor" ya no existe como abstracción
-> propia — el alias `ets::EventLoop = LibuvEventLoop` significa que
-> el event loop ES libuv. No confundir el header `runtime/ets_event_loop.hpp`
-> (que es solo un selector de backend) con un reactor estilo V26.
+Si un documento deja de ser cierto, se corrige o se borra en la misma PR.

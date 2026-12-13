@@ -1,28 +1,20 @@
 # Estatic TS → C++
 
-El flujo instalado se prepara con `./install.sh`; después se trabaja con
-`etsc init`, `etsc build` y `etsc run`. Ver [instalación](./INSTALL.md)
-para requisitos, prefijos y el recorrido instalado sin Node.
+Compilador de **Estatic**, un lenguaje con sintaxis de TypeScript, tipado
+estático y salida C++20. El compilador (`etsc`) está escrito en el propio
+dialecto y no necesita Node.
 
-
-Compilador de Estatic, con sintaxis inspirada en TypeScript, tipado estático y salida C++20. El frontend ETS y el driver/backend C++20 se instalan como `etsc`. `src/` conserva el bootstrap y la referencia TypeScript para herramientas y pruebas.
-
-> **¿Qué se soporta exactamente?** Lee [`LIMITATIONS.md`](./LIMITATIONS.md) para ver la lista completa de features rechazadas o pospuestas. Este README documenta cómo usar el dialecto y qué features están implementadas.
+Qué no se soporta: [`LIMITATIONS.md`](./LIMITATIONS.md).
 
 ## Documentación
 
-| Doc | Para qué |
+| Documento | Contenido |
 |---|---|
-| [`README.md`](./README.md) (este) | Instalación, uso rápido, sintaxis del dialecto |
-| [`status.md`](./status.md) | Estado verificado, riesgos y prioridades actuales |
-| [`LIMITATIONS.md`](./LIMITATIONS.md) | Qué se soporta, qué se rechaza por diseño, qué está pendiente |
-| [`PROJECT.md`](./PROJECT.md) | Guía técnica para contribuir |
-| [`docs/build-system.md`](./docs/build-system.md) | Cómo se compila hoy (V30.6.0+) |
-| [`docs/MEMORY-AUDIT.md`](./docs/MEMORY-AUDIT.md) | Auditoría y riesgos abiertos del runtime |
-| [`docs/TUTORIAL.md`](./docs/TUTORIAL.md) | Tutorial con ejemplos ejecutables |
-| [`docs/match-syntax.md`](./docs/match-syntax.md) | Sintaxis de `match` (V30.5.1+) |
-| [`docs/vision.md`](./docs/vision.md) | Visión a largo plazo (aspiracional) |
-| [`docs/historical/`](./docs/historical/) | Docs de versiones anteriores (roadmap V0..V10, planes detallados) |
+| [`INSTALL.md`](./INSTALL.md) | Instalación y trabajo con `etsc` |
+| [`docs/TUTORIAL.md`](./docs/TUTORIAL.md) | El dialecto paso a paso |
+| [`docs/README.md`](./docs/README.md) | Índice de guías |
+| [`LIMITATIONS.md`](./LIMITATIONS.md) | Límites y fallos conocidos |
+| [`PROJECT.md`](./PROJECT.md) | Guía para desarrollar el compilador |
 | [`CHANGELOG.md`](./CHANGELOG.md) | Cambios por versión |
 
 ## Uso rápido
@@ -120,23 +112,11 @@ El `estatic.config.json` generado por `etsc init` no requiere que listes `-luv`,
 etc. — el CLI detecta los backends que el programa usa (desde el IR)
 y los añade solo.
 
-### Compilar un ejemplo puntual sin proyecto
+### Compilar un ejemplo sin proyecto
 
 ```bash
-etsc examples/hello.ts -o /tmp/hello.cpp --unity
-g++ -std=c++20 -fno-exceptions -pthread -I. /tmp/hello.cpp -o /tmp/hello
-/tmp/hello
+etsc run examples/hello.ts
 ```
-
-> **Nota:** para ejemplos que usen `readTcp`, `setTimeout`, `createTlsServer`,
-> etc. (los de V30+), este flujo directo `--unity` **requiere** que los
-> `.o` del runtime (`build/runtime_ets_libuv.o`,
-> `build/runtime_ets_net_libuv.o`) existan. Si clonaste el repo, los
-> tendrá tras `npm install`. Si no, compílalos a mano o usa el flujo
-> con `estatic.config.ts` (que automáticamente los añade). Ver
-> `docs/build-system.md` para el detalle.
-
-Para más detalles del flujo de build, ver [`docs/build-system.md`](./docs/build-system.md).
 
 ## Scripts y comandos
 
@@ -363,13 +343,8 @@ etsc build --config otra.config.json
 etsc build --config otra.config.json --unity
 ```
 
-Con la compilación incremental activa hay tres capas independientes de caché: sintaxis/AST por contenido de módulo, snapshot completa de transpilación y objetos C++ por unidad. Si cambia un solo archivo se vuelven a escanear y parsear únicamente sus bytes; los AST de los demás módulos se restauran. El análisis semántico combinado y el codegen se ejecutan para el programa nuevo por seguridad entre módulos, pero el `.o` sólo se recompila si cambió su C++ o la cabecera común. Si no cambió el programa, o sólo cambian flags/runtime nativos, se restaura la snapshot y se omiten parse, type-check, `comptime`, `@etsgen` y codegen. Los objetos incorporan a su clave el C++ materializado, la cabecera compartida, el runtime, el compilador y sus flags. Véase [`docs/transpilation-cache.md`](./docs/transpilation-cache.md).
-
-`--unity` fuerza la salida histórica de un único `.cpp`, útil para inspección y depuración. Un archivo de entrada y `-o` continúan disponibles para compilaciones puntuales y usan ese modo unitario.
-
-Desde v48, los programas dentro de la cobertura escalar pueden restaurar los cuerpos de funciones ya comprobados en módulos intactos, tanto en el checker fuente como en el final. Cambiar una implementación conserva los consumidores cuando el entorno de firmas y globals es idéntico. Clases, arrays, genéricos, closures, ownership y generación estática conservan el checker completo. Los contadores y motivos de fallback aparecen en `--verbose` y en el informe de build; véase [`docs/semantic-cache.md`](./docs/semantic-cache.md). El codegen continúa siendo global.
-
-En perfiles de release se separan funciones y datos por sección, el enlazador elimina secciones y bibliotecas no utilizadas y el binario se entrega sin símbolos internos. Tree-sitter y la gramática TypeScript solo se enlazan cuando el ejecutable utiliza las APIs de sintaxis o AST; una aplicación normal no incorpora el parser del compilador. Para conservar símbolos durante la depuración, utilice el perfil `debug` y retire `-s` de `linkFlags`.
+`--unity` genera un único `.cpp`, útil para depurar. En release, el enlazador
+descarta secciones y bibliotecas no usadas.
 
 ## Librerías: `etsc install`
 
@@ -441,48 +416,23 @@ Las dependencias de la librería van en su `dependencies` (`{ "url", "version" }
 y se importan por su nombre. Cada versión es una etiqueta git:
 `git tag v0.1.0 && git push --tags`. No subas `.build/` ni rutas absolutas.
 
-## Lenguaje implementado
+## Lenguaje
 
-- Tipos `number`, `string`, `boolean` y `void`.
-- `let` y `const`, con anotación explícita o inferencia desde el inicializador.
-- Funciones tipadas, bloques, `return`, `if/else` y `while`.
-- Bucles `for`, junto con `break` y `continue` validados por contexto.
-- Operadores aritméticos, relacionales, igualdad y lógica booleana.
-- Incremento y decremento prefijo/postfijo: `++i`, `i++`, `--i`, `i--` sobre
-  destinos numéricos mutables, también en `for (let i=0; i<3; i++)`.
-- Salida variádica separada por `stdout` y `stderr`.
-- Diagnósticos con archivo, línea, columna y fragmento de código.
-- Biblioteca estándar mínima para strings, archivos y argumentos de proceso.
-- Interfaces estructurales emitidas como conceptos de C++20, sin herencia ni vtables.
-- Clases por valor emitidas como `struct`; se relacionan mediante composición de campos.
-- Arrays homogéneos `T[]` emitidos como `std::vector<T>`.
-- Tuplas heterogéneas `[A, B, ...]` emitidas como `std::tuple<A, B, ...>`.
-- Funciones flecha y closures emitidas como lambdas y `std::function`.
-- Funciones y clases genéricas emitidas como templates de C++20.
-- Sobrecargas de funciones libres y métodos resueltas estáticamente por firma.
-- Constraints genéricos `T extends Interface` emitidos como concepts.
-- Packs genéricos heterogéneos y parámetros rest emitidos como parameter packs de C++20.
-- Funciones `async`, `Promise<T>` y `await` emitidos como corutinas C++20.
-- Event loop cooperativo, temporizadores, tareas desacopladas y sockets TCP no bloqueantes.
-- Parámetros `ref<T>` y `constRef<T>` emitidos como `T&` y `const T&` (V22).
-- Parámetros `ptr<T>` y `constPtr<T>` emitidos como `std::unique_ptr<T>` y `std::unique_ptr<const T>` (V22).
-- `T` significa copia (V22): el dialecto no aplica lowering implícito a `const T&`.
-- Errores explícitos mediante `Result<T>`.
-- Imports relativos, roots y aliases resueltos mediante un grafo de módulos.
-- Visibilidad nominal entre módulos mediante `export` e imports explícitos.
-- Informe JSON cronológico de cada transpilación y compilación.
+Tipos de TypeScript con comprobación estática (incluidos genéricos, uniones,
+`keyof`, condicionales, mapped y plantillas) y enteros con tamaño (`i64`…).
+Clases por valor sin herencia, interfaces estructurales, closures, `function*`,
+`async`/`await`, `switch`, `match`, destructuring, template literals y
+`comptime`. Guía: [`docs/TUTORIAL.md`](./docs/TUTORIAL.md).
 
 ```typescript
-interface Named {
-  name(): string;
+interface Named { name(): string; }
+class User {
+  constructor(public id: string) {}
+  name(): string { return this.id; }
 }
-
-function show(value: Named): void {
-  print(value.name());
-}
+function show(value: Named): void { print(value.name()); }
+show(new User("ana"));
 ```
-
-La interfaz anterior se convierte en un `concept Named` y `show` en una función plantilla restringida. `interface` no admite `extends`: la reutilización de comportamiento se diseña mediante composición.
 
 ## Valores que pueden faltar: `T | undefined`
 
@@ -528,7 +478,7 @@ const lista: { n: string; v: number }[] = [{ n: "a", v: 1 }];
 ```ts
 function crear({ nombre, edad = 18 }: { nombre: string; edad?: number } = { nombre: "anon" }): string { ... }
 crear({ nombre: "Ana" }); crear();
-function opciones({ a = 1, b = "x" }) { ... }   // sin anotación: campos opcionales con el tipo del valor
+function opciones({ a = 1, b = "x" }): void {}    // sin anotación: campos opcionales con el tipo del valor
 const { a, b = "def" } = objeto;                 // también en declaraciones
 ```
 
@@ -956,142 +906,51 @@ prelude se importan a mano.
 
 ## Clases mediante composición
 
-Las clases son tipos concretos por valor. Sus argumentos de construcción corresponden, en orden, a sus campos. No existe `extends`, clase base, método virtual ni conversión descendente.
+Las clases son tipos concretos por valor. No hay `extends`, clase base ni
+métodos virtuales: se compone. Una clase cumple una interfaz si sus métodos
+coinciden; no se escribe `implements`.
 
 ```typescript
-class Motor {
-  power: number;
-}
-
+class Motor { constructor(public power: number) {} }
 class Car {
-  motor: Motor;
-  name: string;
-
-  power(): number {
-    return this.motor.power;
-  }
+  constructor(public motor: Motor, public name: string) {}
+  power(): number { return this.motor.power; }
 }
-
-let motor: Motor = new Motor(120);
-let car: Car = new Car(motor, "Coupe");
+const car: Car = new Car(new Motor(120), "Coupe");
 print(car.power());
 ```
 
-El backend genera `struct Motor` y `struct Car`, donde `Car` contiene un `Motor`. Una clase satisface una interfaz automáticamente cuando sus métodos coinciden; no se escribe `implements`.
+## Operadores en clases
 
-## Control de flujo
+Un operador es un método con el nombre entre comillas: `"+"`, `"-"`, `"*"`,
+`"=="`, `"!="`, `"<"`, `"[]"`, `"[]="`, y los unarios `"-"()` y `"!"()`.
 
 ```typescript
-let total: number = 0;
-for (let index: number = 0; index < 10; index = index + 1) {
-  if (index == 2) { continue; }
-  if (index == 8) { break; }
-  total = total + index;
+class V {
+  constructor(public x: number) {}
+  "+"(o: constRef<V>): V { return new V(this.x + o.x); }
 }
+const c: V = new V(1) + new V(2);
+print(c.x);
 ```
 
-El inicializador del `for` tiene su propio scope. El analizador rechaza `break` y `continue` fuera de `for` o `while`.
+## Errores y entrada/salida
 
-Las operaciones que pueden fallar devuelven `Result<T>`:
+No hay excepciones: las operaciones que pueden fallar devuelven `Result<T, E>`
+(`ok`, `err`, `isOk()`, `value()`, `error()`).
 
 ```typescript
 import fs from "estatic:fs";
-const contents = fs.readFileSync("input.ets");
-if (contents.isOk()) {
-  print(contents.value());
-} else {
-  printError(contents.error().message);
-}
-```
-
-## Archivos, consola y errores nativos
-
-Los archivos se manejan con la librería `estatic:fs`, con la forma de `fs` de Node. Las funciones no lanzan excepciones: devuelven `Result<T, Error>`. Las versiones `Sync` son síncronas; las demás devuelven `Promise<Result<T, Error>>` y no bloquean el event loop.
-
-```typescript
-import fs from "estatic:fs";
-
-const written = fs.writeFileSync("input.txt", "hola");
-const contents = await fs.readFile("input.txt");
+const written = fs.writeFileSync("/tmp/a.txt", "hola");
+const contents = await fs.readFile("/tmp/a.txt");
 if (contents.isOk()) print(contents.value());
 else printError(contents.error().message);
 ```
 
-Las antiguas funciones globales (`readFile`, `writeFile`, `fileExists`, `readFileAsync`…, sus variantes con `out error` y `fail`/`hasError`/`clearError`) se han retirado (#292). Lo mismo ocurre con TCP, TLS y DNS: se usan `estatic:net`, `estatic:tls` y `estatic:dns`.
-
-`Result<T>` también puede utilizarse en cualquier función síncrona propia. `ok(value)` infiere `T` desde el valor; `err(message)` lo infiere desde el retorno o la variable destino. Sin contexto debe indicarse el tipo: `err<number>("mensaje")`.
-
-```typescript
-function divide(left: number, right: number): Result<number> {
-  if (right == 0) { return err("division by zero"); }
-  return ok(left / right);
-}
-```
-
-La salida de consola está separada por canal y por uso de salto de línea:
-
-- `print(...)` escribe en `stdout` y termina la línea.
-- `write(...)` escribe en `stdout` sin salto y vacía el buffer.
-- `printError(...)` escribe en `stderr` y termina la línea.
-- `writeError(...)` escribe en `stderr` sin salto y vacía el buffer.
-
-El proceso sigue una superficie familiar de Node para las streams estándar y los hijos. `process.stdin` emite eventos `"data"` y `"end"`; `process.stdout.write(...)` y `process.stderr.write(...)` escriben sin añadir salto de línea. `child_process.spawn(command, args)` inicia un hijo de forma asíncrona y devuelve streams `stdin`, `stdout` y `stderr`, además de eventos `"exit"`, `"close"` y `"error"`. `child_process.spawn` es distinto del builtin global `spawn(task)`, que agenda una tarea del event loop.
-
-```typescript
-process.stdin.on("data", (chunk: string): void => { process.stdout.write(chunk); });
-
-const child = child_process.spawn("cat", []);
-child.stdout.on("data", (chunk: string): void => { process.stdout.write(chunk); });
-child.stdin.write("hola\n");
-child.stdin.end();
-child.on("close", (code: number): void => print(code));
-```
-
-El subconjunto inicial entrega chunks como `string` UTF-8 (no `Buffer`) y aún no expone opciones de `spawn`, señales ni backpressure avanzado. Los listeners retenidos no pueden escapar capturando variables locales mutables por referencia; el checker los rechaza para evitar referencias colgantes. Los callbacks se procesan en el event loop de libuv.
-
-
-### API estilo Node (`console.*`)
-
-El identificador global `console` expone la misma forma que en Node, mapeado por debajo a las funciones planas de arriba:
-
-| API | Canal | Implementación |
-| --- | --- | --- |
-| `console.log(...)` | stdout (con salto de línea) | `print(...)` |
-| `console.info(...)` | stdout (con salto de línea) | `print(...)` |
-| `console.debug(...)` | stdout (con salto de línea) | `print(...)` |
-| `console.trace(...)` | stdout (con salto de línea) | `print(...)` |
-| `console.warn(...)` | stderr (con salto de línea) | `printError(...)` |
-| `console.error(...)` | stderr (con salto de línea) | `printError(...)` |
-
-Todas las firmas son variádicas y aceptan `string`, `number` y `boolean` mezclados en una sola llamada. El analizador rechaza cualquier otro método con un diagnóstico explícito. Ver [examples/console-demo.ts](examples/console-demo.ts).
-
-```typescript
-console.log("Hola desde console.log");
-console.info("Info:", 42, true);
-console.warn("Esto sale por stderr");
-console.error("Error grave:", "fallo X");
-```
-
-### API estilo Node (`fs.*`)
-
-`fs` ya no es un identificador global: se importa de `estatic:fs` (`import fs from "estatic:fs"`). Ofrece `readFile`, `writeFile`, `appendFile`, `copyFile`, `rename` y `unlink` (async), sus versiones `Sync`, y `existsSync`, `mkdirSync`, `rmSync`, `readdirSync` y `statSync`. Ver [examples/fs-demo.ts](examples/fs-demo.ts).
-
-```typescript
-if (fs.existsSync("/tmp/cache.txt")) {
-  const removed: Result<boolean> = fs.unlinkSync("/tmp/cache.txt");
-  if (removed.isOk() == false) { console.error(removed.error()); }
-}
-const written: Result<boolean> = fs.writeFileSync("/tmp/cache.txt", "v1");
-if (written.isOk()) {
-  const contents: Result<string> = fs.readFileSync("/tmp/cache.txt");
-  if (contents.isOk()) console.log(contents.value());
-}
-
-const asyncRead: Promise<Result<string>> = fs.readFile("/tmp/cache.txt");
-const data: Result<string> = await asyncRead;
-```
-
-`await` a nivel superior se traduce a `ets::syncWait` porque la función `main` de C++ no puede ser corutina. Dentro de una `async function` se convierte en `co_await` como cualquier otra promesa.
+`print` y `printError` escriben una línea en stdout y stderr; `write` y
+`writeError`, sin salto. `console.log/info/debug/trace/warn/error` equivalen a
+los anteriores; el resto de `console` está en
+[`docs/terminal.md`](./docs/terminal.md).
 
 ## Paso de parámetros
 
@@ -1151,28 +1010,15 @@ Los arrays requieren un único tipo de elemento y admiten índices numéricos. L
 
 ## Funciones flecha y closures
 
+Los tipos de función se escriben `(a: T) => R`. Ver
+[`docs/closures.md`](./docs/closures.md).
+
 ```typescript
 function makeAdder(amount: number): (value: number) => number {
   return (value: number): number => value + amount;
 }
-
-function makeCounter(start: number): () => number {
-  let count: number = start;
-  return (): number => {
-    count = count + 1;
-    return count;
-  };
-}
-
-const addTen = makeAdder(10);
-const counter = makeCounter(100);
-
-print(addTen(5));
-print(counter());
-print(counter());
+print(makeAdder(10)(5));
 ```
-
-Los tipos de función usan la sintaxis TypeScript `(parametro: Tipo) => Retorno` y se emiten como `std::function`. Las variables externas se capturan por valor en una lambda `mutable`, por lo que una closure puede conservar estado privado entre llamadas. Una función flecha con cuerpo de bloque necesita declarar su retorno; las de expresión pueden inferirlo.
 
 ## Genéricos
 
@@ -1200,7 +1046,7 @@ const box: Box<number> = new Box<number>(42);
 
 Los argumentos de tipo de funciones se infieren recorriendo arrays, tuplas, firmas de función y clases genéricas anidadas. También pueden indicarse explícitamente. El analizador detecta conflictos de inferencia y aridad incorrecta. El backend genera `template <typename T>` y deja que C++ realice la instanciación.
 
-Actualmente los genéricos declarables se limitan a funciones y clases. Aún no existen parámetros predeterminados, especializaciones ni restricciones genéricas escritas por el usuario; las interfaces continúan funcionando como `concepts` estructurales sobre las instancias resultantes.
+Admiten restricciones (`T extends Interface`).
 
 ## Sobrecargas y genéricos variádicos
 
@@ -1228,17 +1074,9 @@ logAll("mixed: ", 10, true);
 logAll<number, string>(7, " explicit");
 ```
 
-Una función puede tener varias declaraciones con el mismo nombre si sus parámetros forman firmas distintas; el tipo de retorno no basta para sobrecargar. Las firmas concretas tienen prioridad sobre las genéricas y el compilador informa cuando no hay coincidencia, existe ambigüedad o se repite una firma equivalente. La sintaxis `<...T>` declara un pack de tipos y `...values: T` su parámetro rest, que debe ser el último. En C++ se generan `template <typename... T>` y `T... values`; al usar el pack como argumento se emite `values...`.
+Una función puede tener varias declaraciones con el mismo nombre si sus parámetros forman firmas distintas; el tipo de retorno no basta para sobrecargar. Las firmas concretas tienen prioridad sobre las genéricas y el compilador informa cuando no hay coincidencia o la llamada es ambigua. La sintaxis `<...T>` declara un pack de tipos y `...values: T` su parámetro rest, que debe ser el último. En C++ se generan `template <typename... T>` y `T... values`; al usar el pack como argumento se emite `values...`.
 
-Las clases e interfaces pueden declarar varias firmas del mismo método. Los constraints usan una interfaz estructural y no introducen herencia:
-
-```typescript
-function display<T extends Named>(value: T): string {
-  return value.name();
-}
-```
-
-En C++ se genera `template <Named T>`. Limitaciones actuales: no hay sobrecargas de closures, los packs solo pueden declararse en funciones y no hay valores genéricos predeterminados ni especializaciones. La resolución es estática y no introduce coerciones implícitas.
+Los métodos también se pueden sobrecargar.
 
 ## Async/await con corutinas C++20
 
@@ -1265,527 +1103,24 @@ print(result);
 
 `Promise<T>` se emite como el tipo move-only `ets::Task<T>` del runtime. Una función `async` genera una corutina con `co_return`; dentro de ella, `await` genera `co_await`. El retorno puede ser un valor `T` o directamente otro `Promise<T>`, que se aplana mediante `co_await`. En el nivel superior, `await` utiliza `ets::syncWait` porque la función `main` de C++ no puede ser una corutina.
 
-El analizador rechaza `await` dentro de funciones síncronas, operandos que no sean `Promise<T>`, retornos incompatibles y funciones `async` sin retorno `Promise<T>`. El runtime sigue compilándose con `-fno-exceptions` y no emplea `throw` ni `try/catch`.
-
-Las corutinas se integran con un event loop, temporizadores, red TCP no bloqueante y un pool acotado para operaciones de archivos. Las continuaciones vuelven al hilo del event loop. `CancellationSource`/`CancellationToken` permiten cancelar esperas y las APIs `*Until` reciben un deadline relativo en milisegundos. Todavía no existe `Promise.all`; métodos y funciones flecha asíncronos quedan para una extensión posterior.
-
-## Rendimiento de strings y archivos
-
-- Una cadena `a + b + c + d` se emite como `ets::concat(a, b, c, d)`: calcula el tamaño total, reserva una vez y evita las cadenas temporales intermedias.
-- `numberToString` utiliza `std::to_chars` en lugar de construir un stream.
-- `readFile` consulta el tamaño del archivo, dimensiona directamente el `string` final y lee sobre su buffer. Conserva un camino por bloques de 64 KiB para pipes y archivos cuyo tamaño cambia durante la lectura.
-- `writeFile` y `appendFile` manejan escrituras parciales e interrupciones; append utiliza `O_APPEND`.
-- Las APIs síncronas siguen siendo apropiadas para herramientas secuenciales. En servidores debe preferirse la variante `Async` para no detener sockets, timers ni otras corutinas.
-- En Linux, lectura, escritura y append asíncronos (`fs.readFile`, `fs.writeFile`, `fs.appendFile`) intentan usar `io_uring` mediante syscalls directas y anillos reutilizados por worker; si el kernel o sandbox la bloquea, el runtime usa automáticamente las operaciones POSIX del pool.
-
-## Servidores y red asíncrona
-
-El runtime incorpora un event loop cooperativo basado en `poll`. Las corutinas se suspenden cuando un socket no está listo y se reanudan únicamente cuando el descriptor permite continuar. `spawn` mantiene tareas concurrentes dentro del mismo hilo sin crear un thread por conexión.
-
-```typescript
-async function handleClient(connection: TcpConnection): Promise<void> {
-  const request: Result<string> = await readTcp(connection, 16384);
-  if (request.isOk()) {
-    const response: string = "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nHello";
-    const written: Result<number> = await writeTcp(connection, response);
-    if (written.isOk() == false) { printError(written.error()); }
-  }
-  closeTcp(connection);
-  return;
-}
-
-async function serve(): Promise<void> {
-  const opened: Result<TcpListener> = listenTcp("0.0.0.0", 8080);
-  if (opened.isOk() == false) { printError(opened.error()); return; }
-  const listener: TcpListener = opened.value();
-  while (true) {
-    const accepted: Result<TcpConnection> = await acceptTcp(listener);
-    if (accepted.isOk()) { spawn(handleClient(accepted.value())); }
-    else { printError(accepted.error()); }
-  }
-}
-
-await serve();
-```
-
-| API | Función |
-| --- | --- |
-| `listenTcp(host, port)` | Abre un listener no bloqueante y devuelve `Result<TcpListener>`. |
-| `acceptTcp(listener)` | Espera una conexión sin bloquear el hilo. |
-| `readTcp(connection, maxBytes)` | Lee hasta 1 MiB por operación. |
-| `writeTcp(connection, data)` | Escribe todo el buffer respetando backpressure del socket. |
-| `closeTcp(resource)` | Cierra una conexión o listener compartido. |
-| `sleep(milliseconds)` | Suspende una corutina mediante temporizador. |
-| `spawn(task)` | Desacopla un `Promise<void>` para atender trabajo concurrente. |
-
-Las variantes `acceptTcpUntil`, `readTcpUntil` y `writeTcpUntil` añaden timeout y `CancellationToken`. La cancelación despierta inmediatamente el `poll`; no necesita esperar actividad del socket.
-
-## TLS
-
-El módulo `runtime/ets_tls.hpp` usa OpenSSL, exige como mínimo TLS 1.2 y conserva sockets/contextos mediante RAII. Solo se incluye cuando el AST utiliza tipos o funciones TLS, por lo que un programa normal no necesita enlazar OpenSSL.
-
-| API | Función |
-| --- | --- |
-| `createTlsServer(certificate, privateKey)` | Carga el contexto de servidor. |
-| `acceptTls(listener, context, timeout, token)` | Acepta TCP y completa el handshake sin bloquear. |
-| `readTls(connection, bytes, timeout, token)` | Lee respetando WANT_READ/WANT_WRITE. |
-| `writeTls(connection, data, timeout, token)` | Escribe con backpressure, deadline y cancelación. |
-| `closeTls(connection)` | Cierra la sesión y el socket RAII. |
-
-Compilación manual de un programa TLS:
-
-```bash
-g++ -std=c++20 -O3 -pthread -fno-exceptions -I. server.cpp -o server -lssl -lcrypto
-```
-
-El compilador configurado añade estas dos librerías automáticamente al detectar TLS.
-
-Los fallos síncronos y asíncronos utilizan el mismo `Result<T>` en lugar de excepciones. Antes de llamar a `value()` debe comprobarse `isOk()`; `error()` contiene el diagnóstico. Los handles TCP son valores RAII compartidos: el descriptor se cierra explícitamente con `closeTcp` o cuando desaparece su último propietario.
-
-El backend está dirigido a POSIX. `poll`, TLS y el pool funcionan en Linux/macOS; `io_uring` se activa únicamente en Linux. Por decisión de diseño actual no se incluye backend Windows/IOCP. La capa HTTP ya está entregada en V28 (servidor Express-style + cliente fetch; backend dual cpp-httplib / Drogon; ver `docs/TUTORIAL.md` §16-17). Los ejemplos [http-server.ets](examples/http-server.ts) y [tls-server.ets](examples/tls-server.ts) muestran ambos transportes.
-
-## Imports y grafo de módulos
-
-Los imports con `as` se resuelven en el AST: `{ X as Y }` conserva ámbitos y
-`* as model` permite miembros y tipos estáticos. Los helpers genéricos privados
-de `etsDefinition` ya se enlazan entre módulos. Alcance, ejemplos y limitaciones
-en [docs/import-aliases.md](./docs/import-aliases.md). Default, reexports y listas
-multilínea se describen en [docs/module-exports.md](./docs/module-exports.md).
-
-```typescript
-import { sumRange, Calculator } from "./math.ts";
-import "@core/runtime.ts";
-```
-
-El CLI recorre dependencias en orden topológico, analiza el programa completo y genera una unidad C++ independiente por módulo. La cabecera común contiene declaraciones, tipos y cuerpos de plantillas que necesitan los consumidores. También puede incluir tipos privados y declaraciones de helpers alcanzados por `etsDefinition` o plantillas compartidas. Esto no los convierte en exports del dialecto. Las funciones privadas restantes conservan linkage interno en su módulo. Después, el compilador nativo crea un `.o` cacheado para cada unidad y el linker construye el ejecutable final. Los imports no relativos se resuelven mediante `aliases` y después `moduleRoots` de la configuración.
-
-Las funciones, clases, interfaces y variables son privadas al módulo por defecto. Para utilizarlas desde otro archivo deben marcarse con `export` e importarse por nombre:
-
-```typescript
-// math.ts
-export const base: number = 10;
-export function sum(value: number): number { return base + value; }
-function internalCheck(): boolean { return true; }
-
-// main.ts
-import { base, sum } from "./math.ts";
-print(sum(base));
-```
-
-Importar `internalCheck`, usar `sum` sin incluirlo en el import o importar un nombre inexistente produce un diagnóstico en el archivo y línea del import. Todas las sobrecargas de una función deben compartir la misma visibilidad. Un import sin nombres únicamente incorpora y ejecuta el módulo por sus efectos laterales.
-
-El frontend todavía utiliza un AST combinado. Los nombres top-level repetidos
-entre módulos reciben identidades internas distintas antes del checker,
-`comptime` y `@etsgen`, incluidos los privados. Se conservan sobrecargas,
-scopes locales y restricciones de visibilidad. Los exports generados deben
-anunciarse con `export { nombre }`; las publicaciones no anunciadas conservan
-una protección contra colisiones. Ver [símbolos modulares](docs/module-symbols.md).
-
-Cuando hay `@etsgen`, el CLI guarda el ETS original y emite `#line` y
-`.map.json` para relacionar tramos C++ con la expansión y su llamada. La
-precisión por token y los stacks runtime siguen pendientes. Ver
-[mapas de origen C++](docs/etsgen-cpp-source-maps.md).
-
-El objeto global `console` ofrece salida, colores, cursor, limpieza y dimensiones
-sin imports. Su header de terminal se incluye solo al usar los controles;
-el logging habitual no lo activa. El backend no necesita
-bibliotecas de terceros. Ver [terminal](docs/terminal.md) y
-`examples/terminal/main.ts`. Teclado y sesiones quedan pendientes.
-
-
-Un cambio interno que conserva las firmas públicas solo recompila el módulo modificado. Como las declaraciones C++ todavía residen en una cabecera común, un cambio de API pública invalida conservadoramente todos los objetos. Cuando existan cabeceras C++ individuales por módulo, esa invalidación podrá limitarse a sus dependientes transitivos. Las sentencias de nivel superior se ejecutan una sola vez en orden topológico; las variables compartidas deben marcarse con `export` e importarse explícitamente.
-
-## Informe de compilación
-
-Cada ejecución configurada actualiza `build/.estatic/transpiler-report.json`. Es JSON estándar y queda disponible aunque la compilación falle. Su estructura principal es:
-
-```json
-{
-  "schemaVersion": 1,
-  "build": { "id": "...", "status": "succeeded", "durationMs": 29 },
-  "dependencyGraph": { "entry": "...", "modules": [] },
-  "summary": { "compiled": [], "reused": [], "linked": false },
-  "error": null,
-  "timeline": []
-}
-```
-
-El timeline registra resolución de dependencias e imports, parseo por módulo, validación de visibilidad, análisis semántico, generación de la cabecera y los `.cpp`, claves y aciertos de caché, comandos del compilador, `stdout`, `stderr`, código de salida y enlace. `level` puede ser `debug`, `info` o `error`; el nivel mínimo y la ruta se controlan desde `logging` en la configuración.
-
-Estatic admite `.ts` y `.ets`. Los proyectos nuevos usan `.ts`; `.ets` se mantiene para compatibilidad y para distinguir explícitamente Estatic de TypeScript convencional. En imports sin extensión se busca primero `.ts` y después `.ets`; una extensión escrita explícitamente siempre se respeta. Aunque use `.ts`, no se intenta aceptar todo TypeScript: cada feature se incorpora explícitamente al lexer, AST, parser, análisis semántico y backend.
-
-## Arquitectura
-
-```text
-src/
-├── lexer/       # texto → tokens
-├── parser/      # tokens → AST
-├── ast/         # contratos neutrales del árbol
-├── types/       # representación y operaciones de tipos compuestos
-├── semantic/    # símbolos, scopes y comprobación de tipos
-├── modules/     # imports, aliases, grafo y detección de ciclos
-├── config/      # carga tipada de estatic.config.ts
-├── build/       # unidades C++, caché de objetos y enlace incremental
-├── codegen/     # AST válido → C++20, tipos y política aislada de parámetros
-├── core/        # posiciones, diagnósticos e informe JSON de compilación
-├── compiler.ts  # fachada/pipeline
-└── cli.ts       # interfaz de línea de comandos
-runtime/
-├── ets_runtime.hpp # fachada y utilidades C++ compartidas
-├── ets_syntax.hpp  # puente Tree-sitter, arena y serialización
-├── ets_ast.hpp     # API agregada y compatibilidad del AST
-├── ast/            # nodos, tipos, builder, inferencia y serialización
-├── ets_async.hpp   # Result, Task, event loop, workers, timers y spawn
-├── ets_file.hpp    # archivos síncronos optimizados y corutinas de archivo
-├── ets_io_uring.hpp # backend Linux y fallback por capacidad
-├── ets_string.hpp  # strings, concat con reserva y conversiones
-├── ets_tls.hpp     # TLS 1.2+ mediante OpenSSL
-└── ets_net.hpp     # sockets TCP POSIX no bloqueantes
-scripts/
-├── build-tree-sitter.sh # objetos C cacheados, sin CMake
-└── build-ast-dump.sh    # herramienta de inspección del AST
-third_party/
-├── tree-sitter/            # runtime C fijado y licencia MIT
-└── tree-sitter-typescript/ # gramática y parser generado fijados
-```
-
-Cada fase depende de contratos de la fase anterior, y el generador solo recibe un AST que ya pasó el análisis semántico. Esto permite añadir arrays, clases o módulos sin mezclar parsing con emisión C++.
-
-Los tipos viven en `compiler/checker/types.ts` y su representación C++ en `compiler/backend/cpp/tables.ts`; el parser solo construye el AST, el checker valida, y el backend emite C++ desde el IR verificado.
-
-## Añadir una feature
-
-1. Agregar tokens, si hacen falta, en `compiler/lexer/lexer.ts`.
-2. Modelar los nodos en `compiler/ast/ast-schema.ts`.
-3. Reconocer la sintaxis en `compiler/parser/parser.ts`.
-4. Definir reglas de tipos y ámbitos en `compiler/checker/`.
-5. Bajar a IR en `compiler/ir/lower.ts` y emitir C++ en `compiler/backend/cpp/generator.ts`.
-6. Añadir pruebas positivas y negativas para validar el cambio.
+`await` no se admite en funciones síncronas. Hay `Promise.all`, `race`, `any`,
+`allSettled` y `resolve`; sin excepciones, una promesa no se rechaza.
 
 ## Editor
 
-- `editors/neovim`: filetype `.ts`/`.ets`, registro del parser y queries de resaltado, scopes, folding, indentación y text objects.
-- `editors/vscode`: extensión de lenguaje, resaltado TypeScript con `mut`, configuración de edición y snippets.
+`editors/neovim`, `editors/vscode` y `editors/tree-sitter-estatic`; cada una con
+su README. El proxy LSP vive en
+[estatic-lsp-proxy](https://github.com/realprosl/estatic-lsp-proxy).
 
-Las instrucciones de instalación se encuentran en el `README.md` de cada integración. Diagnósticos, navegación y autocompletado se compartirán más adelante mediante `estatic-lsp`.
+## Desarrollo
 
-El AST de cualquier archivo puede inspeccionarse sin Node:
-
-```bash
-scripts/build-ast-dump.sh
-build/tools/ets-ast-dump examples/hello.ts
-build/tools/ets-ast-dump examples/hello.ts --records
-build/tools/ets-ast-dump examples/hello.ts --syntax
-```
-
-## Próximas extensiones recomendadas
-
-- Validar con sanitizers el lifetime de libuv y añadir cancelación cooperativa
-  a `race` antes de ampliar el runtime concurrente.
-- Consolidar `comptime` sobre símbolos resueltos y AST tipado.
-- Optimizar cadenas inmutables de `string` y `Array<T>` reutilizando solo
-  temporales exclusivos; ver
-  [`docs/chained-method-optimization.md`](docs/chained-method-optimization.md).
-- Completar límites, backpressure y parsing de bodies en la capa HTTP.
-- Cabeceras individuales por módulo para invalidación ABI precisa de dependientes transitivos.
-- Cancelación dura de trabajos de archivo ya iniciados mediante `IORING_OP_ASYNC_CANCEL`.
-- Source maps entre `.ets` y C++.
-- Backend abstracto para generar C++ u otros destinos.
-
-## Estado del dialecto
-
-Esta sección resume lo que **ya está implementado** en el dialecto "Estatic" más allá del subconjunto mínimo documentado arriba. Cada bloque se documentó en su commit correspondiente; aquí solo se listan con un ejemplo.
-
-### Operador ternario `cond ? then : else`
-
-```ets
-const grade: string = score >= 90 ? "A" : score >= 70 ? "B" : "F";
-```
-
-Right-associative. La condición debe ser `boolean`; las dos ramas deben tener tipos compatibles.
-
-### Literales numéricos no decimales y bitwise
-
-```ets
-const hex: number = 0xFF;
-const bin: number = 0b1010;
-const sep: number = 1_000_000;
-
-const mask: number = 0b1111 | 0b0101;
-const shift: number = 0x10 << 2;
-```
-
-El dialecto acepta `0x`/`0X`, `0o`/`0O`, `0b`/`0B` (TS estándar) y separadores `_` entre dígitos. Los operadores bitwise `|`, `&`, `^`, `<<`, `>>` y el unario `~` están soportados. `>>>` (logical shift right de JS) **no** se incluye porque no existe en C++ estándar.
-
-### Array destructuring
-
-```ets
-const arr: number[] = [10, 20, 30];
-const [a, b, c] = arr;
-print(a + b + c);  // 60
-```
-
-Se desazucara a una variable temporal + N bindings indexados. Cada binding hereda el tipo del elemento (no del array). No hay rest patterns ni default values (esos quedan para una iteración futura).
-
-### `readonly` en campos y constructores
-
-```ets
-class Point {
-  readonly x: number;
-  readonly y: number;
-  label: string;
-  constructor(x: number, y: number, label: string) {
-    this.x = x;
-    this.y = y;
-    this.label = label;
-  }
-}
-```
-
-Los campos `readonly` solo pueden asignarse dentro del constructor; el semantic checker rechaza asignaciones posteriores con un mensaje claro.
-
-### Math, Date y JSON.parse (stdlib mínima)
-
-```ets
-print(Math.floor(3.7));        // 3
-print(Math.sqrt(16));           // 4
-print(Math.pow(2, 10));         // 1024
-print(Date.now() > 0);          // true
-const s: string = JSON.parse('"hello"');
-print(s);                       // hello
-```
-
-`Math` cubre `floor/ceil/round/abs/sqrt/pow/min/max`. `Date` expone `now()` y `utc(year, month, day)` (timestamps numéricos). `JSON.parse` solo maneja literales JSON escalares (`string`/`number`/`true`/`false`/`null`) y devuelve su representación canónica como `string`.
-
-## Limitaciones conocidas
-
-Esta sección documenta **explícitamente** features de TypeScript estándar que el dialecto **rechaza** con diagnóstico claro, y por qué. Para una lista completa de lo que el dialecto NO soporta (incluyendo posposiciones justificadas de Fase 1), consultar [`LIMITATIONS.md`](./LIMITATIONS.md).
-
-**Rechazos irreversibles** (decisiones de diseño del dialecto):
-
-- **`Object`, `any`, `unknown` como tipos dinámicos generales**: los datos
-  dinámicos deben modelarse con `JsonValue` o tipos explícitos.
-- **`throw` / `try` / `catch`**: el dialecto usa `Result<T, E>` para propagar errores (preserva RAII).
-- **Herencia** (`extends`, `implements`): sin polimorfismo dinámico ni vtable.
-- **`>>>`** (logical right shift): C++ no tiene equivalente directo.
-- **BigInt**: `number` se modela como `double`; no hay un tipo de precisión
-  arbitraria del dialecto. La ruta `comptime` i64/u64 usa BigInt internamente
-  para conservar sus 64 bits; ver [`docs/comptime-exact64.md`](docs/comptime-exact64.md).
-  Las conversiones numéricas, callbacks y promociones se describen en
-  [`docs/comptime-numeric-callbacks.md`](docs/comptime-numeric-callbacks.md).
-- **`eval`, `arguments`, `with`**: prohibidos por seguridad/rendimiento.
-
-**Features reabiertas o añadidas en Fase 1** (ya soportadas):
-
-- `??` (nullish coalescing) sobre `Optional<T>` (1.3).
-- `?.` (optional chaining) sobre `Optional<T>` (1.4).
-- Decoradores TC39 stage 3 (1.5).
-- Parámetros opcionales `name?: T` (1.6).
-- Template literals con `${expr}` (1.7).
-- `for await...of` sobre `Promise<T>[]` (1.8).
-- `using name = expr` con RAII automático (1.9).
-- Match expressions con `when (pattern) => result` (1.10) — **eliminado en V23**, ver `docs/match-syntax.md`.
-- **`export default` y `export { x as y }`** (1.15).
-- `satisfies` operator con cast implícito (1.11).
-- `Promise.all`, `Promise.race`, `Promise.any`, `Promise.allSettled` y
-  `Promise.resolve` sobre `Promise<T>[]` (1.13; any, allSettled y resolve en
-  v1.10x). Sin excepciones una promesa no se rechaza: `any` se comporta como
-  `race` y `allSettled` devuelve `Result<T, Error>[]`, todos correctos.
-
-Cualquier PR que intente reintroducir un rechazo irreversible debe reconsiderar primero la decisión de diseño.
-
-## Productividad del compilador (Fase 2)
-
-Más allá del dialecto en sí, el compilador incluye herramientas que mejoran la experiencia de uso:
-
-### Error reporting legible
+Arquitectura y pruebas en [`PROJECT.md`](./PROJECT.md) y
+[`compiler/README.md`](./compiler/README.md).
 
 ```bash
-$ etsc src/broken.ts
-error[semantic]: Función no definida 'gret'
-  --> src/broken.ts:4:1
-4 | gret();
-  | ^^^^^^
-  = hint: ¿Quisiste decir 'greet'?
-```
-
-Salida en color cuando stdout es un TTY. Se desactiva con `NO_COLOR=1` y se fuerza en CI con `FORCE_COLOR=1`. Mensajes multi-línea con carets extendidos sobre el span exacto. Sugerencias automáticas cuando hay un identificador similar (Levenshtein ≤ 2).
-
-### Build incremental con `--verbose`
-
-```bash
-$ etsc build --verbose
-Cargando grafo de módulos...
-       1 módulo(s) cargado(s); sintaxis: 0 hit(s), 1 miss(es)
-       Calculando digests (runtime + flags)... 0.01s
-       Cache miss: no existe el objeto cacheado
-       Regenerando .cpp (frontend incremental + type-check + codegen)... 0.04s
-       AST cache: 0 reutilizado(s), 1 parseado(s)
-       Compilando a objeto (g++)... 0.38s
-       Enlazando binario (g++)... 5.62s
-       Binario: /tmp/inc-build/build/app (28,000 bytes)
-Build incremental (miss): 1 módulo(s) compilado(s), 0 reutilizado(s), re-enlazado, 6305ms
-```
-
-`--verbose` imprime las duraciones medidas de lectura del grafo, restauración/parseo, resolución, checker fuente/final, `comptime`, expansión `@etsgen`, generación de cabecera/unidades, escritura, compilación y enlace. Cada build exitoso guarda `build/.estatic/cache/build-profile.json`, con los tiempos de esta ejecución, contadores de caché y motivos de cambio por módulo. `-v` queda reservado para mostrar la versión.
-
-Desde v47 no se genera el PCH que el incremental no utilizaba, se conservan los archivos generados idénticos y los hits no sobrescriben la cabecera común. El manifiesto `module-interfaces.json` registra huellas de interfaces, implementaciones y dependencias como base del futuro checker incremental; todavía no omite validaciones semánticas. Para medir un proyecto reproducible: `node --experimental-strip-types scripts/benchmark-incremental.ts` (acepta la ruta de otro checkout para comparar).
-
-### Página web de demos auto-generada
-
-```bash
-$ npm run demos
-Generando docs/demos.html (50 ejemplos, 13 categorías)...
-Listo.
-```
-
-[`docs/demos.html`](./docs/demos.html) muestra todos los ejemplos con su código fuente y salida esperada, organizados por categoría y con búsqueda visual. Se regenera desde `examples/` y `test/golden/` en cada ejecución.
-
-## Productividad del desarrollo (Fase 3)
-
-### Tests en paralelo con worker pool
-
-```bash
-$ npm test
-✔ examples (50/50)
-✔ checker (78/78)
-ℹ tests 128
-ℹ pass 128
-ℹ duration_ms 88042
-```
-
-El runner usa un pool de workers (default = `cpus().length`) configurable con `TEST_CONCURRENCY=N`. Cada worker tiene su scratch dir (`test/scratch/wN/`) para evitar colisiones. Speedup medido: **2.85x** (5:00 → 1:44 sobre la suite completa).
-
-Para CI sin acceso a red:
-
-```bash
-$ SKIP_NETWORK=1 npm test
-ℹ skip-network: solo transpile + compile + link
-ℹ tests 128
-ℹ pass 128
-```
-
-Los ejemplos marcados como `network` en `test/skip-network.json` se compilan pero no se ejecutan.
-
-## Ejemplos disponibles
-
-El directorio `examples/` contiene 50 ejemplos cubriendo todas las features del dialecto. Cada uno tiene su golden file en `test/golden/`.
-
-**Página web auto-generada**: [`docs/demos.html`](./docs/demos.html) muestra todos los ejemplos con su código fuente y salida esperada, organizados por categoría y con búsqueda visual. Para regenerarla después de añadir ejemplos:
-
-```bash
-npm run demos
-```
-
-| Categoría | Ejemplos |
-|---|---|
-| **Hello world** | `hello.ts` |
-| **Constructores y clases** | `constructor-demo.ts`, `complete-demo.ts`, `composition.ts`, `interface.ts`, `mutable-borrows.ts`, `default-args-demo.ts` |
-| **Genéricos y tipos** | `generics.ts`, `overloads-variadics.ts`, `union-demo.ts`, `intersection-demo.ts`, `type-aliases.ts`, `default-type-params.ts`, `typeof-type.ts`, `typeof-value.ts`, `function-type-demo.ts` |
-| **Colecciones y arrays** | `collections.ts`, `map-set-demo.ts`, `spread-array-demo.ts`, `destructuring-demo.ts`, `destructuring-default.ts` |
-| **Async y promesas** | `async-await.ts`, `async-files.ts`, `cancellation.ts`, `for-await-demo.ts` |
-| **Closures y funciones** | `closures.ts`, `for-of-demo.ts`, `for-in-demo.ts`, `match-demo.ts`, `using-demo.ts` |
-| **Stdlib runtime** | `math-date-demo.ts`, `numeric-literal.ts`, `enum-demo.ts`, `delete-demo.ts`, `instanceof-demo.ts` |
-| **JSON y strings** | `json-tree-demo.ts`, `template-strings-demo.ts` |
-| **Tipos nullish** | `optional-demo.ts`, `nullish-coalescing-demo.ts`, `optional-chaining-demo.ts`, `optional-parameter-demo.ts` |
-| **Decoradores** | `decorator-demo.ts` |
-| **Módulos** | `exports-demo.ts` |
-| **I/O nativo** | `native-io.ts`, `fs-demo.ts`, `result-files.ts`, `node-api-demo.ts`, `console-demo.ts` |
-| **Red y TLS** | `http-server.ts`, `tls-server.ts` |
-
-Para ejecutar un ejemplo:
-
-```bash
-etsc run examples/hello.ts
-```
-
-## Dirección y estado del proyecto
-
-- [`docs/vision.md`](./docs/vision.md) describe la filosofía a largo plazo.
-- [`status.md`](./status.md) mantiene el estado verificable y el orden de
-  trabajo actual.
-- [`LIMITATIONS.md`](./LIMITATIONS.md) es la referencia de compatibilidad.
-- Los planes antiguos se conservan únicamente en
-  [`docs/historical/`](./docs/historical/).
-
-El runtime usa libuv como backend async. La capa HTTP ofrece cpp-httplib y
-Drogon. El antiguo servidor HTTP experimental se ha retirado. Consulta el estado antes de
-usar estos componentes en producción: falta validación nativa completa y
-persisten límites de cancelación y crecimiento de memoria documentados en
-[`docs/MEMORY-AUDIT.md`](./docs/MEMORY-AUDIT.md).
-
-## Tests
-
-```bash
-# Suite del proyecto: unitarias y ejemplos deterministas
 npm test
-
-# Auditoría nativa de memoria; requiere libuv y sanitizers disponibles
-npm run test:memory
-
-# Límites HTTP: cola y rechazo de cuerpos grandes en loopback (sin libuv)
-npm run test:http-limits
-
-# Routing HTTP: parametros por ruta y busqueda case-insensitive de cabeceras
-npm run test:http-routing
-
-# E2E por buckets
 npm run test:e2e
 ```
-
-La última verificación del conjunto estable registrada en `status.md` pasó 1899 pruebas
-unitarias. El número puede cambiar al añadir casos; no se mantiene como una
-constante manual en este README.
-
-## Autoalojamiento
-
-El frontend nativo de [`compiler/`](./compiler/README.md) ya ejecuta lexer,
-parser, resolución de módulos, expansión @etsgen, binder, tipos,
-seguridad/efectos, comptime y procedencia por archivo. El
-compilador se construye a sí mismo desde la semilla C++ de `native-cpp/`; el
-compilador TypeScript de arranque (`src/`, stage 0) se retiró en #140.
-
-```bash
-npm run bootstrap:lexer -- 'const x: number = 1;'
-npm run bootstrap:frontend -- --file examples/hello.ts
-npm run bootstrap:checker -- examples/hello.ts
-npm run audit:bootstrap
-npm run audit:bootstrap:self
-```
-
-La [revisión reproducible de 2026-10-24](./compiler/audit/FRONTEND-REVIEW.md)
-pasa **2182/2182** pruebas del frontend, **83/83** obligaciones de referencia y
-**75/75** contratos de sintaxis. Ambos pipelines parsean **132/132** archivos del
-corpus; el checker acepta 131 y rechaza el ejemplo privado inválido esperado.
-El autoanálisis nativo termina con **23 módulos, 6594 símbolos y cero diagnósticos**.
-Estas muestras no certifican por sí solas cierre completo ni equivalencia formal.
-
-La salida actual contiene un AST por archivo y tablas semánticas laterales.
-Los enums internos del AST conservan nombres legibles en JSON. Los tipos del
-checker siguen siendo strings canónicos; la caché persistente nativa almacena
-sintaxis, no resultados semánticos. El [IR nativo `ets-ir-2`](./compiler/ir/README.md)
-consume estas tablas y añade lowering/verificación de agregados, clases,
-genéricos, closures, variantes, recursos, préstamos y async. El backend C++ del IR tiene una entrada separada; siguen pendientes scheduler
-concurrente y compilación completa del compilador por sí mismo.
-
-El [CLI general de bootstrap](./compiler/CLI.md) conecta el frontend nativo,
-el IR verificado y C++, reutilizando el runtime existente:
-
-```sh
-etsc run examples/interface.ts
-```
-
-Incluye métodos de interfaces/intersecciones y HTTP con cpp-httplib/Drogon y
-cliente libcurl. La selección `@cpp_drogon` y los wrappers son los existentes.
-
-El backend C++20 consume las tablas verificadas de `ets-ir-2`, con capacidades y
-límites documentados en [`compiler/ir/CPP.md`](./compiler/ir/CPP.md).
-
-El [inventario vigente](./compiler/PENDING.md) separa implementación ejercitada,
-restricciones explícitas y obligaciones y límites del [IR común](./compiler/checker/IR.md).
-Los checkpoints anteriores están archivados; los límites de stage 0 no se
-atribuyen automáticamente al frontend ETS. La arena actual del parser puede
-alimentar el IR sin un rediseño previo del almacenamiento de nodos.
 
 ## Licencia
 
