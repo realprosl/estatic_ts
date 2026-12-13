@@ -22,7 +22,7 @@
 
   "E1001": { "mensaje": "expected {esperado}, found {encontrado}", "explicacion": "The parser expected a specific symbol here. Usually a parenthesis, brace, colon or comma is missing right before the marked position." },
   "E1001/abierto": { "mensaje": "expected {esperado}, found {encontrado}", "nota": "the '{delimitador}' opened at {posicion} was never closed" },
-  "E1002": { "mensaje": "function '{nombre}' needs a return type", "ayuda": "add ': Type' after the parameters (for example ': void' or ': number')", "explicacion": "Every function and method declares its return type: function add(a: number, b: number): number { ... }. Use ': void' when it returns nothing. Constructors don't have one." },
+  "E1002": { "mensaje": "function '{nombre}' needs a return type", "ayuda": "add ': Type' after the parameters (for example ': void' or ': number')", "explicacion": "A function or method that returns a value declares its return type: function add(a: number, b: number): number { ... }. Without any 'return value' it can be omitted and is void (Promise<void> when async). Signatures without a body, interface methods, generators and decorated functions always need it." },
   "E1002/anonima": { "mensaje": "the function needs a return type", "ayuda": "add ': Type' after the parameters (for example ': void' or ': number')" },
   "E1002/metodo": { "mensaje": "method '{nombre}' needs a return type", "ayuda": "add ': Type' after the parameters (for example ': void' or ': number')" },
   "E1003": { "mensaje": "missing ';' or line break at the end of the statement, found {encontrado}", "explicacion": "Two statements on the same line must be separated by ';'." },
