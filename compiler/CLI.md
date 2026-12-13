@@ -2,7 +2,7 @@
 
 [`install.sh`](../INSTALL.md) construye e instala `etsc`. Compila la semilla C++
 de `native-cpp/` —el C++ que el compilador genera de sí mismo— y con ella compila
-`compiler/`. El recorrido instalado funciona sin Node ni TypeScript de stage 0, y
+`compiler/`. El recorrido instalado funciona sin Node, y
 la semilla se regenera con `native-cpp/regenerate.sh`. Node solo participa en las
 herramientas de desarrollo/pruebas.
 
@@ -32,7 +32,7 @@ semántica persistente. El perfil instalado puede ser de sólo lectura.
 
 El enlace reutiliza el runtime preparado y comprueba sus dependencias/ABI.
 Los perfiles diferentes usan la caché del usuario. Se respetan los wrappers
-HTTP existentes: httplib por defecto y Drogon con `@cpp_drogon`, además del
+HTTP existentes: httplib por defecto y Drogon al importar `estatic:http/drogon`, además del
 cliente libcurl. No se descargan dependencias durante los builds.
 
 ## Formateador

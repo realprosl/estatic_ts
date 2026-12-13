@@ -37,7 +37,7 @@ elemento para evitar un segundo DOM JSON completo; `--codegen-json` mantiene la
 interfaz del banco de pruebas del backend anterior. Se conservan las primitivas
 `@include` y `@cppgen`, que permiten compilar también la frontera con el sistema.
 
-`host.ets` y `runtime/ets_compiler_host.hpp` delimitan las operaciones del sistema:
+`compiler/platform/` y `compiler/modules/platform.hpp` delimitan las operaciones del sistema:
 archivos, entorno, procesos, reloj y terminal. La configuración, las decisiones
 sobre flags/bibliotecas, generación y progreso se implementan en ETS. Los runtimes
 propios del destino C++ siguen siendo parte del destino C++.
@@ -46,15 +46,11 @@ El modo verbose actualiza una línea en terminal y conserva cada fase completada
 con ✓. Sin terminal imprime las fases terminadas sin secuencias de control. No se
 inventan porcentajes para el análisis: el detalle indica el módulo o paso real.
 
-Esta entrada es independiente de la instalación actual. No sustituye los binarios
-de `~/.local/bin` ni cambia `install.sh`. Admite configuración JSON y objetos
+Admite configuración JSON y objetos
 literales `export default`, incluidos el import de tipos y `satisfies` de la
 configuración del repositorio; nunca ejecuta configuración JavaScript.
 
-La caché de sintaxis se puede activar con `--cache` o `incremental.cacheDirectory`.
-El coordinador ETS compila/enlaza directamente y todavía no reutiliza los objetos
-o archivos de runtime del coordinador C++ anterior. Tampoco incluye su opción
-`--frontend`: el frontend está integrado en el mismo ejecutable.
+La caché de sintaxis se activa con `--cache` o `incremental.cacheDirectory`.
 
 Para regenerar la semilla C++ (el C++ del compilador entero, emitido por él
 mismo):
