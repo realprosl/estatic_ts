@@ -71,7 +71,8 @@ implementación: se mantienen aunque el resto de TypeScript se incorpore.
 
 - Una unión de tipos objeto discriminada no se estrecha con `if`, no se admite
   en `switch` y `match(r, "kind", …)` falla con `IR_UNSUPPORTED`.
-- `union E = A(string) | B;` con payload puede fallar con `IR_INVALID`.
+- En un `union` con nombre hay que construir las variantes calificadas (`E.A("z")`):
+  `A("z")` falla con `IR_INVALID` y `B()` aborta al ejecutar.
 - Un valor por defecto al desestructurar un campo que el literal no tiene
   (`const { a, b = 2 } = { a: 1 }`) da error; anota el tipo del objeto.
 - El spread que añade campos necesita el tipo anotado.
