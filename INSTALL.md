@@ -15,7 +15,7 @@ concreta (cada fusión en `main` publica una etiqueta `vX.Y.Z`) y
 `ESTC_REPO=<url>`, otro repositorio:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/realprosl/estatic_ts/v1.77.0/install.sh | ESTC_REF=v1.77.0 bash
+curl -fsSL https://raw.githubusercontent.com/realprosl/estatic_ts/v1.251.0/install.sh | ESTC_REF=v1.251.0 bash
 ```
 
 ## Actualizar
@@ -24,7 +24,7 @@ Con `etsc` ya instalado:
 
 ```sh
 etsc update            # a la última versión publicada
-etsc update 1.77.0     # a una versión concreta (también v1.77.0; sirve para volver atrás)
+etsc update 1.251.0     # a una versión concreta (también v1.251.0; sirve para volver atrás)
 etsc update --list     # versiones disponibles, marcando la instalada
 etsc update --dry-run  # dice si hay una versión nueva, sin instalar (sale con 1 si la hay)
 etsc update -- --force # lo que vaya tras `--` se pasa a install.sh
@@ -252,10 +252,3 @@ build nativos. `npm run test:bootstrap:install` prueba la instalación aislada,
 creación de proyecto, async, actualización, traslado del prefijo, argumentos,
 códigos de salida y perfiles de runtime. En esa prueba, Node/nodejs/npm se
 sustituyen por comandos que fallan: cualquier intento de ejecutarlos se detecta.
-También se comprueba que no se instalan `src/` ni el driver TypeScript.
-
-Validación: **75/75** pruebas del backend, **4/4** de instalación/caché y
-migración de nombre, **19/19** regresiones de proyectos, versión y documentación.
-El audit nativo de esa revisión compiló **126/131 ejemplos válidos**
-(los mismos cinco rechazos explícitos de capacidades pendientes), sin ejecutar
-servidores ni operaciones de red. No se anuncia un total global nuevo.
