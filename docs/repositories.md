@@ -26,6 +26,17 @@ Para cambiar un submódulo: haz el commit dentro de `compiler/<dir>`, súbelo a 
 commitea el nuevo puntero (`git add compiler/<dir>`). Los repos no se pueden construir solos: dependen de
 las capas inferiores que viven en `estatic_ts`, así que se desarrollan dentro de su checkout.
 
+### Punteros alineados
+
+Cada repo añade un commit de versión después de fusionar su PR, así que el puntero de `estatic_ts`
+quedaría siempre uno por detrás. Al publicar cada versión, `auto-version.yml` ejecuta
+`scripts/align-submodules.sh`, que avanza los punteros si solo cambian `package.json` o documentación.
+Los cambios de código nunca se avanzan solos: necesitan una PR en `estatic_ts` con su CI.
+
+```sh
+scripts/align-submodules.sh --check   # ¿están todos en el main de su repo?
+```
+
 ## Cambiar de backend
 
 El contrato entre el frontend y el backend es el IR (`compiler/ir/model.ts`). Un backend nuevo

@@ -119,6 +119,10 @@ jobs:
               exit 1
             fi
 
+            # Los punteros de los submódulos, en la versión publicada de cada repo. Si no
+            # se puede (red, permisos), la versión sale igual.
+            git submodule update -q --init || true
+            scripts/align-submodules.sh || echo "::warning::No se pudieron alinear los submódulos"
             git add package.json
             git commit -q -m "chore(release): $tag for merged PR #$SOURCE_PR" \
               -m "Version-Bump-Source-PR: #$SOURCE_PR"
