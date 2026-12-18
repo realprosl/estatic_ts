@@ -607,6 +607,44 @@ declare module "estatic:tls" {
   }
 }
 
+declare module "estatic:worker_threads" {
+  export class Worker {
+  threadId: number;
+  constructor(filename: string);
+  constructor(filename: string, options: unknown);
+  on<T>(event: "message", listener: (value: T) => void): Worker;
+  on(event: "messageerror", listener: (error: Error) => void): Worker;
+  on(event: "online", listener: () => void): Worker;
+  on(event: "error", listener: (error: Error) => void): Worker;
+  on(event: "exit", listener: (code: number) => void): Worker;
+  once<T>(event: "message", listener: (value: T) => void): Worker;
+  once(event: "messageerror", listener: (error: Error) => void): Worker;
+  once(event: "online", listener: () => void): Worker;
+  once(event: "error", listener: (error: Error) => void): Worker;
+  once(event: "exit", listener: (code: number) => void): Worker;
+  removeAllListeners(event: string): Worker;
+  postMessage<T>(value: T): void;
+  terminate(): Promise<number>;
+  ref(): void;
+  unref(): void;
+  }
+  export class MessagePort {
+  on<T>(event: "message", listener: (value: T) => void): MessagePort;
+  on(event: "messageerror", listener: (error: Error) => void): MessagePort;
+  once<T>(event: "message", listener: (value: T) => void): MessagePort;
+  removeAllListeners(event: string): MessagePort;
+  postMessage<T>(value: T): void;
+  close(): void;
+  }
+  export class WorkerData {
+  }
+  export const isMainThread: boolean;
+  export const threadId: number;
+  export const parentPort: MessagePort | undefined;
+  export const workerData: WorkerData;
+  export function fail(error: Error): void;
+}
+
 declare module "estatic:dynlib" {
   export function openLibrary(path: string): Result<number, string>;
   export function closeLibrary(handle: number): boolean;

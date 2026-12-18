@@ -1,7 +1,7 @@
 import { catalogArg, catalogVariant, SourceDiagnostic, SourceResult, quoteSource, formatSource, formatDiagnostic } from "../diag/index";
 import { normalizePath, pathDirectory } from "estatic:path";
 import { progressDetail, canonicalFile, readSnapshot, environment } from "../platform/index";
-import { AttributeKind, NodeKind, nodeKindName, ParserToken, AstNode, ParseResult, copyNode } from "../parser/index";
+import { AttributeKind, NodeKind, EdgeRole, nodeKindName, ParserToken, AstNode, ParseResult, copyNode } from "../parser/index";
 import { SyntaxCache, CachedSource, FileRecord } from "./syntax-cache";
 
 export class PathAlias {
@@ -54,8 +54,10 @@ export class ModuleGraph {
   owner: number; generatedSources: GeneratedSource[]; entry: string; modules: LoadedFile[]; diagnostics: SourceDiagnostic[]; hits: number; misses: number; writes: number; success: boolean; prelude: string[]; analysisCache: string; analysisKey: string;
   // Carpeta de las librerías del runtime (estatic:*), para el lowering (#450).
   library: string;
+  // Ficheros que arrancan con new Worker("…") (#445).
+  workers: string[];
   constructor(entry: string) {
-    this.owner = 0; this.analysisCache = ""; this.analysisKey = ""; this.generatedSources = []; this.entry = entry; this.modules = []; this.diagnostics = []; this.hits = 0; this.misses = 0; this.writes = 0; this.success = true; this.prelude = []; this.library = "";
+    this.workers = []; this.owner = 0; this.analysisCache = ""; this.analysisKey = ""; this.generatedSources = []; this.entry = entry; this.modules = []; this.diagnostics = []; this.hits = 0; this.misses = 0; this.writes = 0; this.success = true; this.prelude = []; this.library = "";
   }
 }
 // Copia propia del árbol de un módulo. Las copias de un grafo comparten los
@@ -149,6 +151,69 @@ function sameStrings(a: constRef<string[]>, b: constRef<string[]>): boolean {
   for (let k: number = 0; k < a.length; k = k + 1) if (a[k] != b[k]) return false;
   return true;
 }
+// Las llamadas `new Worker(ruta, opciones)` de un módulo que importa la librería (#445).
+class WorkerCall {
+  module: number; node: number; literal: number; base: string; path: string; file: string; problem: string;
+  constructor(module: number, node: number) { this.base = ""; this.path = ""; this.module = module; this.node = node; this.literal = -1; this.file = ""; this.problem = ""; }
+}
+export function workerLibrary(library: string): string { return library == "" ? "" : canonicalFile(library + "/worker_threads.ts"); }
+function childrenOf(node: constRef<AstNode>, role: EdgeRole): number[] { let found: number[] = []; for (const edge of node.edges) if (edge.role == role) found.push(edge.node); return found; }
+function optionsProblem(nodes: constRef<rc<AstNode>[]>, options: number): string {
+  if (nodes[options].kind != NodeKind.ObjectLiteralExpression) return "E2111: las opciones de un Worker se escriben en la propia llamada: new Worker(ruta, { workerData: … })";
+  for (const id of childrenOf(nodes[options], EdgeRole.Properties)) {
+    if (nodes[id].kind != NodeKind.ObjectProperty) return "E2111: las opciones de un Worker no admiten ...";
+    const key: string = nodes[id].get(AttributeKind.Key); const value: number = childrenOf(nodes[id], EdgeRole.Value)[0];
+    if (key == "resourceLimits") {
+      if (nodes[value].kind != NodeKind.ObjectLiteralExpression) return "E2111: resourceLimits se escribe en la propia llamada: { stackSizeMb: … }";
+      for (const limit of childrenOf(nodes[value], EdgeRole.Properties)) if (nodes[limit].get(AttributeKind.Key) != "stackSizeMb") return "E2111: de resourceLimits solo se admite stackSizeMb";
+    } else if (key == "eval") return "E2111: un Worker no admite eval: su código se compila dentro del binario";
+    else if (key != "workerData" && key != "name") return "E2111: opción de Worker no admitida: '" + key + "' (se admiten workerData, name y resourceLimits)";
+  }
+  return "";
+}
+function workerCalls(graph: constRef<ModuleGraph>, library: string): WorkerCall[] {
+  let calls: WorkerCall[] = []; if (library == "") return calls;
+  for (let m: number = 0; m < graph.modules.length; m = m + 1) {
+    let names: string[] = [];
+    for (const request of graph.modules[m].requests) if (request.dependency == library) for (const edge of graph.modules[m].cached.result.ast.nodes[request.node].edges) if (edge.role == EdgeRole.Specifiers) {
+      const specifier: rc<AstNode> = graph.modules[m].cached.result.ast.nodes[edge.node];
+      if (specifier.get(AttributeKind.Form) == "namespace") names.push(specifier.get(AttributeKind.Local) + ".Worker");
+      else if (specifier.get(AttributeKind.Imported) == "Worker") names.push(specifier.get(AttributeKind.Local));
+    }
+    if (names.length == 0) continue;
+    for (let id: number = 0; id < graph.modules[m].cached.result.ast.nodes.length; id = id + 1) {
+      const node: rc<AstNode> = graph.modules[m].cached.result.ast.nodes[id]; if (node.kind != NodeKind.NewExpression || !names.includes(node.get(AttributeKind.ClassName))) continue;
+      let call: WorkerCall = new WorkerCall(m, id); const args: number[] = childrenOf(node, EdgeRole.Args); if (args.length == 0) continue;
+      const first: rc<AstNode> = graph.modules[m].cached.result.ast.nodes[args[0]];
+      if (first.kind == NodeKind.IdentifierExpression && first.get(AttributeKind.Name) == "__filename") { call.literal = args[0]; call.file = graph.modules[m].file; }
+      else if (first.kind == NodeKind.LiteralExpression && first.get(AttributeKind.LiteralType) == "string") {
+        call.literal = args[0]; call.base = graph.modules[m].file; call.path = first.get(AttributeKind.Value);
+      } else call.problem = "E2110: la ruta de un Worker tiene que conocerse al compilar\nayuda: escribe un texto literal, como new Worker(\"./tarea.ts\"), o __filename";
+      if (call.problem == "" && args.length > 1) call.problem = optionsProblem(graph.modules[m].cached.result.ast.nodes, args[1]);
+      calls.push(call);
+    }
+  }
+  return calls;
+}
+// Aparte, porque mira el disco: el grafo no puede estar prestado mientras tanto.
+function resolveWorkers(found: WorkerCall[]): WorkerCall[] {
+  let calls: WorkerCall[] = found;
+  for (let k: number = 0; k < calls.length; k = k + 1) if (calls[k].problem == "" && calls[k].file == "") {
+    const file: string = resolveSourceFile(requestedPath(pathDirectory(calls[k].base), calls[k].path)); calls[k].file = file;
+    if (file == "") calls[k].problem = "E2110: No se encuentra el worker '" + calls[k].path + "'\nayuda: la ruta es relativa a este fichero y apunta a un .ts";
+  }
+  return calls;
+}
+// Cambia la ruta de cada llamada por su fichero, ya resuelto: el lowering lo busca en graph.workers.
+function linkWorkers(graph: ref<ModuleGraph>, calls: constRef<WorkerCall[]>): void {
+  if (calls.length == 0) return; claimGraph(graph);
+  for (const call of calls) {
+    if (call.problem != "") { graph.diagnostics.push(new SourceDiagnostic("resolver", call.problem, graph.modules[call.module].file, graph.modules[call.module].cached.result.ast.nodes[call.node].start)); continue; }
+    ownNode(graph, call.module, call.literal); const literal: rc<AstNode> = graph.modules[call.module].cached.result.ast.nodes[call.literal];
+    literal.kind = NodeKind.LiteralExpression; literal.attributes = []; literal.attr(AttributeKind.LiteralType, "string"); literal.attr(AttributeKind.Value, workerPrefix() + call.file);
+  }
+}
+export function workerPrefix(): string { return "estatic:worker:"; }
 export class ModuleLoader {
   options: LoaderOptions; cache: SyntaxCache;
   constructor(options: LoaderOptions) { this.options = options; this.cache = new SyntaxCache(options.cacheDirectory, options.syntaxKey); }
@@ -167,7 +232,11 @@ export class ModuleLoader {
     graph.library = this.options.library;
     for (const file of roots) graph.prelude.push(file);
     roots.push(canonical);
-    for (const rootFile of roots) {
+    const threads: string = workerLibrary(this.options.library); let workerStarts: WorkerCall[] = [];
+    for (let root: number = 0; true; root = root + 1) {
+    // Los ficheros de los workers son raíces añadidas, que a su vez pueden crear otros (#445).
+    if (root == roots.length) { workerStarts = resolveWorkers(workerCalls(graph, threads)); for (const call of workerStarts) if (call.problem == "" && !graph.workers.includes(call.file)) { graph.workers.push(call.file); if (!roots.includes(call.file)) roots.push(call.file); } if (root == roots.length) break; }
+    const rootFile: string = roots[root];
     let rootIndex: number = -1; for (let i: number = 0; i < discovered.length; i = i + 1) if (discovered[i].file == rootFile) rootIndex = i;
     if (rootIndex < 0) { if (this.options.verbose) progressDetail("frontend: reading/parsing "+rootFile); discovered.push(readModule(rootFile, graph, cache)); rootIndex = discovered.length - 1; }
     if (discovered[rootIndex].state == 2) continue;
@@ -218,6 +287,7 @@ export class ModuleLoader {
       const prelude: string[] = graph.prelude;  // copia pequeña: el bucle no puede prestar graph mientras se escribe
       for (const file of prelude) if (!graph.modules[m].dependencies.includes(file)) graph.modules[m].dependencies.push(file);
     }
+    linkWorkers(graph, workerStarts);
     graph.hits = cache.hits; graph.misses = cache.misses; graph.writes = cache.writes;
     graph.success = graph.diagnostics.length == 0; this.cache = cache; return graph;
   }

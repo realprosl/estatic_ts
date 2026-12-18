@@ -100,6 +100,12 @@ public:
     void closeUserWatch(UserWatch* watch) noexcept;
     // Sigue mientras queden temporizadores (o tareas que lancen); stop() lo corta.
     void runTimers();
+    // Workers (#445): ¿queda algo que este bucle deba esperar?
+    bool hasPendingWork();
+    // Descarta sin reanudar todo lo pendiente (terminate() de un worker).
+    void abandon() noexcept;
+    // Otro hilo avisará (uv_async): esperar dormido aunque no quede nada propio.
+    void expectExternalWake(bool wanted) noexcept { externalWake_ = wanted; }
     // V26: solicita a run() que termine tras el `it` ciclo de eventos.
     // Thread-safe (puede llamarse desde otro thread).
     void stop() noexcept;
@@ -172,6 +178,7 @@ private:
     // V26: stop() solicita al run() terminar.
     std::atomic<bool> stop_{false};
     bool blockWhenIdle_ = false;
+    bool externalWake_ = false;
 };
 
 }  // namespace ets

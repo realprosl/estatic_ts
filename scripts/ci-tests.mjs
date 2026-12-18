@@ -43,6 +43,7 @@ const rules = [
   { area: "diag", match: /^compiler\/diag\//, tests: ["compiler/diag/source.test.ts"] },
   { area: "audit", match: /^compiler\/audit\//, tests: ["compiler/audit/layers.test.ts"] },
   { area: "prelude", match: /^runtime\/prelude\//, tests: ["compiler/install.test.ts", "compiler/checker/checker.test.ts", "compiler/ir/cpp.test.ts"] },
+  { area: "workers", match: /^(test\/workers\/|test\/runtime\/worker|runtime\/ets_worker|runtime\/lib\/worker_threads|runtime\/ets_event_loop|runtime\/runtime_ets_libuv)/, tests: ["compiler/ir/cpp.test.ts", "test/unit/runtime-sources.test.ts", "test/runtime/workers.test.ts", "test/workers/workers.test.ts"] },
   { area: "runtime", match: /^runtime\//, tests: ["compiler/ir/cpp.test.ts", "test/unit/runtime-sources.test.ts", "test/unit/terminal.test.ts"] },
   { area: "types", match: /^types\//, tests: ["test/unit/docs-sync.test.ts", "test/unit/estatic-dts.test.ts"] },
   { area: "seed", match: /^(native-cpp\/|install\.sh$|scripts\/(postinstall|build-ets-compiler|check-ets-compiler)\.sh$)/, tests: ["compiler/install.test.ts"] },
@@ -90,6 +91,7 @@ const heavy = new Map([
   ["test/runner.ts", 4],
   ["compiler/driver/optimize.test.ts", 2],
   ["test/node-parity/parity.test.ts", 2],
+  ["test/workers/workers.test.ts", 2],
 ]);
 const count = Math.min(shards, Math.max(1, selected.length));
 const buckets = Array.from({ length: count }, (_, index) => ({ shard: index + 1, weight: 0, tests: [] }));

@@ -161,7 +161,12 @@ function ambientMember(member: string): string | null {
     const name = base.split(/\s+/).pop() ?? "";
     if (!/^[A-Za-z_$][\w$]*$/.test(name)) return null;
     const modifiers = base.slice(0, base.length - name.length);
-    const params = ambientParams(text.slice(open + 1, close));
+    let params = ambientParams(text.slice(open + 1, close));
+    // TypeScript no admite parámetros de tipo en un constructor: cada uno pasa a unknown.
+    if (name == "constructor" && generics != "") {
+      for (const parameter of generics.slice(1, -1).split(",")) params = params.replace(new RegExp(`\\b${parameter.trim().split(" ")[0]}\\b`, "g"), "unknown");
+      return "  " + modifiers + "constructor(" + params + ");";
+    }
     // El tipo de retorno va hasta la llave del cuerpo (o hasta el fin).
     const rest = text.slice(close + 1);
     const bodyAt = rest.indexOf("{");

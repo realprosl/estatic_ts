@@ -7,6 +7,7 @@
 // depurar. Si el usuario realmente no quiere este coste, puede usar la
 // opción `--minimal` del CLI (en desarrollo).
 
+#include <mutex>
 #include <cctype>
 #include <charconv>
 #include <cmath>
@@ -67,6 +68,8 @@ struct ets_console {
     // Como Node: los argumentos se separan con un espacio.
     template <typename... Args>
     static void spaced(std::ostream& out, const Args&... args) {
+        // Una línea no se mezcla con la de otro hilo (workers, #445).
+        static std::recursive_mutex lines; std::lock_guard line(lines);
         bool first = true;
         ((out << (first ? "" : " "), ets::display(out, args), first = false), ...);
         out << std::endl;

@@ -161,12 +161,16 @@ private:
     handle_type handle_{};
 };
 
+// Una vuelta del bucle mientras se espera una tarea. En un worker (#445) también reparte
+// sus mensajes y, si se pidió terminate(), acaba el hilo.
+inline thread_local void (*waitCheck)() = nullptr;
+inline void waitOne() { defaultEventLoop.runOne(); if (waitCheck) waitCheck(); }
 template <typename T>
-T syncWait(Task<T>& task) { task.start(); while (!task.done()) defaultEventLoop.runOne(); return task.await_resume(); }
+T syncWait(Task<T>& task) { task.start(); while (!task.done()) waitOne(); return task.await_resume(); }
 template <typename T>
-T syncWait(Task<T>&& task) { task.start(); while (!task.done()) defaultEventLoop.runOne(); return task.await_resume(); }
+T syncWait(Task<T>&& task) { task.start(); while (!task.done()) waitOne(); return task.await_resume(); }
 template <typename T>
-T syncWait(const Task<T>& task) { task.start(); while (!task.done()) defaultEventLoop.runOne(); return task.await_resume(); }
+T syncWait(const Task<T>& task) { task.start(); while (!task.done()) waitOne(); return task.await_resume(); }
 ETS_API void syncWait(Task<void>&& task);
 ETS_API void syncWait(Task<void>& task);
 ETS_API void syncWait(const Task<void>& task);
@@ -208,7 +212,7 @@ T race(std::vector<Task<T>>& tasks) {
             }
             return result;
         }
-        defaultEventLoop.runOne();
+        waitOne();
     }
 }
 template <>
@@ -226,7 +230,7 @@ inline void race<void>(std::vector<Task<void>>& tasks) {
             }
             return;
         }
-        defaultEventLoop.runOne();
+        waitOne();
     }
 }
 
