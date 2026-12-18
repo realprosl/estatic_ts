@@ -1,0 +1,5 @@
+n2+b
+bloque
+anada
+y
+200 -300 -1.5
