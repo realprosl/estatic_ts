@@ -258,6 +258,41 @@ Con `--unchecked`, un índice fuera de rango es **comportamiento indefinido**
 (lee o escribe fuera del array, sin aviso). Úsalo solo en programas probados.
 `s[i]` sobre strings no cambia.
 
+### `--tree`: binarios más pequeños
+
+`--tree` quita del binario todo lo que el programa no puede usar: funciones,
+métodos de interfaz que nadie llama, globales que nadie lee (también las
+`const f = () => …`) y las partes del runtime que no hacen falta.
+
+```bash
+etsc build --release --tree
+```
+
+| Programa (`--release`, Linux x86_64) | Sin `--tree` | Con `--tree` |
+|---|---|---|
+| `print("hola")` | 32 KB | 14 KB |
+| Programa mínimo con easy-tui 0.4.0 | 1,98 MB | 265 KB |
+
+Los inicializadores con efectos se ejecutan siempre y, con `--shared`, las
+funciones `@dlexport` se conservan. El programa se compila como una sola unidad:
+los pequeños y medianos tardan menos, pero uno muy grande tarda más, así que es
+una opción para la versión final. También se activa con
+`"compiler": { "tree": true }`. El binario no lleva símbolos de depuración.
+
+### `--explain-perf`: qué copias se pueden evitar
+
+Comprueba el programa y lista los valores grandes que se copian al llamar a una
+función que solo los lee, de la copia más cara a la más barata:
+
+```text
+$ etsc main.ts --explain-perf
+main.ts:10:54: items se copia entero al llamar a suma, en cada vuelta del bucle (Item[])
+    arreglo: suma solo lee xs; decláralo xs: constRef<Item[]> en main.ts:3:15
+```
+
+No cambia nada por su cuenta. El último uso de una variable no sale: el
+compilador ya lo mueve sin copiar.
+
 Si `etsc build` no va a optimizar, avisa por stderr
 (`compilando sin optimizar; usa --release`). No avisa con `--release`, con un
 nivel de optimización en `compiler.flags` o `--cxx-flag` (`-O1`, `-O2`…), con

@@ -32,13 +32,13 @@ function sourceText(file:string):string{
 }
 function continuation(code:number):boolean{return code>=128&&code<192;}
 // Offset en unidades UTF-16 -> índice en bytes UTF-8 (las cadenas son bytes).
-function byteIndex(text:string,units:number):number{
+export function byteIndex(text:string,units:number):number{
  let index=0;let count=0;
  while(index<text.length&&count<units){const c=text.charCodeAt(index);index=index+1;if(continuation(c))continue;count=count+((c>=240)?2:1);}
  while(index<text.length&&continuation(text.charCodeAt(index)))index=index+1;
  return index;
 }
-function displayPath(file:string):string{
+export function displayPath(file:string):string{
  const cwd=currentDirectory();if(cwd!=""&&file.startsWith(cwd+"/"))return file.slice(cwd.length+1,file.length);return file;
 }
 // "PARSER_ERROR" -> "parser"; los códigos propios (E4210, IR_INVALID) se dejan.

@@ -37,9 +37,9 @@ const rules = [
   { area: "binder", match: /^compiler\/binder\//, tests: ["compiler/binder/binder.test.ts", "compiler/checker/checker.test.ts"] },
   { area: "checker", match: /^compiler\/checker\//, tests: ["compiler/checker/checker.test.ts", "compiler/ir/ir.test.ts"] },
   { area: "modules", match: /^compiler\/modules\//, tests: ["compiler/modules/loader.test.ts", "compiler/install.test.ts"] },
-  { area: "ir", match: /^compiler\/ir\//, tests: ["compiler/ir/ir.test.ts", "compiler/ir/readonly-verifier.test.ts", "compiler/ir/cpp.test.ts", "compiler/ir/dynlib.test.ts"] },
+  { area: "ir", match: /^compiler\/ir\//, tests: ["compiler/ir/ir.test.ts", "compiler/ir/readonly-verifier.test.ts", "compiler/ir/cpp.test.ts", "compiler/ir/dynlib.test.ts", "compiler/driver/optimize.test.ts"] },
   { area: "backend", match: /^compiler\/backend\//, tests: ["compiler/ir/cpp.test.ts", "compiler/ir/native-annotations.test.ts", "compiler/ir/dynlib.test.ts"] },
-  { area: "driver", match: /^compiler\/(driver|native)\//, tests: ["compiler/install.test.ts", "compiler/native-progress.test.ts", "compiler/notification-project.test.ts", "compiler/driver/watch.test.ts"] },
+  { area: "driver", match: /^compiler\/(driver|native)\//, tests: ["compiler/install.test.ts", "compiler/native-progress.test.ts", "compiler/notification-project.test.ts", "compiler/driver/watch.test.ts", "compiler/driver/optimize.test.ts"] },
   { area: "diag", match: /^compiler\/diag\//, tests: ["compiler/diag/source.test.ts"] },
   { area: "audit", match: /^compiler\/audit\//, tests: ["compiler/audit/layers.test.ts"] },
   { area: "prelude", match: /^runtime\/prelude\//, tests: ["compiler/install.test.ts", "compiler/checker/checker.test.ts", "compiler/ir/cpp.test.ts"] },
@@ -49,6 +49,7 @@ const rules = [
   { area: "ci", match: /^(\.github\/|scripts\/ci-tests\.mjs$)/, tests: ["compiler/audit/layers.test.ts"] },
   { area: "examples", match: /^examples\//, tests: ["compiler/checker/checker.test.ts", "compiler/notification-project.test.ts", "test/runner.ts"] },
   // Un test tocado se corre a sí mismo (lo añade abajo).
+  { area: "parity", match: /^test\/node-parity\//, tests: ["test/node-parity/parity.test.ts"] },
   { area: "tests", match: /\.test\.ts$|^test\//, tests: [] },
 ];
 
@@ -87,6 +88,8 @@ const heavy = new Map([
   ["compiler/notification-project.test.ts", 4],
   ["compiler/ir/native-annotations.test.ts", 3],
   ["test/runner.ts", 4],
+  ["compiler/driver/optimize.test.ts", 2],
+  ["test/node-parity/parity.test.ts", 2],
 ]);
 const count = Math.min(shards, Math.max(1, selected.length));
 const buckets = Array.from({ length: count }, (_, index) => ({ shard: index + 1, weight: 0, tests: [] }));
