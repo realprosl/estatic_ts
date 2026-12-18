@@ -86,7 +86,10 @@ implementación: se mantienen aunque el resto de TypeScript se incorpore.
 
 ### Runtime
 
-- Sin workers ni streams tipo `ReadableStream`.
+- Sin streams tipo `ReadableStream`.
+- Workers (`estatic:worker_threads`): sin `MessageChannel`, `transferList`,
+  `SharedArrayBuffer` ni `Atomics`. `terminate()` no corta un bucle síncrono. Ver
+  [`docs/workers.md`](./docs/workers.md).
 - Drogon no decodifica la query igual que el servidor ligero; ver
   [`docs/http-limits.md`](./docs/http-limits.md).
 - `race` no cancela las tareas perdedoras.

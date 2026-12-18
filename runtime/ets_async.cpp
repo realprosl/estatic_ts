@@ -69,9 +69,9 @@ ETS_API CancellationSource createCancellation() { return CancellationSource{}; }
 ETS_API CancellationToken cancellationToken(const CancellationSource& source) { return source.token(); }
 ETS_API void cancel(const CancellationSource& source) { source.cancel(); defaultEventLoop.notify(); }
 ETS_API bool isCancelled(const CancellationToken& token) noexcept { return token.isCancelled(); }
-ETS_API void syncWait(Task<void>&& task) { task.start(); while (!task.done()) defaultEventLoop.runOne(); }
-ETS_API void syncWait(Task<void>& task) { task.start(); while (!task.done()) defaultEventLoop.runOne(); }
-ETS_API void syncWait(const Task<void>& task) { task.start(); while (!task.done()) defaultEventLoop.runOne(); }
+ETS_API void syncWait(Task<void>&& task) { task.start(); while (!task.done()) waitOne(); }
+ETS_API void syncWait(Task<void>& task) { task.start(); while (!task.done()) waitOne(); }
+ETS_API void syncWait(const Task<void>& task) { task.start(); while (!task.done()) waitOne(); }
 ETS_API void spawn(Task<void>&& task) {
     // La tarea ya empezó al crearla (#365): solo se entrega al EventLoop.
     auto handle = task.release();

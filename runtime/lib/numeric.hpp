@@ -78,7 +78,7 @@ inline double random() {
 // |x| = 0.d1d2d3... * 10^point.
 struct Decimal { std::string digits; int point = 0; };
 inline Decimal exactDecimal(double x) {
-    static char text[1500];
+    thread_local char text[1500];
     std::snprintf(text, sizeof text, "%.1100f", std::fabs(x));
     std::string all = text;
     const std::size_t dot = all.find('.');

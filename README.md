@@ -789,6 +789,12 @@ server.listen("127.0.0.1", 8080);
   cada programa enlaza solo el servidor que importa. `estatic:http` también
   exporta `fetch`.
 
+## Workers: `estatic:worker_threads`
+
+Hilos con la API de Node: `new Worker("./tarea.ts", { workerData })`, `postMessage`,
+`parentPort`… El worker se compila dentro del mismo binario y los tipos de los mensajes se
+comprueban al compilar. Ver [`docs/workers.md`](./docs/workers.md).
+
 ## Librerías del runtime: `estatic:math`, `estatic:number`, `estatic:date`, `estatic:json` y `estatic:regexp`
 
 `Math` y `Number` de TypeScript son librerías escritas en Estatic

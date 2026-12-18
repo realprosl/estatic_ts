@@ -22,7 +22,7 @@ namespace ets_regexp {
 
 // Flags admitidos: g (global), i, m, y (sticky). s, u, v y d no los tiene std::regex.
 inline const std::regex& compiled(const std::string& source, const std::string& flags) {
-    static std::map<std::pair<std::string, std::string>, std::regex> cache;
+    thread_local std::map<std::pair<std::string, std::string>, std::regex> cache;
     auto key = std::make_pair(source, flags);
     auto found = cache.find(key);
     if (found != cache.end()) return found->second;

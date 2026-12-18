@@ -42,6 +42,8 @@ ETS_API double argumentCount();
 // volver a arrancar el bucle de eventos: si `process.stdin` u otro stream sigue
 // leyendo, los destructores estáticos de `std::exit` esperarían otra lectura.
 inline void (*ets_exit_now)(int code) noexcept = nullptr;
+// process.exit() dentro de un worker solo acaba su hilo (#445).
+inline thread_local void (*ets_thread_exit)(int code) = nullptr;
 
 // `typeof T` estilo TypeScript. Vive en el namespace `ets::` para que el
 // codegen pueda llamarlo como `ets::typeofOf<T>()` desde cualquier punto
@@ -77,6 +79,7 @@ ETS_API double processArgc();
 } // namespace ets
 
 [[noreturn]] inline void exitProcess(double code) noexcept {
+    if (ets_thread_exit) ets_thread_exit(static_cast<int>(code));
     if (auto exitNow = ets_exit_now) { ets_exit_now = nullptr; exitNow(static_cast<int>(code)); }
     std::exit(static_cast<int>(code));
 }
