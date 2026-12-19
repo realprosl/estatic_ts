@@ -298,6 +298,12 @@ Si `etsc build` no va a optimizar, avisa por stderr
 nivel de optimización en `compiler.flags` o `--cxx-flag` (`-O1`, `-O2`…), con
 `--no-progress`, ni con `run` o `watch`.
 
+### `--auto-ref`: quitar esas copias sin tocar el código
+
+Pasa por referencia los argumentos que la función solo lee, cuando está demostrado que nadie
+modifica el original durante la llamada. El resultado del programa no cambia. También con
+`"compiler": { "autoRef": true }`. Las condiciones están en [`compiler/CLI.md`](./compiler/CLI.md).
+
 ### `number` (double) frente a `i64`
 
 | | `number` | `i64` |

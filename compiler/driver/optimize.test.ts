@@ -7,7 +7,7 @@ import { spawnSync } from "node:child_process";
 import { root } from "../modules/build.ts";
 import { buildNativeCompiler } from "../build/native-compiler.ts";
 
-// --tree (#512) y --explain-perf (#509), de extremo a extremo.
+// --tree (#512), --auto-ref y --explain-perf (#509), de extremo a extremo.
 let etsc = process.env.ESTATIC_NATIVE_BUILD ?? "";
 const directory = mkdtempSync(join(tmpdir(), "ets-optimize-"));
 before(async () => { if (etsc === "") etsc = await buildNativeCompiler(); });
@@ -84,4 +84,57 @@ test("async con una conversión deducida a entero compila (#513)", () => {
 async function main(): Promise<void> { const a: number[] = [1]; print(numberToString(rec(a, 2))); }
 main();
 `).output, "1\n");
+});
+// Cada función lee su copia mientras algo cambia el original por otro lado. Con una
+// referencia de más saldría otro número, o se leería memoria liberada.
+const aliases = String.raw`interface Item { name: string; tags: string[]; }
+class Box { items: string[] = ["a"]; list: Item[] = []; }
+let g: string[] = ["a"];
+const r: rc<Box> = new Box(); const r2: rc<Box> = r;
+function viaRc(b: rc<Box>, xs: string[]): number { b.items.push("k"); return xs.length; }
+print("rc " + numberToString(viaRc(r2, r.items)));
+function viaGlobal(xs: string[]): number { g.push("b"); return xs.length; }
+print("global " + numberToString(viaGlobal(g)));
+function pushes(): void { g.push("z"); }
+function viaInner(xs: string[]): number { pushes(); return xs.length; }
+print("interna " + numberToString(viaInner(g)));
+function viaCallback(xs: string[], f: () => void): number { f(); return xs.length; }
+print("callback " + numberToString(viaCallback(g, pushes)));
+function count(xs: string[], extra: number): number { return xs.length + extra; }
+function grow(): number { g.push("w"); return 0; }
+print("argumento " + numberToString(count(g, grow())));
+print("normal " + numberToString(count(g, 0)));
+class C { items: string[] = ["a"]; n: number = 0; add(xs: string[]): number { this.items.push("z"); return xs.length; } look(xs: string[]): number { this.n = this.n + 1; return xs.length; } go(): number { return this.add(this.items) + this.look(this.items); } }
+const c: C = new C(); print("this " + numberToString(c.go())); print("metodo " + numberToString(c.add(c.items)));
+function swap(b: rc<Box>, i: Item): string { b.list = []; return i.name; }
+r.list.push({ name: "un nombre bastante largo para el montón", tags: ["t"] }); print("destruye " + swap(r2, r.list[0]));
+interface Shape { poke(): void; } class P { poke(): void { g = []; } }
+function viaInterface(xs: string[], s: Shape): number { s.poke(); return xs.length; }
+const s: Shape = new P(); print("interfaz " + numberToString(viaInterface(g, s)));
+g = ["1", "2", "3"];
+function each(xs: string[]): number { let t: number = 0; ["a", "b"].forEach((q: string): void => { g.push(q); }); for (const x of xs) t = t + x.length; return t; }
+print("forEach " + numberToString(each(g)));
+function forward(xs: string[]): number { return count(xs, 1); }
+print("reenvía " + numberToString(forward(g)));
+function twice(a: string[], b: string[]): number { return a.length * 10 + b.length; }
+const m: string[] = ["x", "y"]; print("doble " + numberToString(twice(m, m)));
+function names(i: Item, sep: string): string { return i.name + sep + i.tags.join(sep); }
+const it: Item = { name: "n", tags: ["p", "q"] }; print(names(it, "-")); print(names({ name: "t", tags: [] }, "+"));
+function rec(xs: string[], n: number): number { if (n >= xs.length) return 0; return xs[n].length + rec(xs, n + 1); }
+print("recursiva " + numberToString(rec(g, 0)));
+async function asinc(xs: string[]): Promise<number> { g.push("as"); return xs.length; }
+async function main(): Promise<void> { const own: string[] = ["e"]; print("async " + numberToString(await asinc(g)) + " " + numberToString(count(own, 1))); print(numberToString(own.length)); }
+main();
+`;
+test("--auto-ref no cambia el resultado aunque el original cambie durante la llamada", () => {
+  const plain = build(aliases, "--unity"); const lent = build(aliases, "--unity", "--auto-ref", "--cxx-flag", "-fsanitize=address", "--link-flag", "-fsanitize=address"); const both = build(aliases, "--auto-ref", "--tree");
+  assert.equal(plain.status, 0); assert.equal(lent.status, 0); assert.equal(lent.output, plain.output); assert.equal(both.output, plain.output);
+  assert.match(plain.output, /^rc 1\nglobal 1\ninterna 2\n/);
+  const declared = (name: string) => lent.cpp.match(new RegExp(`ir_f_${name}_[0-9a-f]+\\((.*)\\);`))?.[1] ?? "";
+  for (const name of ["count", "forward", "twice", "names", "rec", "look"]) assert.match(declared(name), /const [^,]*& a/, name);
+  for (const name of ["viaRc", "viaGlobal", "viaInner", "viaCallback", "viaInterface", "swap", "add", "each"]) assert.doesNotMatch(declared(name), /const /, name);
+  assert.doesNotMatch(plain.cpp, /Lent</);
+});
+test("--auto-ref: --explain-perf solo lista lo que queda por quitar", () => {
+  const report = run([write(copies), "--explain-perf", "--auto-ref", "--no-progress"]); assert.equal(report.status, 0, report.stderr); assert.match(report.stdout, /^Sin copias evitables/);
 });

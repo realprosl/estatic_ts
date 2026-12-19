@@ -22,6 +22,15 @@ Sin `--release` se compila con `-O0`, y `etsc build` lo avisa por stderr
 
 `--tree` quita del binario lo que el programa no usa (una sola unidad, secciones descartadas y sin símbolos). `--explain-perf` comprueba y lista las copias evitables.
 
+`--auto-ref` quita las copias evitables sin tocar el código: un argumento grande que la
+función solo lee llega por referencia. El resultado del programa no cambia. La copia se
+mantiene si, durante la llamada, algo podría escribir en el original: otro `rc` al mismo
+objeto, una variable global, un callback desconocido o un método de interfaz. Tampoco
+afecta a funciones `async`, closures, `@dlexport` ni a las del runtime. También se activa
+con `"compiler": { "autoRef": true }`, y con `--explain-perf --auto-ref` se listan solo las
+copias que quedan: en esas no se ha podido demostrar que la copia sobre, así que revisa
+quién más toca el valor antes de declarar `constRef` a mano.
+
 `--unchecked` quita la comprobación de rango de `a[i]` (fuera de rango = comportamiento indefinido) y, con `--release`, añade `-O3`.
 
 `etsc --help` enumera las opciones. El driver reutiliza la configuración de

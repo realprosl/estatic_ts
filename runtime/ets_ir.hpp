@@ -55,6 +55,14 @@ template<class T> struct Slot {
     void drop() noexcept { value.reset(); }
     bool operator==(const Slot&) const = default;
 };
+// --auto-ref: un parámetro por valor que llega por referencia y solo se lee.
+template<class T> struct Lent {
+    const T* pointer = nullptr;
+    const T& get() const { return *pointer; }
+    void set(const T* value) { pointer = value; }
+    T take() const { return *pointer; }
+    void drop() noexcept {}
+};
 // Views never own their referent. Moving an element leaves a valid moved-from
 // object, whose eventual destruction only destroys its remaining subobjects.
 template<class T> struct View {
