@@ -1,6 +1,6 @@
 {
   "_ui": {
-    "error": "error",
+    "aviso": "warning", "error": "error",
     "ayuda": "help",
     "nota": "note",
     "resumen_uno": "could not compile due to 1 previous error",
@@ -54,7 +54,13 @@
   "E3002/lista": { "mensaje": "type '{tipo}' has no member '{miembro}'", "nota": "members of '{tipo}': {miembros}" },
   "E3002/lectura": { "mensaje": "type '{tipo}' has no member '{miembro}'", "ayuda": "a readable stream (process.stdin, child.stdout) only has .on(\"data\" | \"end\", ...)", "nota": "to stop reading before the input ends, use process.exit(code)" },
   "E3002/escritura": { "mensaje": "type '{tipo}' has no member '{miembro}'", "ayuda": "a writable stream (process.stdout, child.stdin) has .write(text) and .end()" },
-  "E3003": { "mensaje": "cannot modify '{nombre}': it is immutable because it was declared with 'const'", "ayuda": "declare it with 'let' if it has to change", "nota": "in this dialect 'const' also prevents modifying its contents (fields, push, ...)", "explicacion": "Unlike TypeScript, 'const' makes the whole value immutable: it cannot be reassigned or modified through it (fields, mutating methods such as push). Use 'let' for values that change." },
+  "W4001": { "mensaje": "'{nombre}' is a copy: this change is lost", "explicacion": "In Estatic, objects, arrays, Map and Set are values: assigning them, passing them to a function or looping over them copies them. In JavaScript they are shared, so changing a field changes the original.\n\nThe warning appears when a copy is modified and nothing reads the modified part again. If it is later returned, stored or used, there is no warning.\n\nTo change the original: ref<T> on the parameter or variable, or list[i].field = ... inside a loop. To share an object between several places: rc<T>." },
+  "W4001/parametro": { "mensaje": "'{nombre}' is a copy: the caller will not see this change", "ayuda": "to modify the original, declare the parameter as ref<T>; the caller must pass a variable declared with 'let'", "nota": "objects and arrays are copied here when assigned or passed; in JavaScript they are shared. To share one, use rc<T>" },
+  "W4001/variable": { "mensaje": "'{nombre}' is a copy: this change does not reach the original", "ayuda": "to modify the original, declare the variable with its type: const {nombre}: ref<T> = ...", "nota": "objects and arrays are copied here when assigned or passed; in JavaScript they are shared. To share one, use rc<T>" },
+  "W4001/bucle": { "mensaje": "'{nombre}' is a copy of each element: this change does not reach the list", "ayuda": "loop with an index and modify the element in place: list[i].field = ...", "nota": "objects and arrays are copied here when assigned or passed; in JavaScript they are shared. To share one, use rc<T>" },
+  "W4001/busqueda": { "mensaje": "'{nombre}' is a copy of the element found: this change does not reach the original", "ayuda": "store it back after the change (map.set(key, {nombre})), or find its position with findIndex and modify list[i]", "nota": "objects and arrays are copied here when assigned or passed; in JavaScript they are shared. To share one, use rc<T>" },
+  "W4001/callback": { "mensaje": "'{nombre}' is a copy of the element: this change does not reach the list", "ayuda": "loop with an index and modify the element in place, or use map and return the changed element", "nota": "objects and arrays are copied here when assigned or passed; in JavaScript they are shared. To share one, use rc<T>" },
+  "E3003": { "mensaje": "cannot modify '{nombre}': it is immutable because it was declared with 'const'", "ayuda": "declare it with 'let' if it has to change", "nota": "as in TypeScript, 'const' prevents reassigning the variable, not changing its fields or calling push; passing it to a ref<T> parameter also needs 'let', because the function could reassign it", "explicacion": "As in TypeScript, 'const' prevents reassigning the variable, but its contents can change: fields, push, set... Passing it to a ref<T> parameter also needs 'let', because the function could reassign it as a whole. To keep the contents from changing, use the type: readonly T[], constRef<T>." },
   "E3003/readonly": { "mensaje": "cannot modify '{nombre}': it is readonly" },
   "E3004": { "mensaje": "not all paths of the function return a value", "ayuda": "add a 'return' of type '{tipo}' at the end, or change the return type to 'void' if it should not return anything" },
   "E3005": { "mensaje": "cannot modify a builtin" },

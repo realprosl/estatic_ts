@@ -1,10 +1,10 @@
 import {configureAnalysisJobs,configureAnalysisProfile,profileBegin,profileEnd} from "../analysis/index";
 import { jsonObjectGet, jsonAsString, jsonAsNumber, jsonAsBool, jsonIsObject, jsonIsNumber, jsonIsBool } from "estatic:json";
 import { argument, argumentCount, exitProcess } from "estatic:process/args";
-import { normalizePath } from "estatic:path";
+import { normalizePath, pathDirectory } from "estatic:path";
 import {ModuleLoader,LoaderOptions,PathAlias,ModuleGraph,setSourceOverride} from "../modules/index";
 import {analyzeProject,formatModuleInterface} from "../checker/index";
-import { lowerProject, autoRef, shakeIr, explainCopies, CopyNote, IrProject, IrIssue, IrSource, formatIr } from "../ir/index";
+import { lowerProject, lostWrites, autoRef, shakeIr, explainCopies, CopyNote, IrProject, IrIssue, IrSource, formatIr } from "../ir/index";
 import { generateCppFromIr, generateCppWithLibraries, IrCppResult, parseIrProject, formatCppResult } from "../backend/cpp/index";
 import {parseConfig,configStrings} from "./config";
 import {updateCommand} from "./update";
@@ -35,14 +35,23 @@ let jsonDiagnostics:boolean=false;
 function printJsonDiagnostics(ir:constRef<IrProject>):void{
  let files:string[]=[];for(const file of analyzedFiles)if(!files.includes(file))files.push(file);
  for(const d of ir.diagnostics)if(d.source.file!=""&&!files.includes(d.source.file))files.push(d.source.file);
- let entries:string[]=[];
- for(const file of files){let items:string[]=[];for(const d of ir.diagnostics)if(d.source.file==file)items.push(diagnosticJson(d.code,d.message,d.source.file,d.source.start,d.source.end));entries.push("{\"file\":"+quoteSource(file)+",\"diagnostics\":["+items.join(",")+"]}");}
+ const notices:IrIssue[]=warnings;let entries:string[]=[];
+ for(const file of files){let items:string[]=[];for(const d of ir.diagnostics)if(d.source.file==file)items.push(diagnosticJson(d.code,d.message,d.source.file,d.source.start,d.source.end));for(const d of notices)if(d.source.file==file)items.push(diagnosticJson(d.code,d.message,d.source.file,d.source.start,d.source.end));entries.push("{\"file\":"+quoteSource(file)+",\"diagnostics\":["+items.join(",")+"]}");}
  let general:string[]=[];for(const d of ir.diagnostics)if(d.source.file=="")general.push(diagnosticJson(d.code,d.message,"",-1,-1));
  if(general.length>0)entries.push("{\"file\":\"\",\"diagnostics\":["+general.join(",")+"]}");
  print("["+entries.join(",")+"]");
 }
 // Texto del IR ya formateado (caché de IR, #344): evita volver a formatearlo al emitirlo.
 let formattedIr:string="";
+// Avisos del código del proyecto (W4001): no impiden compilar. Las dependencias
+// instaladas y el runtime no avisan: no los puede arreglar quien compila.
+let warnings:IrIssue[]=[];
+function installedFile(file:string):boolean{let directory=pathDirectory(file);while(directory!=""&&directory!="/"&&directory!="."){if(exists(directory+"/.estatic-commit"))return true;directory=pathDirectory(directory);}return false;}
+function collectWarnings(ir:constRef<IrProject>,library:string):void{
+ const runtime=pathDirectory(library);let own:string[]=[];const analyzed:string[]=analyzedFiles;for(const file of analyzed)if(!file.startsWith(runtime+"/")&&!installedFile(file)&&!own.includes(file))own.push(file);
+ warnings=lostWrites(ir,own);
+}
+function printWarnings():void{const notices:IrIssue[]=warnings;for(const d of notices){printError(renderDiagnostic(d.code,d.message,d.source.file,d.source.start,d.source.end));printError("");}}
 // --emit-interface (#177): analiza el módulo como entrada e imprime su interfaz
 // pública (firmas, efectos inferidos y si hace falta el cuerpo) con interfaceHash.
 function emitModuleInterface(entry:string,options:LoaderOptions):void{
@@ -92,13 +101,16 @@ function sourceIr(entry:string,options:LoaderOptions,verbose:boolean,needIr:bool
   if(newline>0&&snapshot[0].slice(0,newline)==irKey){const cachedProfile=profileBegin();progressDetail("Sin cambios en las fuentes: se reutiliza el IR verificado");const text=snapshot[0].slice(newline+1,snapshot[0].length);
    // Solo comprobar (--check): no hace falta reconstruir el IR, basta su texto.
    if(environment("ESTATIC_VERIFY_CACHE")=="1"){formattedIr=text;let reused=new IrProject();verifyCachedResult(entry,options,reused);}
-   if(!needIr){formattedIr=text;let empty=new IrProject();empty.success=true;profileEnd("ir-cache",cachedProfile);return empty;}
-   const cached=parseIrProject(text);profileEnd("ir-cache",cachedProfile);if(cached.success&&cached.diagnostics.length==0){formattedIr=text;return cached;}}}const project=analyzeProject(graph,verbose||progressInteractive());
+   // Si la vez anterior hubo avisos, hace falta el IR para repetirlos.
+   const warned=readSnapshot(irCachePath(options,entry)+".avisos");if(!needIr&&warned[0]!=irKey){formattedIr=text;let empty=new IrProject();empty.success=true;profileEnd("ir-cache",cachedProfile);return empty;}
+   const cached=parseIrProject(text);profileEnd("ir-cache",cachedProfile);if(cached.success&&cached.diagnostics.length==0){formattedIr=text;collectWarnings(cached,options.library);return cached;}}}const project=analyzeProject(graph,verbose||progressInteractive());
  let diagnostics=project.graph.diagnostics;for(const d of project.binding.diagnostics)diagnostics.push(d);for(const d of project.checked.diagnostics)diagnostics.push(d);
  let ir=new IrProject();if(diagnostics.length==0){progressDetail("Generando IR verificado");ir=lowerProject(project.graph,project.binding,project.checked,verbose||progressInteractive());}
  publishDiagnostics(diagnostics,ir);
  if(environment("ESTATIC_VERIFY_CACHE")=="1"&&graph.analysisCache!="")verifyCachedResult(entry,options,ir);
+ if(ir.success&&ir.diagnostics.length==0)collectWarnings(ir,options.library);
  if(irKey!=""&&ir.success&&ir.diagnostics.length==0){
+  if(warnings.length>0)writeText(irCachePath(options,entry)+".avisos",irKey);
   // Al construir no hace falta el texto: un proceso hijo lo escribe en la caché
   // mientras este genera y compila el C++ (finishIrCache lo espera al final).
   if(needIr)irWriter=forkWorker();
@@ -564,7 +576,7 @@ function main():void{
   }
  }
  if(fingerprintPath!=""&&exists(fingerprintPath))remove(fingerprintPath);
- options.verbose=verbose||progressInteractive();progressStart(fromIr==""?"Analizando fuentes y verificando IR":"Leyendo IR");let ir:IrProject=fromIr==""?sourceIr(entry,options,verbose,!check||explainPerf):parseIrProject(checkedRead(fromIr));if(emitIr!="")checkedWrite(emitIr,(formattedIr!=""?formattedIr:formatIr(ir))+"\n");if(check){if(jsonDiagnostics){printJsonDiagnostics(ir);return;}progressSummary();if(explainPerf&&automaticRef)autoRef(ir,root+"/runtime/",shared);if(explainPerf)printCopies(explainCopies(ir,root+"/runtime/"));return;}
+ options.verbose=verbose||progressInteractive();progressStart(fromIr==""?"Analizando fuentes y verificando IR":"Leyendo IR");let ir:IrProject=fromIr==""?sourceIr(entry,options,verbose,!check||explainPerf):parseIrProject(checkedRead(fromIr));if(warnings.length>0&&!jsonDiagnostics){progressFinish();printWarnings();}if(emitIr!="")checkedWrite(emitIr,(formattedIr!=""?formattedIr:formatIr(ir))+"\n");if(check){if(jsonDiagnostics){printJsonDiagnostics(ir);return;}progressSummary();if(explainPerf&&automaticRef)autoRef(ir,root+"/runtime/",shared);if(explainPerf)printCopies(explainCopies(ir,root+"/runtime/"));return;}
  if(tree){progressStart("Quitando lo que no se usa");const report=shakeIr(ir,shared);progressFinish();if(animate||verbose)progressNote("tree",`quedan ${report.functionsAfter} de ${report.functionsBefore} funciones y ${report.globalsAfter} de ${report.globalsBefore} globales`);}
  if(automaticRef){progressStart("Buscando copias que se pueden quitar");const lent=autoRef(ir,root+"/runtime/",shared);progressFinish();if(animate||verbose)progressNote("auto-ref",`${lent.copies} argumentos pasan por referencia en ${lent.parameters} parámetros`);}
  progressStart("Generando C++ desde IR verificado");// #377: cada módulo de estatic: y del preludio es una librería más: su unidad

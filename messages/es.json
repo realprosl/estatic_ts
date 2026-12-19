@@ -1,6 +1,7 @@
 {
   "_ui": {
     "error": "error",
+    "aviso": "aviso",
     "ayuda": "ayuda",
     "nota": "nota",
     "resumen_uno": "no se pudo compilar por un error",
@@ -102,11 +103,17 @@
     "mensaje": "El tipo '{tipo}' no declara el miembro '{miembro}'",
     "ayuda": "un stream de escritura (process.stdout, child.stdin) tiene .write(texto) y .end()"
   },
+  "W4001": { "mensaje": "'{nombre}' es una copia: este cambio se pierde", "explicacion": "En Estatic los objetos, arrays, Map y Set son valores: al asignarlos, pasarlos a una función o recorrerlos se copian. En JavaScript se comparten, así que cambiar un campo cambia el original.\n\nEl aviso sale cuando se modifica una copia y nadie vuelve a leer lo modificado. Si después se devuelve, se guarda o se usa, no hay aviso.\n\nPara cambiar el original: ref<T> en el parámetro o en la variable, o lista[i].campo = ... dentro de un bucle. Para compartir un objeto entre varios sitios: rc<T>." },
+  "W4001/parametro": { "mensaje": "'{nombre}' es una copia: quien llama no verá este cambio", "ayuda": "para modificar el original, declara el parámetro como ref<T>; quien llama debe pasar una variable declarada con 'let'", "nota": "aquí los objetos y los arrays se copian al asignarlos o pasarlos; en JavaScript se comparten. Para compartir uno, usa rc<T>" },
+  "W4001/variable": { "mensaje": "'{nombre}' es una copia: este cambio no llega al original", "ayuda": "para modificar el original, declara la variable con su tipo: const {nombre}: ref<T> = ...", "nota": "aquí los objetos y los arrays se copian al asignarlos o pasarlos; en JavaScript se comparten. Para compartir uno, usa rc<T>" },
+  "W4001/bucle": { "mensaje": "'{nombre}' es una copia de cada elemento: este cambio no llega a la lista", "ayuda": "recorre con un índice y modifica el elemento en su sitio: lista[i].campo = ...", "nota": "aquí los objetos y los arrays se copian al asignarlos o pasarlos; en JavaScript se comparten. Para compartir uno, usa rc<T>" },
+  "W4001/busqueda": { "mensaje": "'{nombre}' es una copia del elemento encontrado: este cambio no llega al original", "ayuda": "vuelve a guardarlo después del cambio (mapa.set(clave, {nombre})), o busca la posición con findIndex y modifica lista[i]", "nota": "aquí los objetos y los arrays se copian al asignarlos o pasarlos; en JavaScript se comparten. Para compartir uno, usa rc<T>" },
+  "W4001/callback": { "mensaje": "'{nombre}' es una copia del elemento: este cambio no llega a la lista", "ayuda": "recorre con un índice y modifica el elemento en su sitio, o usa map y devuelve el elemento cambiado", "nota": "aquí los objetos y los arrays se copian al asignarlos o pasarlos; en JavaScript se comparten. Para compartir uno, usa rc<T>" },
   "E3003": {
     "mensaje": "No se puede modificar '{nombre}': es inmutable porque se declaró con 'const'",
     "ayuda": "declárala con 'let' si tiene que cambiar",
-    "nota": "en este dialecto 'const' también impide modificar su contenido (campos, push, ...)",
-    "explicacion": "A diferencia de TypeScript, 'const' hace inmutable el valor entero: no se puede reasignar ni modificar a través de él (campos, métodos que lo cambian como push). Usa 'let' para valores que cambian."
+    "nota": "como en TypeScript, 'const' impide reasignar la variable, no cambiar sus campos ni hacer push; pasarla a un parámetro ref<T> también necesita 'let', porque la función podría reasignarla",
+    "explicacion": "Como en TypeScript, 'const' impide reasignar la variable, pero su contenido se puede modificar: campos, push, set... Pasarla a un parámetro ref<T> también necesita 'let', porque la función podría reasignarla entera. Para impedir que cambie el contenido, usa el tipo: readonly T[], constRef<T>."
   },
   "E3003/readonly": { "mensaje": "No se puede modificar '{nombre}': es inmutable (readonly)" },
   "E3004": {

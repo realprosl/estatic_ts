@@ -108,10 +108,12 @@ function resolvedMessage(code:string,message:string):string[]{
  }
  let resolved:string[]=[headline];for(const note of notes)resolved.push(note);return resolved;
 }
+// Los códigos W son avisos: no impiden compilar.
+function warningCode(code:string):boolean{return code.startsWith("W");}
 export function renderDiagnostic(code:string,message:string,file:string,start:number,end:number):string{
  const resolved=resolvedMessage(code,message);const headline=resolved[0];const notes=resolved.slice(1,resolved.length);
  if(catalogText(code,"explicacion")!=""&&!explainable.includes(code))explainable.push(code);
- let rendered=paint(uiText("error","error")+"["+codeLabel(code)+"]","1;31")+paint(": "+headline,"1");
+ const tone=warningCode(code)?"1;33":"1;31";let rendered=paint((warningCode(code)?uiText("aviso","aviso"):uiText("error","error"))+"["+codeLabel(code)+"]",tone)+paint(": "+headline,"1");
  const text=sourceText(file);
  if(text!=""&&start>=0){const from=byteIndex(text,start);end=((end>start)?byteIndex(text,end):from);start=from;}
  if(text==""||start<0||start>text.length){
@@ -132,7 +134,7 @@ export function renderDiagnostic(code:string,message:string,file:string,start:nu
  rendered=rendered+"\n"+gutter+paint("--> ","1;34")+displayPath(file)+":"+lineLabel+":"+numberToString(column);
  rendered=rendered+"\n"+gutter+" "+paint("|","1;34");
  rendered=rendered+"\n"+paint(lineLabel+" |","1;34")+" "+text.slice(lineStart,lineEnd);
- rendered=rendered+"\n"+gutter+" "+paint("|","1;34")+" "+pad+paint(repeat("^",width),"1;31");
+ rendered=rendered+"\n"+gutter+" "+paint("|","1;34")+" "+pad+paint(repeat("^",width),tone);
  if(notes.length>0){rendered=rendered+"\n"+gutter+" "+paint("|","1;34");for(const note of notes)rendered=rendered+"\n"+gutter+" "+paint("=","1;34")+" "+noteText(note);}
  return rendered;
 }
@@ -174,5 +176,5 @@ export function diagnosticJson(code:string,message:string,file:string,start:numb
  for(let k:number=1;k<resolved.length;k=k+1){const note=resolved[k];if(note.startsWith("ayuda:"))help.push(note.slice(6,note.length).trim());else if(note.startsWith("nota:"))notes.push(note.slice(5,note.length).trim());else notes.push(note);}
  const text=sourceText(file);const from=start<0?0:start;const to=end>from?end:from;
  const range="{\"start\":"+lspPosition(text,from)+",\"end\":"+lspPosition(text,to)+"}";
- return "{\"code\":"+jsonText(code)+",\"severity\":\"error\",\"message\":"+jsonText(resolved[0])+",\"range\":"+range+",\"help\":"+jsonList(help)+",\"notes\":"+jsonList(notes)+",\"related\":[],\"explain\":"+jsonText("etsc --explain "+code)+"}";
+ return "{\"code\":"+jsonText(code)+",\"severity\":\""+(warningCode(code)?"warning":"error")+"\",\"message\":"+jsonText(resolved[0])+",\"range\":"+range+",\"help\":"+jsonList(help)+",\"notes\":"+jsonList(notes)+",\"related\":[],\"explain\":"+jsonText("etsc --explain "+code)+"}";
 }
