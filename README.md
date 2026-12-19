@@ -298,6 +298,13 @@ Si `etsc build` no va a optimizar, avisa por stderr
 nivel de optimización en `compiler.flags` o `--cxx-flag` (`-O1`, `-O2`…), con
 `--no-progress`, ni con `run` o `watch`.
 
+### `W4001`: cambios que se pierden en una copia
+
+Los objetos y los arrays se copian; en Node se comparten. Si modificas una copia y nadie
+vuelve a leer ese cambio, el compilador avisa y explica cómo llegar al original (`ref<T>`,
+`lista[i].campo = …` o `rc<T>`). No impide compilar, y no avisa del código de las
+dependencias. Ver `etsc --explain W4001`.
+
 ### `--auto-ref`: quitar esas copias sin tocar el código
 
 Pasa por referencia los argumentos que la función solo lee, cuando está demostrado que nadie

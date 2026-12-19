@@ -564,6 +564,18 @@ Output:
 b.value = 1
 ```
 
+Si vienes de Node o Bun, esto es lo que más sorprende: allí los objetos se comparten y
+`b.value` valdría 999. El compilador te avisa (`W4001`) cuando cambias una copia y nadie
+vuelve a leer el cambio, y te dice cómo modificar el original:
+
+```
+aviso[W4001]: 'b' es una copia: quien llama no verá este cambio
+  = ayuda: para modificar el original, declara el parámetro como ref<T>; quien llama debe pasar una variable declarada con 'let'
+```
+
+También avisa en `const x = lista[0]`, `for (const x of lista)`, `find`, `map.get` y
+`forEach`. Es solo un aviso: el programa compila igual. Más en `etsc --explain W4001`.
+
 **Préstamo mutable** ([`test/e2e/ownership/ref-mutate/`](../test/e2e/ownership/ref-mutate/)):
 
 ```ts
