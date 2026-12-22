@@ -81,6 +81,13 @@ function drop(c: rc<WebSocketConnection>, code: number, reason: string): void {
   if (c.plain !== undefined) c.plain.destroy();
 }
 
+// Los tipos de trama (RFC 6455, 5.2).
+const opText: number = 1;
+const opBinary: number = 2;
+const opClose: number = 8;
+const opPing: number = 9;
+const opPong: number = 10;
+
 function frame(opcode: number, data: string): string {
   const size: number = data.length;
   let head: number[] = [128 + opcode];
@@ -113,7 +120,7 @@ async function transmit(c: rc<WebSocketConnection>, bytes: string): Promise<Resu
 async function sendClose(c: rc<WebSocketConnection>, code: number, reason: string): Promise<void> {
   if (c.closeSent || c.finished) return;
   c.closeSent = true;
-  await transmit(c, frame(8, code == 1005 ? "" : fromBytes([Math.floor(code / 256), code % 256]) + reason));
+  await transmit(c, frame(opClose, code == 1005 ? "" : fromBytes([Math.floor(code / 256), code % 256]) + reason));
 }
 
 async function protocolError(c: rc<WebSocketConnection>, code: number, text: string): Promise<Result<WebSocketMessage, Error>> {
@@ -164,9 +171,9 @@ async function receiveMessage(c: rc<WebSocketConnection>, timeout: number): Prom
     if (Math.floor(first / 16) % 8 != 0) return await protocolError(c, 1002, "extensión sin negociar");
     if (opcode >= 8) {
       if (!last || size > 125) return await protocolError(c, 1002, "trama de control no válida");
-      if (opcode == 9) { await transmit(c, frame(10, data)); continue; }
-      if (opcode == 10) continue;
-      if (opcode != 8) return await protocolError(c, 1002, "trama desconocida");
+      if (opcode == opPing) { await transmit(c, frame(opPong, data)); continue; }
+      if (opcode == opPong) continue;
+      if (opcode != opClose) return await protocolError(c, 1002, "trama desconocida");
       c.code = data.length >= 2 ? data.charCodeAt(0) * 256 + data.charCodeAt(1) : 1005;
       c.reason = data.length > 2 ? data.substring(2) : "";
       await sendClose(c, c.code, "");
@@ -195,8 +202,8 @@ async function finish(c: rc<WebSocketConnection>, code: number, reason: string):
 export class WebSocket {
   connection: rc<WebSocketConnection>;
   constructor(connection: rc<WebSocketConnection>) { this.connection = connection; }
-  send(text: string): Promise<Result<boolean, Error>> { return transmit(this.connection, frame(1, text)); }
-  sendBytes(data: string): Promise<Result<boolean, Error>> { return transmit(this.connection, frame(2, data)); }
+  send(text: string): Promise<Result<boolean, Error>> { return transmit(this.connection, frame(opText, text)); }
+  sendBytes(data: string): Promise<Result<boolean, Error>> { return transmit(this.connection, frame(opBinary, data)); }
   /** Siguiente mensaje. Si se agota el plazo da error, pero la conexión sigue abierta. */
   receive(timeout: number = forever): Promise<Result<WebSocketMessage, Error>> { return receiveMessage(this.connection, timeout); }
   /** Se despide y corta. */
