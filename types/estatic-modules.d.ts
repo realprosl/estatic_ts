@@ -649,6 +649,7 @@ declare module "estatic:websocket" {
   finished: boolean;
   code: number;
   reason: string;
+  constructor();
   }
   export class WebSocket {
   connection: rc<WebSocketConnection>;

@@ -84,6 +84,10 @@ const unknown = await connect("wss://localhost:" + secure + "/eco", { timeout: 5
 print(unknown.isOk() ? "?" : unknown.error().message);
 const wrongName = await tls.connect(parseInt(secure), "127.0.0.1", { ca: ca, timeout: 5000 });
 print(wrongName.isOk() ? "?" : wrongName.error().message);
+// connect() también vale en una tarea suelta.
+async function apart(url: string): Promise<void> { print((await connect(url)).isOk() ? "tarea" : "?"); }
+spawn(apart("ws://127.0.0.1:" + port + "/callado"));
+await sleep(300);
 const trusting = await connect("wss://127.0.0.1:" + secure + "/eco", { rejectUnauthorized: false, timeout: 5000 });
 print(trusting.isOk() ? "sin comprobar" : "?");
 if (trusting.isOk()) trusting.value().destroy();

@@ -85,7 +85,7 @@ test("estatic:websocket contra un servidor de Node", async () => {
       "error: WebSocket: conexión cortada",
       "El servidor no acepta el WebSocket: HTTP/1.1 403 Forbidden", "Respuesta WebSocket no válida", "dirección no válida", "plazo al conectar",
       "wss texto cifrado", "wss binario 300000",
-      "Certificado TLS no válido: self-signed certificate", "Certificado TLS no válido: IP address mismatch", "sin comprobar",
+      "Certificado TLS no válido: self-signed certificate", "Certificado TLS no válido: IP address mismatch", "tarea", "sin comprobar",
     ]);
     assert.deepEqual(pongs, ["ping"]);
     assert.ok(closes.includes("/eco 1000") && closes.includes("/partido 4001") && closes.includes("/mascara 1002"), closes.join(", "));

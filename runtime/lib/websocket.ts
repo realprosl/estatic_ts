@@ -40,8 +40,8 @@ const accept: string = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 
 /** El estado interno de un WebSocket: usa los métodos de WebSocket. */
 export class WebSocketConnection {
-  plain: Optional<Socket> = undefined;
-  secure: Optional<TlsSocket> = undefined;
+  plain: Optional<Socket>;
+  secure: Optional<TlsSocket>;
   // Lo recibido que aún no se ha entregado.
   input: string = "";
   // Tramas por escribir: las escribe una sola tarea, para que no se mezclen.
@@ -56,6 +56,8 @@ export class WebSocketConnection {
   finished: boolean = false;
   code: number = 0;
   reason: string = "";
+  // En la declaración, un undefined impide usar connect() dentro de spawn() (E4204).
+  constructor() { this.plain = undefined; this.secure = undefined; }
 }
 
 function failure<T>(text: string): Result<T, Error> { return resultErr<T, Error>(new BaseError(text)); }
