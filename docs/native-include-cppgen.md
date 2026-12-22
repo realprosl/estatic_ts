@@ -126,5 +126,7 @@ mismo orden que las dependencias). Si no entra, no se compila ni se enlaza nada.
 (`native-cpp/build-all.sh`) ni en la del compilador precompilado
 (`native-cpp/prebuilt-inputs.sh`): una binding no forma parte del compilador.
 
-La primera es `zlib` (`crc32`, `adler32`, `version`, `deflate`, `inflate`):
-su código C (`native/ets_zlib.c`) se compila a `libzlib.a` y se enlaza con `-lz`.
+Hay tres con código propio: `zlib` (`crc32`, `adler32`, `deflate`, `inflate`, `inflateAll`),
+`crypto` (hashes, AES, X25519, firmas; sobre OpenSSL) y `dynlib`. Las dos primeras usan las
+librerías que compila `install.sh` en `build/libs`: su sección `build` llama a
+`runtime/bindings/library.sh`, que las busca ahí y, si no están (`--system-deps` o un clon), en el sistema.
