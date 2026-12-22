@@ -409,7 +409,7 @@ librería se descarga en `.build/deps/<nombre>@<versión>/` del proyecto o, con
 apunta en `estatic.config.json`:
 
 ```json
-"aliases": { "mi-libreria": "/ruta/absoluta/.build/deps/mi-libreria@v1.2.0" },
+"aliases": { "mi-libreria": "./.build/deps/mi-libreria@v1.2.0" },
 "dependencies": {
   "mi-libreria": { "url": "https://github.com/usuario/mi-libreria", "version": "v1.2.0", "commit": "…", "global": false }
 }

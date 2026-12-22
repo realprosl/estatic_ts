@@ -300,7 +300,7 @@ test("install builds compiler/ with the seed and publishes that executable",asyn
    writeFileSync(join(project,"src/main.ts"),'import { calc } from "liba/math";\nprint(calc(4));\n');
    p=etsc("install","file://"+liba);assert.equal(p.status,0,p.stderr+p.stdout);assert.match(p.stdout,/libb v1\.0\.0 \(dependencia de liba\)/);
    const config=()=>JSON.parse(readFileSync(join(project,"estatic.config.json"),"utf8"));let c=config();
-   assert.equal(c.dependencies.liba.version,"v0.3.0");assert.equal(c.dependencies.libb.indirect,true);assert.ok(!c.aliases.liba.includes("//"),c.aliases.liba);assert.ok(c.aliases.libb.startsWith(project),c.aliases.libb);
+   assert.equal(c.dependencies.liba.version,"v0.3.0");assert.equal(c.dependencies.libb.indirect,true);assert.ok(!c.aliases.liba.includes("//"),c.aliases.liba);assert.equal(c.aliases.libb,"./.build/deps/libb@v1.0.0");
    const ts=readFileSync(join(project,"tsconfig.json"),"utf8");assert.ok(ts.includes('"liba/*": ["'+c.aliases.liba+'/*"]'),ts);
    p=etsc("run","--no-progress");assert.equal(p.status,0,p.stderr);assert.equal(p.stdout.trim(),"18");
    // Otra máquina: sin las descargas, build falla con ayuda y `etsc install` las recupera.
