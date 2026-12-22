@@ -737,6 +737,8 @@ const datos = await socket.value().read();          // Result<string, Error>
 await socket.value().write("hola"); socket.value().end(); servidor.close();
 ```
 
+- Cliente: `await tls.connect(443, "example.com", { timeout: 5000 })` da un `Result<TlsSocket, Error>`. Comprueba
+  el certificado con las autoridades del sistema, las de `SSL_CERT_FILE` o las de la opción `ca`.
 - Servidor TLS (OpenSSL, TLS 1.2 o superior) sobre el bucle de eventos,
   bindings a `runtime/ets_tls.hpp`. `accept`, `read` y `write` admiten un plazo
   en milisegundos; por defecto, sin límite práctico. Solo los programas que lo
@@ -757,6 +759,21 @@ print(toHex(sha256("abc")));
   convierten; `fromBytes([0, 255])` hace un string con esos bytes.
 - Hashes y HMAC (md5, sha1, sha256, sha384, sha512), HKDF, PBKDF2, AES-GCM/CBC/CTR, X25519, Ed25519
   y XEdDSA (las firmas del protocolo Signal). Es OpenSSL, que solo se enlaza si se importa.
+
+## `estatic:websocket`
+
+```ts
+import { connect } from "estatic:websocket";
+const r = await connect("wss://example.com/ws", { headers: { Origin: "https://example.com" } });
+if (!r.isOk()) print(r.error().message);
+const ws = r.value();
+await ws.send("hola");                               // sendBytes: mensaje binario
+const m = await ws.receive();                        // Result<{ data, binary }, Error>
+await ws.close();
+```
+
+- Es el cliente; el servidor está en `estatic:http`. Contesta solo a los ping. Al acabar, `receive`
+  da un error y `closeCode()` dice por qué. Se puede enviar mientras otra tarea espera en `receive`.
 
 ## `estatic:child_process` y `estatic:terminal`
 
