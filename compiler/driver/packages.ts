@@ -107,10 +107,16 @@ function edited(text: string, file: string): string {
   return text;
 }
 
+// Dentro del proyecto, relativa a su estatic.config.json: el fichero vale tal cual en otra máquina.
+function projectPath(configFile: string, path: string): string {
+  const base: string = absolutePath(configFile.lastIndexOf("/") >= 0 ? configFile.slice(0, configFile.lastIndexOf("/")) : ".");
+  return path.startsWith(base + "/") ? "./" + path.slice(base.length + 1, path.length) : path;
+}
+
 export function recordDependency(configFile: string, name: string, url: string, reference: string, commit: string, shared: boolean, path: string, indirect: boolean = false): void {
   let text: string = readText(configFile); const root: number = rootObject(text); if (root < 0) edited("", configFile);
   text = edited(ensureObject(text, root, "aliases"), configFile);
-  text = edited(setMember(text, memberObject(text, root, "aliases"), name, JSON.stringify(path)), configFile);
+  text = edited(setMember(text, memberObject(text, root, "aliases"), name, JSON.stringify(projectPath(configFile, path))), configFile);
   text = edited(ensureObject(text, root, "dependencies"), configFile);
   const entry: string = "{ \"url\": " + JSON.stringify(url) + ", \"version\": " + JSON.stringify(reference) + ", \"commit\": " + JSON.stringify(commit) + ", \"global\": " + (shared ? "true" : "false") + (indirect ? ", \"indirect\": true" : "") + " }";
   text = edited(setMember(text, memberObject(text, root, "dependencies"), name, entry), configFile);
