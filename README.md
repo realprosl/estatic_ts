@@ -742,6 +742,22 @@ await socket.value().write("hola"); socket.value().end(); servidor.close();
   en milisegundos; por defecto, sin límite práctico. Solo los programas que lo
   importan enlazan OpenSSL.
 
+## `estatic:crypto`
+
+```ts
+import { randomBytes, sha256, hmacSha256, aesGcmEncrypt, aesGcmDecrypt, toHex } from "estatic:crypto";
+const clave = randomBytes(32);
+const iv = randomBytes(12);                          // uno distinto cada vez
+const cerrado = aesGcmEncrypt(clave, iv, "hola");    // Result<string, string>
+const abierto = aesGcmDecrypt(clave, iv, cerrado.value());  // error si lo han tocado
+print(toHex(sha256("abc")));
+```
+
+- Los datos binarios van en `string`, que son bytes. `toHex`, `toBase64` y sus inversas los
+  convierten; `fromBytes([0, 255])` hace un string con esos bytes.
+- Hashes y HMAC (md5, sha1, sha256, sha384, sha512), HKDF, PBKDF2, AES-GCM/CBC/CTR, X25519, Ed25519
+  y XEdDSA (las firmas del protocolo Signal). Es OpenSSL, que solo se enlaza si se importa.
+
 ## `estatic:child_process` y `estatic:terminal`
 
 ```ts

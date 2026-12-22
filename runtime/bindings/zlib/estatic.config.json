@@ -2,8 +2,8 @@
   "name": "zlib",
   "native": {
     "sources": ["native/*.c"],
-    "includeDirs": ["native"],
+    "includeDirs": ["native", "../../../build/libs/zlib/include"],
     "cflags": ["-O2"],
-    "linkLibraries": ["z"]
+    "build": { "command": "sh ../library.sh z zlib", "outputs": [".estatic-build/libz.a"] }
   }
 }

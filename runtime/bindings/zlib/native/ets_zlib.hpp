@@ -3,6 +3,7 @@
 #include <string>
 #include <cstdio>
 #include <cstdlib>
+#include "runtime/ets_result.hpp"
 #include "ets_zlib.h"
 
 namespace estatic_zlib {
@@ -24,5 +25,14 @@ inline std::string inflate(const std::string& data, double expected) {
     const size_t written = ets_zlib_inflate(bytes(data), data.size(), reinterpret_cast<unsigned char*>(out.data()), out.size());
     if (written == 0) { std::fprintf(stderr, "zlib: inflate falló (datos corruptos o tamaño incorrecto)\n"); std::exit(1); }
     out.resize(written); return out;
+}
+inline ets::Result<std::string> inflateAll(const std::string& data, double limit) {
+    struct State { std::string out; size_t limit; } state{{}, limit > 0 ? static_cast<size_t>(limit) : 0};
+    const int done = ets_zlib_inflate_all(bytes(data), data.size(), [](void* raw, const unsigned char* chunk, size_t size) -> int {
+        State& s = *static_cast<State*>(raw); if (size > s.limit - s.out.size()) return 0;
+        s.out.append(reinterpret_cast<const char*>(chunk), size); return 1;
+    }, &state);
+    if (done == 1) return ets::Result<std::string>::success(std::move(state.out));
+    return ets::Result<std::string>::failure(done < 0 ? "zlib: el resultado pasa del límite" : "zlib: datos corruptos o incompletos");
 }
 }

@@ -1,0 +1,10 @@
+{
+  "name": "crypto",
+  "native": {
+    "sources": ["native/*.c"],
+    "includeDirs": ["native", "../../../build/libs/openssl/include"],
+    "cflags": ["-O2"],
+    "build": { "command": "sh ../library.sh crypto openssl", "outputs": [".estatic-build/libcrypto.a"] },
+    "linkLibraries": ["dl", "pthread"]
+  }
+}

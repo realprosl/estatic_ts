@@ -645,6 +645,35 @@ declare module "estatic:worker_threads" {
   export function fail(error: Error): void;
 }
 
+declare module "estatic:crypto" {
+  export function randomBytes(size: number): string;
+  export function hash(algorithm: "md5" | "sha1" | "sha256" | "sha384" | "sha512", data: string): string;
+  export function hmac(algorithm: "md5" | "sha1" | "sha256" | "sha384" | "sha512", key: string, data: string): string;
+  export function sha256(data: string): string;
+  export function sha512(data: string): string;
+  export function hmacSha256(key: string, data: string): string;
+  export function hkdfSha256(secret: string, salt: string, info: string, length: number): string;
+  export function pbkdf2Sha256(password: string, salt: string, iterations: number, length: number): string;
+  export function timingSafeEqual(a: string, b: string): boolean;
+  export function aesGcmEncrypt(key: string, iv: string, data: string, aad?: string): Result<string, string>;
+  export function aesGcmDecrypt(key: string, iv: string, data: string, aad?: string): Result<string, string>;
+  export function aesCbcEncrypt(key: string, iv: string, data: string): Result<string, string>;
+  export function aesCbcDecrypt(key: string, iv: string, data: string): Result<string, string>;
+  export function aesCtr(key: string, iv: string, data: string): Result<string, string>;
+  export function x25519PublicKey(privateKey: string): Result<string, string>;
+  export function x25519(privateKey: string, publicKey: string): Result<string, string>;
+  export function ed25519PublicKey(privateKey: string): Result<string, string>;
+  export function ed25519Sign(privateKey: string, data: string): Result<string, string>;
+  export function ed25519Verify(publicKey: string, data: string, signature: string): boolean;
+  export function xeddsaSign(privateKey: string, data: string): Result<string, string>;
+  export function xeddsaVerify(publicKey: string, data: string, signature: string): boolean;
+  export function toHex(data: string): string;
+  export function fromHex(text: string): Result<string, string>;
+  export function toBase64(data: string): string;
+  export function fromBase64(text: string): Result<string, string>;
+  export function fromBytes(values: number[]): string;
+}
+
 declare module "estatic:dynlib" {
   export function openLibrary(path: string): Result<number, string>;
   export function closeLibrary(handle: number): boolean;
@@ -660,4 +689,5 @@ declare module "estatic:zlib" {
   export function version(): string;
   export function deflate(data: string, level: number): string;
   export function inflate(data: string, size: number): string;
+  export function inflateAll(data: string, limit?: number): Result<string, string>;
 }

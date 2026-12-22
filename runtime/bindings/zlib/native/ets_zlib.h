@@ -11,6 +11,9 @@ const char* ets_zlib_version(void);
 size_t ets_zlib_deflate(const unsigned char* data, size_t length, unsigned char* out, size_t capacity, int level);
 size_t ets_zlib_inflate(const unsigned char* data, size_t length, unsigned char* out, size_t capacity);
 size_t ets_zlib_bound(size_t length);
+// Descomprime sin saber el tamaño, llamando a sink con cada trozo; sink devuelve 0 para
+// parar. Devuelve 1 si el flujo está completo, 0 si está dañado y -1 si paró sink.
+int ets_zlib_inflate_all(const unsigned char* data, size_t length, int (*sink)(void* state, const unsigned char* chunk, size_t size), void* state);
 #ifdef __cplusplus
 }
 #endif
