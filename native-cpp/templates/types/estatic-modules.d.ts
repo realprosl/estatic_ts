@@ -419,6 +419,7 @@ declare module "estatic:net" {
   readUntil(maxBytes: number, timeout: number, token: CancellationToken): Promise<Result<string, Error>>;
   writeUntil(data: string, timeout: number, token: CancellationToken): Promise<Result<number, Error>>;
   end(): void;
+  destroy(): void;
   }
   export class Server {
   listener: TcpListener;
@@ -429,6 +430,7 @@ declare module "estatic:net" {
   }
   export function listen(port: number, host?: string): Result<Server, Error>;
   export function connect(port: number, host?: string): Promise<Result<Socket, Error>>;
+  export function connectUntil(port: number, host: string, timeout: number): Promise<Result<Socket, Error>>;
   export default class net {
   static listen(port: number, host?: string): Result<Server, Error>;
   static connect(port: number, host?: string): Promise<Result<Socket, Error>>;
@@ -586,12 +588,23 @@ declare module "estatic:terminal" {
 
 declare module "estatic:tls" {
   export interface TlsOptions { cert: string; key: string }
+  export interface TlsConnectOptions {
+    
+    ca?: string;
+    
+    servername?: string;
+    
+    rejectUnauthorized?: boolean;
+    
+    timeout?: number;
+  }
   export class TlsSocket {
   connection: TlsConnection;
   constructor(connection: TlsConnection);
   read(maxBytes?: number, timeout?: number): Promise<Result<string, Error>>;
   write(data: string, timeout?: number): Promise<Result<number, Error>>;
   end(): void;
+  destroy(): void;
   }
   export class TlsServer {
   context: TlsContext;
@@ -602,9 +615,59 @@ declare module "estatic:tls" {
   close(): void;
   }
   export function createServer(options: TlsOptions): Result<TlsServer, Error>;
+  export function connect(port: number, host: string, options?: TlsConnectOptions): Promise<Result<TlsSocket, Error>>;
   export default class tls {
   static createServer(options: TlsOptions): Result<TlsServer, Error>;
+  static connect(port: number, host: string, options?: TlsConnectOptions): Promise<Result<TlsSocket, Error>>;
   }
+}
+
+declare module "estatic:websocket" {
+  export interface WebSocketOptions {
+    
+    headers?: Record<string, string>;
+    
+    timeout?: number;
+    
+    maxMessage?: number;
+    
+    ca?: string;
+    rejectUnauthorized?: boolean;
+  }
+  export interface WebSocketMessage { data: string; binary: boolean }
+  export class WebSocketConnection {
+  plain: Optional<Socket>;
+  secure: Optional<TlsSocket>;
+  input: string;
+  output: string;
+  writing: boolean;
+  maxMessage: number;
+  parts: string;
+  partsBinary: boolean;
+  partial: boolean;
+  closeSent: boolean;
+  finished: boolean;
+  code: number;
+  reason: string;
+  constructor();
+  }
+  export class WebSocket {
+  connection: rc<WebSocketConnection>;
+  constructor(connection: rc<WebSocketConnection>);
+  send(text: string): Promise<Result<boolean, Error>>;
+  sendBytes(data: string): Promise<Result<boolean, Error>>;
+  /** Siguiente mensaje. Si se agota el plazo da error, pero la conexión sigue abierta. */
+  receive(timeout?: number): Promise<Result<WebSocketMessage, Error>>;
+  /** Se despide y corta. */
+  close(code?: number, reason?: string): Promise<void>;
+  /** Corta sin despedirse: quien espera en receive recibe un error. */
+  destroy(): void;
+  isOpen(): boolean;
+  /** 0 mientras está abierta. */
+  closeCode(): number;
+  closeReason(): string;
+  }
+  export function connect(url: string, options?: WebSocketOptions): Promise<Result<WebSocket, Error>>;
 }
 
 declare module "estatic:worker_threads" {

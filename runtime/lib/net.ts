@@ -20,6 +20,8 @@ import { Error, BaseError } from "../prelude/error";
 @cpp_native("ets::acceptTcpUntil") function nativeAcceptUntil(listener: TcpListener, timeout: number, token: CancellationToken): Promise<Result<TcpConnection, string>>;
 @cpp_native("ets::readTcpUntil") function nativeReadUntil(connection: TcpConnection, bytes: number, timeout: number, token: CancellationToken): Promise<Result<string, string>>;
 @cpp_native("ets::writeTcpUntil") function nativeWriteUntil(connection: TcpConnection, data: string, timeout: number, token: CancellationToken): Promise<Result<number, string>>;
+@cpp_native("ets_net_lib::connectUntil") function nativeConnectUntil(port: number, host: string, timeout: number): Promise<Result<TcpConnection, string>>;
+@cpp_native("ets_net_lib::shutdown") function nativeShutdown(connection: TcpConnection): void;
 @cpp_native("ets_net_lib::closeListener") function nativeCloseListener(listener: TcpListener): void;
 @cpp_native("ets_net_lib::closeConnection") function nativeCloseConnection(connection: TcpConnection): void;
 
@@ -68,6 +70,8 @@ export class Socket {
   readUntil(maxBytes: number, timeout: number, token: CancellationToken): Promise<Result<string, Error>> { return socketReadUntil(this.connection, maxBytes, timeout, token); }
   writeUntil(data: string, timeout: number, token: CancellationToken): Promise<Result<number, Error>> { return socketWriteUntil(this.connection, data, timeout, token); }
   end(): void { nativeCloseConnection(this.connection); }
+  // Corta la conexión aunque haya una lectura en marcha, que termina con "" o un error.
+  destroy(): void { nativeShutdown(this.connection); }
 }
 
 export class Server {
@@ -86,6 +90,13 @@ export function listen(port: number, host: string = "0.0.0.0"): Result<Server, E
 
 export async function connect(port: number, host: string = "127.0.0.1"): Promise<Result<Socket, Error>> {
   const r: Result<TcpConnection, string> = await nativeConnect(port, host);
+  if (r.isOk()) return resultOk<Socket, Error>(new Socket(r.value()));
+  return resultErr<Socket, Error>(new BaseError(r.error()));
+}
+
+// connect con un plazo en milisegundos.
+export async function connectUntil(port: number, host: string, timeout: number): Promise<Result<Socket, Error>> {
+  const r: Result<TcpConnection, string> = await nativeConnectUntil(port, host, timeout);
   if (r.isOk()) return resultOk<Socket, Error>(new Socket(r.value()));
   return resultErr<Socket, Error>(new BaseError(r.error()));
 }

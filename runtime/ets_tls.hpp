@@ -54,6 +54,14 @@ ETS_API Result<TlsContext> createTlsServer(const std::string& certificatePath, c
 
 ETS_API Task<Result<TlsConnection>> acceptTls(TcpListener listener, TlsContext context, double timeoutMilliseconds, CancellationToken token);
 
+// Contexto de cliente. certificates: fichero PEM con las autoridades en las que
+// confiar ("" = las del sistema). verify = false acepta cualquier certificado.
+ETS_API Result<TlsContext> createTlsClient(const std::string& certificates, bool verify);
+
+// Handshake de cliente sobre una conexión TCP abierta: envía serverName (SNI) y,
+// si el contexto verifica, comprueba que el certificado es de ese nombre o IP.
+ETS_API Task<Result<TlsConnection>> connectTls(TcpConnection connection, TlsContext context, std::string serverName, double timeoutMilliseconds, CancellationToken token);
+
 ETS_API Task<Result<std::string>> readTls(TlsConnection connection, double requestedBytes, double timeoutMilliseconds, CancellationToken token);
 
 ETS_API Task<Result<double>> writeTls(TlsConnection connection, std::string data, double timeoutMilliseconds, CancellationToken token);
