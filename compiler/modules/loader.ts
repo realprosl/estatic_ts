@@ -1,7 +1,7 @@
 import { catalogArg, catalogVariant, SourceDiagnostic, SourceResult, quoteSource, formatSource, formatDiagnostic } from "../diag/index";
 import { normalizePath, pathDirectory } from "estatic:path";
 import { progressDetail, canonicalFile, readSnapshot, environment } from "../platform/index";
-import { AttributeKind, NodeKind, EdgeRole, nodeKindName, ParserToken, AstNode, ParseResult, copyNode } from "../parser/index";
+import { AttributeKind, NodeKind, EdgeRole, nodeKindName, ParserToken, AstNode, AstEdge, ParseResult, copyNode } from "../parser/index";
 import { SyntaxCache, CachedSource, FileRecord } from "./syntax-cache";
 
 export class PathAlias {
@@ -125,9 +125,20 @@ export function resolveRequest(file: string, specifier: string, options: LoaderO
 // #155: --stdin-file: el contenido del editor sustituye al fichero del disco.
 let overrideFile: string = ""; let overrideText: string = "";
 export function setSourceOverride(file: string, text: string): void { overrideFile = file; overrideText = text; }
+// import v from "./datos.json": un módulo cuyo export default es el JSON, con el tipo de su contenido.
+function readData(file: string, text: string, snapshot: string[], graph: ref<ModuleGraph>, cache: ref<SyntaxCache>): LoadedFile {
+  let quoted: string = "";
+  for (let at: number = 0; at < text.length; at = at + 1) {
+    const c: string = text.charAt(at); if (c == "\n") quoted = quoted + "\\n"; else if (c == "\r") quoted = quoted + "\\r"; else if (c == "\"" || c == "\\") quoted = quoted + "\\" + c; else quoted = quoted + c;
+  }
+  const source: string = "import JSON from \"estatic:json\"; const __data = JSON.parse(\"" + quoted + "\").value(); export default __data;";
+  const cached: rc<CachedSource> = cache.getOrParseModule(file, source, snapshot[3]);
+  for (const diagnostic of cached.result.diagnostics) graph.diagnostics.push(new SourceDiagnostic("loader", "El fichero no es un JSON válido: " + diagnostic.message, file, originToken()));
+  return new LoadedFile(file, cached);
+}
 export function readModule(file: string, graph: ref<ModuleGraph>, cache: ref<SyntaxCache>): LoadedFile {
     const snapshot: string[] = file != "" && file == overrideFile ? [overrideText, "", "stdin", "stdin"] : readSnapshot(file); const source: string = snapshot[0];
-    const error: string = snapshot[1]; const before: string = snapshot[2];
+    const error: string = snapshot[1]; if (file.endsWith(".json") && error == "") return readData(file, source, snapshot, graph, cache); const before: string = snapshot[2];
     if (error != "") {
       graph.diagnostics.push(new SourceDiagnostic("loader", error, file, originToken()));
       // No failed I/O or partial read may enter the syntax cache.
@@ -213,6 +224,57 @@ function linkWorkers(graph: ref<ModuleGraph>, calls: constRef<WorkerCall[]>): vo
     literal.kind = NodeKind.LiteralExpression; literal.attributes = []; literal.attr(AttributeKind.LiteralType, "string"); literal.attr(AttributeKind.Value, workerPrefix() + call.file);
   }
 }
+// Lo que un módulo exporta como valor: funciones, constantes y lo que reexporta de otros.
+function exportedValues(graph: constRef<ModuleGraph>, module: number, seen: number[]): string[] {
+  let names: string[] = []; if (seen.includes(module) || graph.modules[module].cached.result.ast.root < 0) return names; let visited: number[] = seen; visited.push(module);
+  const nodes: constRef<rc<AstNode>[]> = graph.modules[module].cached.result.ast.nodes; let repeated: string[] = []; let values: string[] = [];
+  for (const edge of nodes[graph.modules[module].cached.result.ast.root].edges) if (edge.role == EdgeRole.Statements) {
+    const node: rc<AstNode> = nodes[edge.node]; const name: string = node.get(AttributeKind.Name);
+    if (node.kind != NodeKind.FunctionDeclaration && node.kind != NodeKind.VariableDeclaration) continue;
+    // Una función genérica o con sobrecargas no es un valor.
+    if (values.includes(name) || childrenOf(node, EdgeRole.TypeParameters).length > 0) repeated.push(name); values.push(name);
+    if (node.get(AttributeKind.Exported) == "true" && name != "") names.push(name);
+  }
+  for (const edge of nodes[graph.modules[module].cached.result.ast.root].edges) if (edge.role == EdgeRole.Statements) {
+    const node: rc<AstNode> = nodes[edge.node]; if (node.kind == NodeKind.ExportDefaultDeclaration) { continue; }
+    if (node.kind != NodeKind.ExportNamedDeclaration && node.kind != NodeKind.ExportAllDeclaration) continue;
+    let from: string[] = values;
+    if (node.get(AttributeKind.Source) != "") {
+      from = []; for (const request of graph.modules[module].requests) if (request.node == edge.node) for (let m: number = 0; m < graph.modules.length; m = m + 1) if (graph.modules[m].file == request.dependency) from = exportedValues(graph, m, visited);
+      if (node.kind == NodeKind.ExportAllDeclaration) { for (const name of from) if (!names.includes(name)) names.push(name); continue; }
+    }
+    for (const item of childrenOf(node, EdgeRole.Specifiers)) if (nodes[item].get(AttributeKind.TypeOnly) != "true" && from.includes(nodes[item].get(AttributeKind.Name))) names.push(nodes[item].get(AttributeKind.Alias) == "" ? nodes[item].get(AttributeKind.Name) : nodes[item].get(AttributeKind.Alias));
+  }
+  let kept: string[] = []; for (const name of names) if (!repeated.includes(name) && !kept.includes(name) && name != "default") kept.push(name); return kept;
+}
+// import("./x") como valor: el objeto con los exports de x, ahora que se conoce el módulo.
+function appendNode(graph: ref<ModuleGraph>, module: number, kind: NodeKind, token: rc<ParserToken>): number {
+  const node: rc<AstNode> = new AstNode(kind, token, token); graph.modules[module].cached.result.ast.nodes.push(node); return graph.modules[module].cached.result.ast.nodes.length - 1;
+}
+function linkImports(graph: ref<ModuleGraph>): void {
+  for (let m: number = 0; m < graph.modules.length; m = m + 1) {
+    let locals: string[] = []; let names: string[][] = [];
+    for (const request of graph.modules[m].requests) for (const item of childrenOf(graph.modules[m].cached.result.ast.nodes[request.node], EdgeRole.Specifiers)) {
+      const local: string = graph.modules[m].cached.result.ast.nodes[item].get(AttributeKind.Local); if (!local.startsWith("__import")) continue;
+      for (let d: number = 0; d < graph.modules.length; d = d + 1) if (graph.modules[d].file == request.dependency) { locals.push(local); names.push(exportedValues(graph, d, [])); }
+    }
+    if (locals.length == 0) continue; claimGraph(graph); ownModule(graph, m); const count: number = graph.modules[m].cached.result.ast.nodes.length;
+    for (let id: number = 0; id < count; id = id + 1) if (graph.modules[m].cached.result.ast.nodes[id].get(AttributeKind.Form) == "module" && childrenOf(graph.modules[m].cached.result.ast.nodes[id], EdgeRole.Properties).length == 0 && childrenOf(graph.modules[m].cached.result.ast.nodes[id], EdgeRole.Fields).length == 0) {
+      const literal: boolean = graph.modules[m].cached.result.ast.nodes[id].kind == NodeKind.ObjectLiteralExpression; ownNode(graph, m, id);
+      const owner: rc<AstNode> = graph.modules[m].cached.result.ast.nodes[id]; const local: string = literal ? owner.get(AttributeKind.Underlying) : owner.get(AttributeKind.Name).slice(8, owner.get(AttributeKind.Name).length);
+      const at: number = locals.indexOf(local); if (at < 0) continue; const token: rc<ParserToken> = owner.start;
+      for (const name of names[at]) {
+        const object: number = appendNode(graph, m, NodeKind.IdentifierExpression, token); graph.modules[m].cached.result.ast.nodes[object].attr(AttributeKind.Name, local);
+        const member: number = appendNode(graph, m, NodeKind.MemberExpression, token); graph.modules[m].cached.result.ast.nodes[member].attr(AttributeKind.Optional, "false"); graph.modules[m].cached.result.ast.nodes[member].attr(AttributeKind.Member, name);
+        graph.modules[m].cached.result.ast.nodes[member].edges.push(new AstEdge(EdgeRole.Object, object));
+        const field: number = appendNode(graph, m, literal ? NodeKind.ObjectProperty : NodeKind.InterfaceField, token);
+        if (literal) { graph.modules[m].cached.result.ast.nodes[field].attr(AttributeKind.Key, name); graph.modules[m].cached.result.ast.nodes[field].edges.push(new AstEdge(EdgeRole.Value, member)); }
+        else { graph.modules[m].cached.result.ast.nodes[field].attr(AttributeKind.Name, name); graph.modules[m].cached.result.ast.nodes[field].attr(AttributeKind.Type, "$typeof$" + local + "." + name); graph.modules[m].cached.result.ast.nodes[field].attr(AttributeKind.Optional, "false"); }
+        owner.edges.push(new AstEdge(literal ? EdgeRole.Properties : EdgeRole.Fields, field));
+      }
+    }
+  }
+}
 export function workerPrefix(): string { return "estatic:worker:"; }
 export class ModuleLoader {
   options: LoaderOptions; cache: SyntaxCache;
@@ -287,7 +349,7 @@ export class ModuleLoader {
       const prelude: string[] = graph.prelude;  // copia pequeña: el bucle no puede prestar graph mientras se escribe
       for (const file of prelude) if (!graph.modules[m].dependencies.includes(file)) graph.modules[m].dependencies.push(file);
     }
-    linkWorkers(graph, workerStarts);
+    linkWorkers(graph, workerStarts); linkImports(graph);
     graph.hits = cache.hits; graph.misses = cache.misses; graph.writes = cache.writes;
     graph.success = graph.diagnostics.length == 0; this.cache = cache; return graph;
   }

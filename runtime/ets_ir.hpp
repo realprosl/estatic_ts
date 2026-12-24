@@ -10,6 +10,7 @@
 #include <limits>
 #include <cmath>
 #include <cstdlib>
+#include <cstdio>
 #include <cstddef>
 #if defined(__SSE2__) && defined(__x86_64__)
 #include <emmintrin.h>
@@ -101,6 +102,11 @@ template<class T> struct View {
     auto take() const { return std::move(*pointer); }
     void drop() const noexcept {}
 };
+// valor! sobre un T | undefined vacío: dice dónde y termina.
+inline bool required(bool present, const char* message) {
+  if (!present) { std::fflush(stdout); std::fprintf(stderr, "%s\n", message); std::exit(1); }
+  return present;
+}
 template<class T> View<T> view(T& value) { return {std::addressof(value)}; }
 template<class T> T& read(T& value) { return value; }
 template<class T> const T& read(const T* value) { return *value; }

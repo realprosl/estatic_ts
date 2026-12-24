@@ -77,7 +77,7 @@ for (const [name,files,path] of [
   const f=fixture(files);const g=run(f,[],1);assert.equal(g.diagnostics.length,1);assert.equal(g.diagnostics[0].message,"Ciclo de imports: "+path.map(p=>join(f.directory,p)).join(" -> "));assert.deepEqual(stable(run(f,[],1)),stable(g));
 });
 test("native graph: lexical/syntax errors preserve file and recover other modules",()=>{
-  const f=fixture({"main.ets":'import "./lex"; import "./syntax"; import "./ok";',"lex.ets":"$;","syntax.ets":"const x=;","ok.ets":"const ok=1;"});
+  const f=fixture({"main.ets":'import "./lex"; import "./syntax"; import "./ok";',"lex.ets":"#;","syntax.ets":"const x=;","ok.ets":"const ok=1;"});
   const g=run(f,[],1);assert.deepEqual(g.diagnostics.map((d:any)=>[d.phase,basename(d.file)]),[["lexer","lex.ets"],["parser","syntax.ets"]]);
   assert.equal(g.modules.length,4);assert.equal(readdirSync(f.cache).length,2);const warm=run(f,[],1);assert.equal(warm.cache.hits,2);assert.equal(warm.cache.misses,2);assert.deepEqual(stable(warm),stable(g));
 });

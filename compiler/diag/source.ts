@@ -1,6 +1,6 @@
 // A per-source bridge. No filesystem access, module resolution or shared state.
 import { tokenizeExpanded, LexerToken, LexerDiagnostic, LexerResult } from "../lexer/index";
-import { AstNode, ParserToken, ParseResult, parseTokens, formatAst } from "../parser/index";
+import { AttributeKind, AstNode, ParserToken, ParseResult, parseTokens, formatAst } from "../parser/index";
 
 export class SourceDiagnostic {
   phase: string; code: string; severity: string; message: string; file: string; token: rc<ParserToken>; endToken: rc<ParserToken>;
@@ -46,6 +46,8 @@ export function parseSource(source: string, file: string = "<input>"): SourceRes
   let ast: ParseResult = new ParseResult(-1, [], []);
   if (parsed) {
     ast = parseTokens(tokens);
+    // import.meta.url: file:// y la ruta de este fichero.
+    for (let at: number = 0; at < ast.nodes.length; at = at + 1) if (ast.nodes[at].get(AttributeKind.Form) == "import.meta.url") for (let k: number = 0; k < ast.nodes[at].attributes.length; k = k + 1) if (ast.nodes[at].attributes[k].name == AttributeKind.Value) ast.nodes[at].attributes[k].value = "file://" + file;
     for (const diagnostic of ast.diagnostics) diagnostics.push(new SourceDiagnostic("parser", diagnostic.message, file, diagnostic.token));
   }
   return new SourceResult(file, tokens, ast, diagnostics, parsed);
