@@ -78,7 +78,7 @@ for(const source of ['const s="🙂"; #;','"unterminated','/* unterminated','`�
   test(`bootstrap frontend lexical diagnostics retain file and stop before parsing: ${source}`,()=>{
     const result=native(source,"dir/lexical.ets");assert.equal(result.parsed,false);assert.equal(result.success,false);assert.equal(result.ast.root,-1);assert.deepEqual(result.ast.nodes,[]);
     assert.ok(result.diagnostics.length>0);assert.ok(result.diagnostics.every(d=>d.phase==="lexer"&&d.file==="dir/lexical.ets"));
-    const dollar=source.lastIndexOf('$');
+    const dollar=source.lastIndexOf('#');
     if(dollar>=0) assert.ok(result.diagnostics.some(d=>d.span.start.offset===dollar&&d.span.end.offset===dollar+1));
   });
 test("bootstrap frontend interpolation diagnostics have absolute UTF-16 lines and columns",()=>{
@@ -119,7 +119,7 @@ test('frontend diagnostics share a versioned contract and preserve UTF-16 ranges
  const source='const text="🙂";\r\n#;';const g=native(source,'unicode.ets');
  const d=g.diagnostics.find((d:any)=>d.phase==='lexer');assert.ok(d);
  assert.equal(d.code,'LEXER_ERROR');assert.equal(d.generated,null);
- assert.deepEqual(d.span,{start:{offset:source.indexOf('$'),line:2,column:1},end:{offset:source.indexOf('$')+1,line:2,column:2}});
+ assert.deepEqual(d.span,{start:{offset:source.indexOf('#'),line:2,column:1},end:{offset:source.indexOf('#')+1,line:2,column:2}});
 });
 test('frontend parser diagnostics use the same schema as lexical diagnostics',()=>{
  const g=native('const n=;','parse.ets');assert.ok(g.diagnostics.length);
