@@ -20,5 +20,23 @@ class Contador {
 }
 ```
 
+Tampoco se puede guardar en un campo del propio objeto una closure que use `this`, ni
+con `this.f = ...` ni con `this.lista.push(...)`: apuntaría al objeto con el que se creó,
+no a sus copias. Recibe el objeto como argumento:
+
+```ts
+class Boton {
+  texto: string;
+  alPulsar: (self: ref<Boton>) => void;
+  constructor(texto: string) {
+    this.texto = texto;
+    this.alPulsar = (self: ref<Boton>): void => { print(self.texto); };
+  }
+}
+let b = new Boton("ok");
+b.alPulsar(ref(b));
+```
+
 La comprobación de escape es parcial: cubre retornos de funciones y de arrays de
-funciones, no todos los campos, contenedores o callbacks retenidos.
+funciones y los campos de `this` y de parámetros `ref<T>`/`rc<T>`, no todos los
+contenedores o callbacks retenidos.

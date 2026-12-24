@@ -25,7 +25,10 @@ ETS_API std::string failure(const char* operation, const std::string& path, cons
 }
 ETS_API ets::Result<bool> mkdirSync(const std::string& path, bool recursive) {
     std::error_code error;
-    if (recursive) fsys::create_directories(path, error); else fsys::create_directory(path, error);
+    if (recursive) fsys::create_directories(path, error);
+    // Sin recursive, que ya exista es un error, como en Node (EEXIST). Lo dice el valor
+    // devuelto, no `error`; así mkdir sirve de bloqueo entre procesos (#526).
+    else if (!fsys::create_directory(path, error) && !error) error = std::make_error_code(std::errc::file_exists);
     if (error) return ets::err<bool>(failure("mkdir", path, error));
     return ets::ok(true);
 }
