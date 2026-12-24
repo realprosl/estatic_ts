@@ -99,6 +99,7 @@ template<class T> struct View {
         else { std::destroy_at(pointer); std::construct_at(pointer, std::forward<U>(value)); }
     }
     auto take() const { return std::move(*pointer); }
+    void drop() const noexcept {}
 };
 template<class T> View<T> view(T& value) { return {std::addressof(value)}; }
 template<class T> T& read(T& value) { return value; }
@@ -203,7 +204,13 @@ template<class T> T divide(T a, T b) {
     }
     return a/b;
 }
-template<class T> T remainder(T a, T b) {
+// Un resto cero lleva el signo del dividendo, como en JavaScript (-14 % 7 es -0).
+#if defined(__GNUC__)
+#define ETS_IR_INLINE [[gnu::always_inline]] inline
+#else
+#define ETS_IR_INLINE inline
+#endif
+template<class T> ETS_IR_INLINE T remainder(T a, T b) {
     if constexpr(std::is_integral_v<T>) {
         if (!b) std::abort();
         if constexpr(std::is_signed_v<T>) if(a==std::numeric_limits<T>::min() && b==T(-1)) return 0;
@@ -211,8 +218,8 @@ template<class T> T remainder(T a, T b) {
     } else {
         // Atajo exacto (#285): con dos enteros de |x| <= 2^53 (lo habitual en
         // `i % n`) el resto entero coincide con fmod y es ~10 veces más rápido.
-        // Como en JavaScript, un resto cero lleva el signo del dividendo (-14 % 7
-        // es -0). NaN, infinitos, fracciones y divisor 0 siguen por fmod.
+        // Siempre integrado: con `n` constante no queda ninguna división.
+        // NaN, infinitos, fracciones y divisor 0 siguen por fmod.
         constexpr T limit = T(9007199254740992.0);
         if (a >= -limit && a <= limit && b >= -limit && b <= limit) {
             const long long ia = static_cast<long long>(a), ib = static_cast<long long>(b);
