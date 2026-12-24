@@ -77,7 +77,6 @@ implementación: se mantienen aunque el resto de TypeScript se incorpore.
 - Un valor por defecto al desestructurar un campo que el literal no tiene
   (`const { a, b = 2 } = { a: 1 }`) da error; anota el tipo del objeto.
 - El spread que añade campos necesita el tipo anotado.
-- Dos funciones con la misma firma no se diagnostican en la declaración.
 
 ### Memoria y closures
 

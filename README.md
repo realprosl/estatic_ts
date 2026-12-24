@@ -1161,7 +1161,7 @@ logAll("mixed: ", 10, true);
 logAll<number, string>(7, " explicit");
 ```
 
-Una función puede tener varias declaraciones con el mismo nombre si sus parámetros forman firmas distintas; el tipo de retorno no basta para sobrecargar. Las firmas concretas tienen prioridad sobre las genéricas y el compilador informa cuando no hay coincidencia o la llamada es ambigua. La sintaxis `<...T>` declara un pack de tipos y `...values: T` su parámetro rest, que debe ser el último. En C++ se generan `template <typename... T>` y `T... values`; al usar el pack como argumento se emite `values...`.
+Una función puede tener varias declaraciones con el mismo nombre si sus parámetros forman firmas distintas; el tipo de retorno no basta para sobrecargar. Las firmas concretas tienen prioridad sobre las genéricas y el compilador informa cuando dos declaraciones tienen los mismos parámetros, cuando no hay coincidencia o cuando la llamada es ambigua. La sintaxis `<...T>` declara un pack de tipos y `...values: T` su parámetro rest, que debe ser el último. En C++ se generan `template <typename... T>` y `T... values`; al usar el pack como argumento se emite `values...`.
 
 Los métodos también se pueden sobrecargar.
 
