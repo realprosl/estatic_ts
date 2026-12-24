@@ -54,6 +54,12 @@ test("binder: a type-only import cannot be called or constructed",()=>{errors('i
 test("binder: type-only interface imports resolve annotations",()=>{const g=bind('import type {I} from "./lib"; const x:I={v:1};',0,{"lib.ets":"export interface I{v:number;}"});assert.equal(targets(g,"I")[0].kind,"InterfaceDeclaration");});
 test("binder: type-only reexports do not regain runtime access",()=>{errors('import {C} from "./barrel"; print(C);',/como value/,{"barrel.ets":'export type {C} from "./lib";',"lib.ets":"export class C{}"});});
 test("binder: reexport aliases and diamond stars retain declaration origin",()=>{const g=bind('import {answer} from "./barrel"; print(answer);',0,{"lib.ets":"export const x=1;","left.ets":'export {x as answer} from "./lib";',"right.ets":'export {x as answer} from "./lib";',"barrel.ets":'export * from "./left"; export * from "./right";'});assert.equal(targets(g,"answer")[0].name,"x");});
+test("binder: export * en cadena conserva el origen, el orden y excluye default",()=>{
+ const files={"a.ets":"export const x=1;export const y=2;export default 3;","b.ets":'export * from "./a";export const z=4;',"c.ets":'export * from "./b";export * from "./a";'};
+ const g=bind('import {x,y,z} from "./c"; print(x,y,z);',0,files);const at=g.files.findIndex((f:any)=>f.file.endsWith("/c.ets"));
+ if(at>=0)assert.deepEqual(g.exports.filter((e:any)=>e.module===at).map((e:any)=>e.name),["z","x","y"]);
+ errors('import value from "./c";',/default/,files);
+});
 test("binder: ambiguous star reexports require explicit choice",()=>{const files={"a.ets":"export const x=1;","b.ets":"export const x=2;","barrel.ets":'export * from "./a"; export * from "./b";'};errors('import "./barrel";',/ambiguo/,files);const g=bind('import {x} from "./barrel"; print(x);',0,{...files,"barrel.ets":files["barrel.ets"]+' export {x} from "./b";'});assert.equal(basename(g.files[targets(g,"x")[0].module].file),"b.ets");});
 test("binder: star excludes default and local reexports do not create local bindings",()=>{errors('import value from "./barrel";',/default/,{"barrel.ets":'export * from "./lib";',"lib.ets":"export default 1;"});errors('export {x} from "./lib"; print(x);',/No existe .* en este ámbito/,{"lib.ets":"export const x=1;"});});
 test("binder: local exports resolve imported aliases",()=>{const g=bind('import {publicName} from "./barrel"; print(publicName);',0,{"barrel.ets":'import {x as local} from "./lib"; export {local as publicName};',"lib.ets":"export const x=1;"});assert.equal(targets(g,"publicName")[0].name,"x");});

@@ -55,6 +55,32 @@ template<class T> struct Slot {
     void drop() noexcept { value.reset(); }
     bool operator==(const Slot&) const = default;
 };
+// Un tipo trivial: escalares, punteros y structs de ellos.
+template<class T> inline constexpr bool plain_storage = std::is_trivially_copyable_v<T> && std::is_trivially_destructible_v<T> && std::is_default_constructible_v<T> && std::is_copy_assignable_v<T>;
+// Variable o temporal de una función. El verificador del IR garantiza que se escribe antes
+// de leerse, así que un tipo trivial se guarda tal cual: sin la marca de std::optional ni
+// sus comprobaciones.
+template<class T, bool = plain_storage<T>> struct Local : Slot<T> {};
+template<class T> struct Local<T, true> {
+    T value;
+    T& get() { return value; }
+    const T& get() const { return value; }
+    template<class U> void set(U&& next) { T fresh(std::forward<U>(next)); value = fresh; }
+    T take() { return value; }
+    void drop() noexcept {}
+};
+// Campo de una clase o interfaz. Lo mismo: el checker exige que todos los campos se
+// inicialicen, y una clase de escalares ocupa lo que en C++.
+template<class T, bool = plain_storage<T>> struct Field : Slot<T> { bool operator==(const Field&) const = default; };
+template<class T> struct Field<T, true> {
+    T value{};
+    T& get() { return value; }
+    const T& get() const { return value; }
+    template<class U> void set(U&& next) { T fresh(std::forward<U>(next)); value = fresh; }
+    T take() { return value; }
+    void drop() noexcept {}
+    bool operator==(const Field&) const = default;
+};
 // --auto-ref: un parámetro por valor que llega por referencia y solo se lee.
 template<class T> struct Lent {
     const T* pointer = nullptr;
