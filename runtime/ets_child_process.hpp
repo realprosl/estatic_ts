@@ -433,11 +433,17 @@ struct ChildProcessState {
     double exitCode = -1;
     int signal = 0, streamsClosed = 0;
     bool exited = false, closed = false, ioRetained = false;
+    // El estado se mantiene vivo hasta emitir "close", aunque el programa no guarde el
+    // ChildProcess: las tuberías pueden cerrarse después que el proceso (#519).
+    std::shared_ptr<ChildProcessState> self;
+    void retain(const std::shared_ptr<ChildProcessState>& state) { self = state; ioRetained = true; child_process_detail::retainIo(); }
     void emitError(const std::string& message) { const auto callbacks = errorCallbacks; for (const auto& cb : callbacks) if (cb) cb(message); }
     void emitExit() { const auto callbacks = exitCallbacks; for (const auto& cb : callbacks) if (cb) cb(exitCode); }
     void emitClose() { const auto callbacks = closeCallbacks; for (const auto& cb : callbacks) if (cb) cb(exitCode); }
     void maybeClose() {
-        if (exited && streamsClosed >= 3 && !closed) { closed = true; emitClose(); if (ioRetained) { ioRetained = false; child_process_detail::releaseIo(); } }
+        if (!exited || streamsClosed < 3 || closed) return;
+        const auto held = std::move(self); // hasta el final de esta función
+        closed = true; emitClose(); if (ioRetained) { ioRetained = false; child_process_detail::releaseIo(); }
     }
     void streamClosed() { streamsClosed++; maybeClose(); }
     void onExit(std::int64_t status, int termSignal) {
@@ -484,7 +490,7 @@ public:
         uv_pipe_t* errorOutput = child_process_detail::makePipe(loop, state->errorOutput);
         if (!input || !output || !errorOutput) {
             state->spawnError = "No se pudieron inicializar las tuberias del subproceso"; state->exited = true;
-            state->ioRetained = true; child_process_detail::retainIo();
+            state->retain(state);
             if (!input) state->streamsClosed++; if (!output) state->streamsClosed++; if (!errorOutput) state->streamsClosed++;
             if (input) state->input->close(); if (output) state->output->close(); if (errorOutput) state->errorOutput->close();
             state->maybeClose(); return ChildProcess(std::move(state));
@@ -505,7 +511,7 @@ public:
         const int status = uv_spawn(loop, process, &options);
         if (status != 0) {
             state->spawnError = uv_strerror(status); state->exited = true;
-            state->ioRetained = true; child_process_detail::retainIo();
+            state->retain(state);
             state->input->close(); state->output->close(); state->errorOutput->close();
             uv_close(reinterpret_cast<uv_handle_t*>(process), [](uv_handle_t* handle) {
                 auto* held = static_cast<std::shared_ptr<ChildProcessState>*>(handle->data);
@@ -513,7 +519,7 @@ public:
             });
             return ChildProcess(std::move(state));
         }
-        state->ioRetained = true; child_process_detail::retainIo();
+        state->retain(state);
         // Start draining immediately. Callers register listeners before they
         // pump the loop; this also prevents unread stderr/stdout pipes blocking
         // children that produce output the caller intentionally ignores.
