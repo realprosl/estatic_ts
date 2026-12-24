@@ -58,15 +58,14 @@ export function quoteSource(text: string): string {
   let plain: boolean = true;
   for (let i: number = 0; i < text.length; i = i + 1) { const code: number = text.charCodeAt(i); if (code == 34 || code == 92 || code < 32) { plain = false; break; } }
   if (plain) return "\"" + text + "\"";
-  let result: string = "\""; const hex: string = "0123456789abcdef";
+  let parts: string[] = ["\""]; const hex: string = "0123456789abcdef"; let start: number = 0;
   for (let i: number = 0; i < text.length; i = i + 1) {
-    const c: string = text.charAt(i); const code: number = text.charCodeAt(i);
-    if (c == "\"") result = result + "\\\"";
-    else if (c == "\\") result = result + "\\\\";
-    else if (code < 32) result = result + "\\u00" + hex.charAt(Math.floor(code / 16)) + hex.charAt(code % 16);
-    else result = result + c;
+    const code: number = text.charCodeAt(i); if (code != 34 && code != 92 && code >= 32) continue;
+    parts.push(text.slice(start, i)); start = i + 1;
+    if (code == 34) parts.push("\\\""); else if (code == 92) parts.push("\\\\");
+    else parts.push("\\u00" + hex.charAt(Math.floor(code / 16)) + hex.charAt(code % 16));
   }
-  return result + "\"";
+  parts.push(text.slice(start, text.length)); parts.push("\""); return parts.join("");
 }
 function positionSource(offset: number, line: number, column: number): string {
   return "{\"offset\":" + numberToString(offset) + ",\"line\":" + numberToString(line) + ",\"column\":" + numberToString(column) + "}";

@@ -8,8 +8,8 @@ import { AttributeKind, EdgeRole, NodeKind, AstNode, AstAttribute, AstEdge, Pars
 import { ModuleGraph, claimGraph, ownModule, ownNode } from "../modules/index";
 
 export class DerivedExpander {
-  graph: ModuleGraph; visited: string[]; foundModule: number; foundNode: number;
-  constructor(graph: ModuleGraph) { this.graph = graph; claimGraph(this.graph); this.visited = []; this.foundModule = -1; this.foundNode = -1; }
+  graph: ModuleGraph; visited: Set<string>; foundModule: number; foundNode: number;
+  constructor(graph: ModuleGraph) { this.graph = graph; claimGraph(this.graph); this.visited = new Set<string>(); this.foundModule = -1; this.foundNode = -1; }
   report(module: number, node: number, message: string): void {
     this.graph.diagnostics.push(diagnosticAt("binder", message, this.graph.modules[module].file, this.graph.modules[module].cached.result.ast.nodes[node]));
   }
@@ -41,7 +41,7 @@ export class DerivedExpander {
   }
   expand(module: number, id: number): void {
     const key: string = numberToString(module) + ":" + numberToString(id);
-    if (this.visited.includes(key)) return; this.visited.push(key);
+    if (this.visited.has(key)) return; this.visited.add(key);
     for (const edge of this.graph.modules[module].cached.result.ast.nodes[id].edges) if (edge.role == EdgeRole.Fields) return;
     const parts: string[] = this.graph.modules[module].cached.result.ast.nodes[id].get(AttributeKind.Underlying).split("#");
     if (parts.length < 3) return;
@@ -200,12 +200,16 @@ export function expandDerivedTypes(graph: ModuleGraph): ModuleGraph {
 function wordChar(code: number): boolean { return (code >= 48 && code <= 57) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code == 95 || code == 36; }
 // `word` como identificador completo → `replacement`.
 function replaceWord(text: string, word: string, replacement: string): string {
-  let result: string = ""; let at: number = 0;
-  while (at < text.length) {
-    if (text.startsWith(word, at) && (at == 0 || !wordChar(text.charCodeAt(at - 1))) && (at + word.length >= text.length || !wordChar(text.charCodeAt(at + word.length)))) { result = result + replacement; at = at + word.length; continue; }
-    result = result + text.charAt(at); at = at + 1;
+  // Tramos entre apariciones, sin copiar carácter a carácter.
+  if (word == "") return text;
+  let parts: string[] = []; let start: number = 0; let at: number = text.indexOf(word, 0);
+  while (at >= 0) {
+    const end: number = at + word.length;
+    if ((at == 0 || !wordChar(text.charCodeAt(at - 1))) && (end >= text.length || !wordChar(text.charCodeAt(end)))) { parts.push(text.slice(start, at)); parts.push(replacement); start = end; at = text.indexOf(word, end); }
+    else at = text.indexOf(word, at + 1);
   }
-  return result;
+  if (start == 0) return text;
+  parts.push(text.slice(start, text.length)); return parts.join("");
 }
 // Argumentos de tipo separados por comas de primer nivel.
 function topLevelArguments(text: string): string[] {

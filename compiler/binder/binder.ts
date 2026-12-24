@@ -58,8 +58,13 @@ export class ScopeWork {
 }
 export class Binder {
   // named: símbolos de un ámbito por nombre ("<ámbito>:<nombre>"), en orden de declaración.
-  graph: ModuleGraph; result: BindingResult; named: Map<string, number[]>;
-  constructor(graph: ModuleGraph) { this.graph = graph; this.result = new BindingResult(); this.named = new Map<string, number[]>(); }
+  // files: módulo de cada ruta. exportNames: posición de cada export por nombre
+  // ("<módulo>:<nombre>"); moduleEntries: las posiciones de los exports de cada módulo.
+  graph: ModuleGraph; result: BindingResult; named: Map<string, number[]>; files: Map<string, number>; exportNames: Map<string, number>; moduleEntries: number[][];
+  constructor(graph: ModuleGraph) {
+    this.graph = graph; this.result = new BindingResult(); this.named = new Map<string, number[]>(); this.files = new Map<string, number>(); this.exportNames = new Map<string, number>(); this.moduleEntries = [];
+    for (let m: number = 0; m < graph.modules.length; m = m + 1) { this.moduleEntries.push([]); if (!this.files.has(graph.modules[m].file)) this.files.set(graph.modules[m].file, m); }
+  }
   report(module: number, node: number, message: string): void {
     const token: rc<ParserToken> = this.graph.modules[module].cached.result.ast.nodes[node].start;
     this.result.diagnostics.push(diagnosticAt("binder", message, this.graph.modules[module].file,this.graph.modules[module].cached.result.ast.nodes[node]));
@@ -172,17 +177,12 @@ export class Binder {
   }
   dependency(module: number, node: number): number {
     for (const request of this.graph.modules[module].requests) {
-      if (request.node == node) for (let i: number = 0; i < this.graph.modules.length; i = i + 1) {
-        if (this.graph.modules[i].file == request.dependency) return i;
-      }
+      if (request.node == node && this.files.has(request.dependency)) return this.files.get(request.dependency) ?? -1;
     }
     return -1;
   }
   exported(module: number, name: string): number {
-    for (let i: number = 0; i < this.result.exports.length; i = i + 1) {
-      if (this.result.exports[i].module == module && this.result.exports[i].name == name) return i;
-    }
-    return -1;
+    return this.exportNames.get(numberToString(module) + ":" + name) ?? -1;
   }
   target(module: number, dependency: number, node: number, name: string): number {
     const entry: number = this.exported(dependency, name);
@@ -197,7 +197,10 @@ export class Binder {
   }
   publish(module: number, name: string, symbol: number, typeOnly: boolean, isExplicit: boolean, node: number): void {
     const old: number = this.exported(module, name);
-    if (old < 0) { this.result.exports.push(new BoundExport(module, name, symbol, typeOnly, isExplicit)); return; }
+    if (old < 0) {
+      this.exportNames.set(numberToString(module) + ":" + name, this.result.exports.length); this.moduleEntries[module].push(this.result.exports.length);
+      this.result.exports.push(new BoundExport(module, name, symbol, typeOnly, isExplicit)); return;
+    }
     if (!isExplicit && this.result.exports[old].isExplicit) return;
     if (isExplicit || !this.sameBinding(this.result.exports[old].symbol, symbol) || this.result.exports[old].typeOnly != typeOnly)
       this.report(module, node, isExplicit ? "Export duplicado '" + name + "'" : "Reexport ambiguo '" + name + "'");
@@ -295,10 +298,11 @@ export class Binder {
     for (const request of this.graph.modules[module].requests) {
       const node: rc<AstNode> = arena[request.node]; if (node.kind != NodeKind.ExportAllDeclaration || node.get(AttributeKind.Namespace) != "") continue;
       const dependency: number = this.dependency(module, request.node); if (dependency < 0) continue;
-      const count: number = this.result.exports.length;
-      for (let i: number = 0; i < count; i = i + 1) {
-        const entry: BoundExport = this.result.exports[i];
-        if (entry.module == dependency && entry.name != "default") this.publish(module, entry.name, entry.symbol, entry.typeOnly || node.get(AttributeKind.TypeOnly) == "true", false, request.node);
+      // Copia: publish añade a esta misma lista si un módulo se reexporta a sí mismo.
+      const entries: number[] = this.moduleEntries[dependency];
+      for (const at of entries) {
+        const entry: BoundExport = this.result.exports[at];
+        if (entry.name != "default") this.publish(module, entry.name, entry.symbol, entry.typeOnly || node.get(AttributeKind.TypeOnly) == "true", false, request.node);
       }
     }
   }
@@ -330,7 +334,7 @@ export class Binder {
   reference(module: number, node: number, name: string, space: string): number {
     let scope: number = this.result.files[module].nodeScopes[node];
     const definition: string = this.graph.modules[module].cached.result.ast.nodes[node].get(AttributeKind.GeneratedDefinition);
-    if (definition != "") for (let m: number = 0; m < this.graph.modules.length; m = m+1) if (this.graph.modules[m].file == definition) scope = this.result.files[m].scope;
+    if (definition != "" && this.files.has(definition)) scope = this.result.files[this.files.get(definition) ?? 0].scope;
     const sid: number = this.lookup(scope, name, space);
     if (sid < 0) {
       const other: number = this.lookup(scope, name, "any");

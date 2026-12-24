@@ -18,6 +18,7 @@ namespace ets_jsonlib {
 
 template<class T> struct is_slot : std::false_type {};
 template<class T> struct is_slot<ets::ir::Slot<T>> : std::true_type { using inner = T; };
+template<class T, bool plain> struct is_slot<ets::ir::Field<T, plain>> : std::true_type { using inner = T; };
 template<class T> struct is_optional : std::false_type {};
 template<class T> struct is_optional<ets::Optional<T>> : std::true_type {};
 template<class T> struct is_std_optional : std::false_type {};
