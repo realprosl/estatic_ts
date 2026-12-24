@@ -36,6 +36,19 @@ print(describe("a"));
   `otherwise`, el programa aborta.
 - No hay rangos, guardas ni patrones de desestructuración.
 
-La forma con discriminador, `match(r, "kind", [...])`, falla hoy con
-`IR_UNSUPPORTED` sobre uniones de tipos objeto; ver
-[`LIMITATIONS.md`](../LIMITATIONS.md).
+Por la etiqueta de una unión de objetos, `match(r, "kind", [...])`; el callback
+recibe la alternativa que corresponde y `otherwise`, las que quedan:
+
+```ts
+type Resultado = { kind: "ok"; valor: number } | { kind: "error"; mensaje: string };
+function texto(r: Resultado): string {
+  return match(r, "kind", [
+    when("ok", (o: { kind: "ok"; valor: number }): string => "valor " + o.valor),
+    when("error", (e: { kind: "error"; mensaje: string }): string => e.mensaje),
+  ]);
+}
+print(texto({ kind: "ok", valor: 3 }));
+```
+
+`if`, `switch`, `&&` y `? :` estrechan igual; ver
+[uniones discriminadas](TUTORIAL.md#uniones-discriminadas).
