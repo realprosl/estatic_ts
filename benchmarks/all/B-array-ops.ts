@@ -8,7 +8,7 @@ function sumOfSquaresOfEvens(): number {
   }
   const evens: number[] = arr.filter((x: number): boolean => x % 2 == 0);
   const squares: number[] = evens.map((x: number): number => x * x);
-  return squares.reduce<number>(0, (acc: number, x: number): number => acc + x);
+  return squares.reduce((acc: number, x: number): number => acc + x, 0);
 }
 
 let total: number = 0;

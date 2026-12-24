@@ -167,7 +167,7 @@ desde la raíz del repositorio. `--help` muestra la ayuda de los que la tienen.
 | `test/apps/todo/run.sh` | Prueba del CLI `todo` de ejemplo (varios procesos). | — |
 | `examples/notification-app/run.sh` | Compila y ejecuta el ejemplo y compara con `expected.txt`. | entorno `ETSC` (compilador) |
 | `examples/todo-project/run.sh` | Compila el ejemplo multi-módulo con `src/` y lo ejecuta. | — |
-| `benchmarks/all/run-benchmarks.sh`, `benchmarks/match/run-benchmarks.sh` | Comparan el C++ generado con C++ escrito a mano (`hyperfine`). | — |
+| `benchmarks/all/run-benchmarks.sh`, `benchmarks/match/run-benchmarks.sh` | Comparan el C++ generado con C++ escrito a mano (`benchmarks/compare.py`; el ratio descuenta el arranque). | — |
 | `runtime/libuv/tests/tls/generate_test_certs.sh` | Genera certificados autofirmados para las pruebas TLS. | `[DIR_SALIDA]` |
 
 Más detalle de los scripts de `scripts/` en [`scripts/README.md`](scripts/README.md) y

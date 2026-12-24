@@ -1,7 +1,5 @@
-// B1: match por valor con 5 ramas (when + otherwise). Hot loop.
-// Compara el IIFE del codegen V23 vs un if/else chain nativo en C++.
+// B1: match por valor con 5 ramas (when + otherwise), frente a una cadena if/else.
 
-// Versión V23: if/else chain generado por el codegen.
 function classify(n: number): string {
   return match(n, [
     when(0, (v: number): string => "zero"),

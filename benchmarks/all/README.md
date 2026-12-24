@@ -2,13 +2,14 @@
 
 Cada par `B-*.ts` / `B-*.cpp` implementa el mismo patrón (aritmética, arrays,
 clases, closures, `for..of`, genéricos, `Optional`, `ptr`/`move`, recursión y
-strings).
+strings) y debe imprimir lo mismo.
 
 ```bash
-cd benchmarks/all
-bash run-benchmarks.sh   # requiere hyperfine; genera RESULTS.md
+ETSC=etsc benchmarks/all/run-benchmarks.sh              # todos; escribe RESULTS.md
+benchmarks/all/run-benchmarks.sh B-closures --runs 30   # uno solo
 ```
 
-El binario de Estatic enlaza además el runtime, así que parte de la diferencia
-en los programas pequeños es su arranque. No se guardan resultados en el
-repositorio: mide en tu máquina.
+Hacen falta Python 3 y `g++`. El ratio descuenta el arranque de cada binario (el
+de Estatic inicializa el runtime). Los programas que duran menos que el ruido,
+como `B-recursive`, no llevan ratio. `RESULTS.md` no se guarda en el repositorio:
+mide en tu máquina.

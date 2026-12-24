@@ -1,6 +1,5 @@
-// B5: overhead puro del IIFE. Una funcion trivial `trivial` con un
-// match de 1 sola rama (always-match) sobre un valor. Medimos el
-// coste de la captura lambda + dispatch vs una funcion inline en C++.
+// B5: coste de llamar a los callbacks de un match con ramas triviales, frente a
+// una función con un if en C++.
 
 function trivial(n: number): number {
   return match(n, [
