@@ -16,3 +16,6 @@ native-cpp/prebuilt/
 
 # Código nativo compilado de librerías y bindings (#215)
 .estatic-build/
+
+# Resultados de los benchmarks (se miden en cada máquina)
+benchmarks/*/RESULTS.md

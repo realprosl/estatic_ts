@@ -47,6 +47,8 @@ function cierre(a14: Item): void { const ver = (): void => { console.log(a14.don
 function refLocal(): void { const b13: ref<Item> = items[0]; b13.done = true; }
 function contador(b14: number): void { b14 = b14 + 1; }
 function acumula(b15: string[]): number { for (const i of items) { b15.push(i.name); } return b15.length; }
+function capturada(b19: Item): boolean { const pon = (): boolean => { b19.done = !b19.done; return b19.done; }; return pon(); }
+function registra(b20: Item): void { const ver = (): void => { b20.done = true; console.log(b20.done); }; ver(); }
 interface Socket { fd: number; }
 class Conexion { socket: rc<Socket>; abierta: boolean = true; constructor(s: rc<Socket>) { this.socket = s; } avisa(): void { console.log("fin"); } cierra(): void { this.abierta = false; } }
 function soloAvisa(b16: Conexion): void { b16.avisa(); }

@@ -1,11 +1,5 @@
-// B-closures: closure capturando estado por referencia. Mide el
-// coste del IIFE + captura del dialecto.
-//
-// Patrón: acumulamos en un array usando un closure. Cada closure
-// captura el array por referencia y suma 1 al elemento i.
-//
-// NOTA: en este patron el array vive en el scope del for-loop, no se
-// retorna nada desde dentro del closure, asi que NO es UB.
+// B-closures: closure que captura un array por referencia y se llama en un bucle.
+// Mide el coste de llamar a la closure, frente a un lambda de C++.
 
 let acc: number = 0;
 for (let i: number = 0; i < 1000; i = i + 1) {

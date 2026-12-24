@@ -1,7 +1,5 @@
-// B3: match con whenType<T> sobre union (V23.2 narrowing via holds_alternative).
-// El callback solo dispatcha (no usa el valor narrowed) para comparar
-// apples-to-apples con std::visit en C++. Medimos overhead puro del
-// dispatch sobre el variant.
+// B3: match con whenType<T> sobre una unión de escalares. Los callbacks no usan el
+// valor: se mide solo elegir la rama, frente a holds_alternative en C++.
 
 let n: number = 0;
 let s: number = 0;
