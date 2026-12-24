@@ -507,9 +507,6 @@ uno
 muchos
 ```
 
-> `match` con discriminador sobre uniones de tipos objeto falla hoy con
-> `IR_UNSUPPORTED`; ver [`LIMITATIONS.md`](../LIMITATIONS.md).
-
 **Con narrowing** ([`test/e2e/basics/match-type-pattern/`](../test/e2e/basics/match-type-pattern/)):
 
 ```ts
@@ -535,6 +532,39 @@ string:hola
 number:42
 boolean:true
 ```
+
+#### Uniones discriminadas
+
+Una unión de objetos con un campo común cuyo valor los distingue. Tras mirar la
+etiqueta, el compilador sabe qué objeto es:
+
+```ts
+type Evento =
+  | { type: "sumar"; n: number }
+  | { type: "poner"; n: number }
+  | { type: "borrar" };
+
+function aplicar(total: number, e: Evento): number {
+  switch (e.type) {
+    case "sumar": return total + e.n;
+    case "poner": return e.n;
+    case "borrar": return 0;
+  }
+}
+
+print(aplicar(5, { type: "sumar", n: 2 }));
+const e: Evento = { type: "poner", n: 9 };
+if (e.type !== "borrar") print(e.n);
+```
+
+- Valen `if`, `else`, `switch`, `match`, `&&`, `||`, `? :`, `while`, el `return`
+  anticipado y rutas como `msg.estado.kind`.
+- La etiqueta puede ser un string, un número o un boolean literal.
+- Un `switch` que cubre todos los casos no necesita `default`.
+- Mirar la etiqueta no compara textos: se comprueba qué alternativa hay.
+- Lo que se sabe de una variable se conserva tras una llamada, salvo que esa
+  llamada pueda cambiarla (globales, variables pasadas por `ref` o asignadas
+  desde una flecha).
 
 ---
 

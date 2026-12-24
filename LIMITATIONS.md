@@ -69,10 +69,11 @@ implementación: se mantienen aunque el resto de TypeScript se incorpore.
 
 ### Fallos conocidos
 
-- Una unión de tipos objeto discriminada no se estrecha con `if`, no se admite
-  en `switch` y `match(r, "kind", …)` falla con `IR_UNSUPPORTED`.
-- En un `union` con nombre hay que construir las variantes calificadas (`E.A("z")`):
-  `A("z")` falla con `IR_INVALID` y `B()` aborta al ejecutar.
+- Un tipo de objeto que se contiene a sí mismo por valor, también dentro de un array
+  (`interface N { hijos: N[] }`), falla al generar: usa `rc<N>[]`, y en una unión
+  recursiva `rc<A> | rc<B>`.
+- `a?.kind === "ok"` no se admite: un `T | undefined` no se compara con un valor.
+  Escribe `a !== undefined && a.kind === "ok"`.
 - Un valor por defecto al desestructurar un campo que el literal no tiene
   (`const { a, b = 2 } = { a: 1 }`) da error; anota el tipo del objeto.
 - El spread que añade campos necesita el tipo anotado.
