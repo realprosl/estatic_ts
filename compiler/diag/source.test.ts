@@ -74,7 +74,7 @@ for(const [name,source,message] of invalidTemplateCases) test(`bootstrap fronten
 });
 for(const source of ['let x=; const after=2;','class C{@tag} const after=2;','`${}`;','`${1+}`;','`${a b}`;','`${foo(}`;','`${({a:})}`;'])
   test(`bootstrap frontend parser diagnostics: ${source}`,()=>{const result=parity(source,"syntax.ets");assert.equal(result.parsed,true);assert.equal(result.success,false);assert.ok(result.diagnostics.every(d=>d.phase==="parser"));});
-for(const source of ['const s="🙂"; $;','"unterminated','/* unterminated','`🙂\n${$}`;','`outer ${`España ${$}`}`;'])
+for(const source of ['const s="🙂"; #;','"unterminated','/* unterminated','`🙂\n${#}`;','`outer ${`España ${#}`}`;'])
   test(`bootstrap frontend lexical diagnostics retain file and stop before parsing: ${source}`,()=>{
     const result=native(source,"dir/lexical.ets");assert.equal(result.parsed,false);assert.equal(result.success,false);assert.equal(result.ast.root,-1);assert.deepEqual(result.ast.nodes,[]);
     assert.ok(result.diagnostics.length>0);assert.ok(result.diagnostics.every(d=>d.phase==="lexer"&&d.file==="dir/lexical.ets"));
@@ -82,11 +82,11 @@ for(const source of ['const s="🙂"; $;','"unterminated','/* unterminated','`�
     if(dollar>=0) assert.ok(result.diagnostics.some(d=>d.span.start.offset===dollar&&d.span.end.offset===dollar+1));
   });
 test("bootstrap frontend interpolation diagnostics have absolute UTF-16 lines and columns",()=>{
-  const source='const s="🙂";\nconst t=`España\n${$}`;'; const result=native(source,"é/🙂.ets"); const offset=source.lastIndexOf('$');
+  const source='const s="🙂";\nconst t=`España\n${#}`;'; const result=native(source,"é/🙂.ets"); const offset=source.lastIndexOf('#');
   assert.deepEqual(result.diagnostics[0].span,{start:{offset,line:3,column:3},end:{offset:offset+1,line:3,column:4}});
 });
 test("bootstrap frontend calls are independent inside one native process",()=>{
-  const sources:[string,string][]=[['$','bad.ets'],['const a=1;','a.ets'],['const b=;','b.ets'],['const c=`🙂 ${3}`;','c.ets']];
+  const sources:[string,string][]=[['#','bad.ets'],['const a=1;','a.ets'],['const b=;','b.ets'],['const c=`🙂 ${3}`;','c.ets']];
   const results=nativeMany(sources);assert.deepEqual(results.map(r=>[r.file,r.parsed,r.success]),[['bad.ets',false,false],['a.ets',true,true],['b.ets',true,false],['c.ets',true,true]]);
   for(let i=0;i<sources.length;i++)assert.deepEqual(results[i],native(...sources[i]));
 });
@@ -116,7 +116,7 @@ test("bootstrap frontend lexical and parser nesting remain bounded",()=>{
 });
 
 test('frontend diagnostics share a versioned contract and preserve UTF-16 ranges',()=>{
- const source='const text="🙂";\r\n$;';const g=native(source,'unicode.ets');
+ const source='const text="🙂";\r\n#;';const g=native(source,'unicode.ets');
  const d=g.diagnostics.find((d:any)=>d.phase==='lexer');assert.ok(d);
  assert.equal(d.code,'LEXER_ERROR');assert.equal(d.generated,null);
  assert.deepEqual(d.span,{start:{offset:source.indexOf('$'),line:2,column:1},end:{offset:source.indexOf('$')+1,line:2,column:2}});
