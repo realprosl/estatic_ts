@@ -148,8 +148,8 @@
   "E4208": { "nota": "E4208 · solo se presta algo con nombre y del tipo adecuado: para T& hace falta una variable declarada con let; un literal o un temporal guárdalo antes en una variable" },
   "E4209": { "nota": "E4209 · un closure no puede capturar un préstamo u owner si etsc no puede demostrar que vive lo suficiente" },
   "E4210": {
-    "nota": "E4210 · un closure que sobrevive a la función no puede modificar variables locales; usa variables del nivel superior del fichero o pásale el valor. Tampoco puede usar 'this' si se guarda en el propio objeto: recibe el objeto como argumento",
-    "explicacion": "Un callback (por ejemplo el de process.stdin.on) puede ejecutarse después de que termine la función que lo creó. Si modificara una variable local de esa función, escribiría en memoria que ya no existe. Declara la variable en el nivel superior del fichero o pásale el valor.\n\nLo mismo pasa con 'this': un closure guardado en un campo del propio objeto apuntaría al objeto con el que se creó, no a sus copias. Declara el campo como (self: ref<C>) => ... y pásale el objeto al llamarlo."
+    "nota": "E4210 · un closure que sobrevive a la función no puede llevarse 'this' ni un préstamo (ref<T>): apuntaría a algo que puede no existir. Recibe el objeto como argumento, o guarda en una variable lo que necesites",
+    "explicacion": "Un closure que sale de la función comparte con ella las variables locales, pero 'this' y los préstamos son de quien llama y pueden desaparecer antes. Si solo necesitas un campo, cópialo antes en una variable: const nombre = this.nombre.\n\nUn closure guardado en un campo del propio objeto apuntaría al objeto con el que se creó, no a sus copias. Declara el campo como (self: ref<C>) => ... y pásale el objeto al llamarlo."
   },
   "E4300": { "nota": "E4300 · el valor es de solo lectura (readonly / const T&) y no se puede modificar a través de él" },
   "E4301": { "nota": "E4301 · un cast no puede cambiar si un valor es préstamo, owner o copia" },

@@ -106,9 +106,9 @@ implementación: se mantienen aunque el resto de TypeScript se incorpore.
 
 ### Memoria y closures
 
-- No hay análisis completo de lifetimes: una closure que captura por referencia
-  no puede escapar (`E4210`). Ver
-  [`docs/closures.md`](./docs/closures.md).
+- Una closure que usa `this` o un préstamo no puede salir de su función (`E4210`). Las
+  variables que modifica sí las comparte. Ver [`docs/closures.md`](./docs/closures.md).
+- Lo que una closure solo lee se copia al crearla: no ve los cambios posteriores.
 
 ### Runtime
 

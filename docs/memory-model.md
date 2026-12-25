@@ -79,7 +79,7 @@ vivir más que la función que lo creó se devuelve o se mueve a su nuevo dueño
 | `E4102` / `E4103` | uso de un valor movido / posiblemente movido |
 | `E4203` | un préstamo se guarda o se devuelve |
 | `E4206` / `E4207` | préstamos incompatibles / acceso durante un préstamo |
-| `E4210` | closure con captura por referencia que escapa |
+| `E4210` | closure que usa `this` o un préstamo y sale de su función |
 | `E3012` | se compara un objeto compartido con una copia |
 | `E4300` | escritura en algo de solo lectura |
 

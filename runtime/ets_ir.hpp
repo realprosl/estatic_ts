@@ -80,6 +80,35 @@ template<class T> struct Local<T, true> {
     T take() { return value; }
     void drop() noexcept {}
 };
+// valor! sobre un T | undefined vacío: dice dónde y termina.
+inline bool required(bool present, const char* message) {
+  if (!present) { std::fflush(stdout); std::fprintf(stderr, "%s\n", message); std::exit(1); }
+  return present;
+}
+// Variable compartida entre una función y las closures que le sobreviven: copiar la celda
+// copia la referencia. drop() suelta la de este marco; las closures conservan la suya.
+template<class T> struct Cell {
+    std::shared_ptr<Slot<T>> box;
+    // Para una closure: la misma celda.
+    Cell handle() const { return Cell{box}; }
+    void renew() { box = std::make_shared<Slot<T>>(); }
+    void copy() { box = std::make_shared<Slot<T>>(*box); }
+    T& get() const { required(box && box->value, "Se usa una variable antes de que tenga valor"); return *box->value; }
+    template<class U> void set(U&& next) { if (!box) renew(); T fresh(std::forward<U>(next)); box->set(std::move(fresh)); }
+    T take() const { return get(); }
+    void drop() noexcept { box.reset(); }
+};
+// La de una closure que se usa a sí misma y no sale de la función: se vacía al terminar.
+template<class T> struct ScopedCell : Cell<T> {
+    ScopedCell() = default;
+    ScopedCell(const ScopedCell&) = delete;
+    ScopedCell& operator=(const ScopedCell&) = delete;
+    ~ScopedCell() { clear(); }
+    void renew() { clear(); Cell<T>::renew(); }
+    void drop() noexcept { clear(); Cell<T>::drop(); }
+private:
+    void clear() noexcept { if (this->box) { std::optional<T> last = std::move(this->box->value); this->box->value.reset(); } }
+};
 // Campo de una clase o interfaz. Lo mismo: el checker exige que todos los campos se
 // inicialicen, y una clase de escalares ocupa lo que en C++.
 template<class T, bool = plain_storage<T>> struct Field : Slot<T> { bool operator==(const Field&) const = default; };
@@ -112,11 +141,6 @@ template<class T> struct View {
     auto take() const { return std::move(*pointer); }
     void drop() const noexcept {}
 };
-// valor! sobre un T | undefined vacío: dice dónde y termina.
-inline bool required(bool present, const char* message) {
-  if (!present) { std::fflush(stdout); std::fprintf(stderr, "%s\n", message); std::exit(1); }
-  return present;
-}
 // La clase que guarda una interfaz (instanceof). Si ningún valor de esa clase llega a la
 // interfaz, no está entre sus alternativas y la respuesta es siempre no.
 template<class T, class V> struct has_class : std::false_type {};

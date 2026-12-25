@@ -65,3 +65,7 @@ test("rc: instanceof en una unión y lo estrechado tras asignar", () => {
 const a: rc<A> = new A(); const l: (rc<A> | rc<B>)[] = [a]; const e = l[0]; if (e instanceof A) e.n = 7; print(a.n);
 const b: rc<B> = new B(); b.next = new B(); if (b.next !== undefined) { b.next.m = 5; print(b.next.m); } let c: rc<B> | undefined = b; let k = 0; while (c !== undefined) { k++; c = c.next; } print(k);`), "7\n5\n2\n");
 });
+test("rc de un array de funciones", () => {
+  assert.equal(build(`const fs: rc<((n: number) => number)[]> = []; function add(l: rc<((n: number) => number)[]>, k: number): void { l.push((n: number) => n + k); }
+add(fs, 1); add(fs, 10); print(fs.length + fs[1](5)); function each(l: constRef<((n: number) => number)[]>): number { let t = 0; for (const f of l) t += f(1); return t; } const l: ((n: number) => number)[] = [(n: number) => n]; print(each(l));`), "17\n1\n");
+});
