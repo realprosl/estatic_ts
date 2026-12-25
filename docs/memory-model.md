@@ -33,6 +33,37 @@ function main(): void {
 main();
 ```
 
+## Objetos compartidos: `rc<T>`
+
+Vale para clases, interfaces, objetos literales, arrays, `Map` y `Set`. Copiar un `rc`
+copia la referencia: hay un solo objeto.
+
+```ts
+interface Animal { name: string; }
+class Dog { name: string = "Toby"; legs: number = 4; }
+function rename(a: rc<Animal>, to: string): void { a.name = to; }
+
+const dog: rc<Dog> = new Dog();
+rename(dog, "Rex");                  // el mismo Dog, visto como Animal
+const list: rc<Animal>[] = [dog];
+print(dog.name + " " + (list[0] === dog));   // Rex true
+
+const numbers: rc<number[]> = [3, 1];
+const same = numbers;
+same.push(2);
+print(numbers.length);               // 3
+```
+
+- Pasa a ser compartido un valor recién hecho: `new`, un literal o el resultado de una
+  llamada. Una variable no (`E3001`): sería una copia que parece el mismo objeto.
+- `==` y `===` dicen si es el mismo objeto, aunque se vea con tipos distintos. Un `rc` puede
+  ser clave de `Map` y de `Set`. No se compara con una copia (`E3012`).
+- Tras `instanceof`, un `rc<Animal>` se usa como `rc<Dog>`: sigue siendo el mismo objeto.
+- Un `rc<rc<Dog>[]>` no vale como `rc<rc<Animal>[]>`: quien lo recibe podría añadir otro animal.
+- Si por la interfaz se asigna un campo opcional que la clase del objeto no declara, el
+  programa termina con un mensaje. Si no lo declara ninguna, es un error al compilar.
+- Los ciclos no se liberan: usa `weak<T>` en uno de los dos sentidos.
+
 ## Préstamos
 
 Un préstamo solo vale durante la llamada que lo recibe. No se puede guardar en
@@ -49,6 +80,7 @@ vivir más que la función que lo creó se devuelve o se mueve a su nuevo dueño
 | `E4203` | un préstamo se guarda o se devuelve |
 | `E4206` / `E4207` | préstamos incompatibles / acceso durante un préstamo |
 | `E4210` | closure con captura por referencia que escapa |
+| `E3012` | se compara un objeto compartido con una copia |
 | `E4300` | escritura en algo de solo lectura |
 
 `etsc --explain <código>` amplía cada uno. `Rc<T>`, `Unq<T>` y `Mut<T>` ya no

@@ -4,6 +4,8 @@
 #include <optional>
 #include <memory>
 #include <utility>
+#include <functional>
+#include <variant>
 #include <type_traits>
 #include <cstdint>
 #include <bit>
@@ -30,19 +32,27 @@ struct Never {};
 namespace ets::ir {
 // Deep-copying indirection preserves value semantics and allows recursive
 // interface containers without recursive by-value C++ layouts.
+// Una caja prestada (lend) apunta a un objeto que guarda otro, un rc<T>: no lo libera. Lo
+// marca el bit bajo del puntero, que siempre está libre.
 template<class T> class Box {
-    std::unique_ptr<T> value_;
+    std::uintptr_t bits_ = 0;
+    T* pointer() const { return reinterpret_cast<T*>(bits_ & ~std::uintptr_t(1)); }
+    void release() { static_assert(sizeof(T) > 0); if (bits_ != 0 && !lent()) delete pointer(); bits_ = 0; }
+    void own(T* value) { bits_ = reinterpret_cast<std::uintptr_t>(value); }
 public:
     using value_type = T;
     Box() = default;
-    explicit Box(T value) : value_(std::make_unique<T>(std::move(value))) {}
-    Box(const Box& other) : value_(other.value_ ? std::make_unique<T>(*other.value_) : nullptr) {}
-    Box(Box&&) noexcept = default;
-    Box& operator=(const Box& other) { if(this != &other) value_ = other.value_ ? std::make_unique<T>(*other.value_) : nullptr; return *this; }
-    Box& operator=(Box&&) noexcept = default;
-    T& get() { if(!value_) std::abort(); return *value_; }
-    const T& get() const { if(!value_) std::abort(); return *value_; }
-    bool operator==(const Box& other) const { return bool(value_) == bool(other.value_) && (!value_ || *value_ == *other.value_); }
+    explicit Box(T value) { own(new T(std::move(value))); }
+    static Box lend(const T* object) { Box box; box.bits_ = reinterpret_cast<std::uintptr_t>(object) | 1; return box; }
+    bool lent() const { return (bits_ & 1) != 0; }
+    Box(const Box& other) { if (other.bits_ != 0) own(new T(*other.pointer())); }
+    Box(Box&& other) noexcept : bits_(std::exchange(other.bits_, 0)) {}
+    Box& operator=(const Box& other) { if (this != &other) { Box copy(other); release(); bits_ = std::exchange(copy.bits_, 0); } return *this; }
+    Box& operator=(Box&& other) noexcept { if (this != &other) { release(); bits_ = std::exchange(other.bits_, 0); } return *this; }
+    ~Box() { release(); }
+    T& get() { if (bits_ == 0) std::abort(); return *pointer(); }
+    const T& get() const { if (bits_ == 0) std::abort(); return *pointer(); }
+    bool operator==(const Box& other) const { return (bits_ == 0) == (other.bits_ == 0) && (bits_ == 0 || *pointer() == *other.pointer()); }
 };
 
 // emplace also handles non-assignable runtime types such as Task<T>.
@@ -119,6 +129,72 @@ template<class T, class V> auto& concrete(V& data) {
     if constexpr (has_class<T, Data>::value) return std::get<Box<T>>(data).get();
     else { std::abort(); return *static_cast<std::conditional_t<std::is_const_v<V>, const T, T>*>(nullptr); }
 }
+// rc<T> con T una interfaz: guarda el objeto de su clase, compartido, y lo ve como T. Varios
+// Shared de interfaces distintas pueden tener el mismo objeto; son iguales si es el mismo.
+template<class I> class Shared {
+    using Plain = std::remove_const_t<I>;
+    std::shared_ptr<void> owner_;
+    mutable Plain view_;
+    // La misma vista, apuntando al mismo objeto (copiar Plain copiaría el objeto).
+    static Plain again(const Plain& view) {
+        return std::visit([](const auto& box) -> Plain {
+            using B = std::remove_cvref_t<decltype(box)>;
+            if constexpr (std::is_same_v<B, std::monostate>) return Plain{};
+            else return Plain{decltype(Plain::data){std::in_place_type<B>, B::lend(&box.get())}};
+        }, view.data);
+    }
+    template<class J> friend class Shared;
+    template<class J> friend class WeakShared;
+    Shared(std::shared_ptr<void> owner, Plain view) : owner_(std::move(owner)), view_(std::move(view)) {}
+public:
+    using element_type = I;
+    Shared(const Shared& other) : owner_(other.owner_), view_(again(other.view_)) {}
+    Shared(Shared&&) noexcept = default;
+    Shared& operator=(const Shared& other) { if (this != &other) { Plain view = again(other.view_); owner_ = other.owner_; view_ = std::move(view); } return *this; }
+    Shared& operator=(Shared&&) noexcept = default;
+    template<class A> static Shared of(const std::shared_ptr<A>& object) {
+        using B = Box<std::remove_const_t<A>>;
+        return Shared(std::const_pointer_cast<std::remove_const_t<A>>(object), Plain{decltype(Plain::data){std::in_place_type<B>, B::lend(object.get())}});
+    }
+    // De un valor recién hecho: pasa a vivir en el rc.
+    static Shared own(Plain value) {
+        return std::visit([](auto& box) -> Shared {
+            using B = std::remove_cvref_t<decltype(box)>;
+            if constexpr (std::is_same_v<B, std::monostate>) std::abort();
+            else return of(std::make_shared<typename B::value_type>(std::move(box.get())));
+        }, value.data);
+    }
+    // De otra interfaz (o de Shared<T> a Shared<const T>): el mismo objeto.
+    template<class J> static Shared from(const Shared<J>& other) {
+        if constexpr (std::is_same_v<Plain, std::remove_const_t<J>>) return Shared(other.owner_, again(other.view_));
+        else return std::visit([&](const auto& box) -> Shared {
+            using B = std::remove_cvref_t<decltype(box)>;
+            if constexpr (!std::is_same_v<B, std::monostate>) if constexpr (has_class<typename B::value_type, decltype(Plain::data)>::value) return Shared(other.owner_, Plain{decltype(Plain::data){std::in_place_type<B>, B::lend(&box.get())}});
+            std::abort();
+        }, other.view_.data);
+    }
+    template<class J> requires std::is_same_v<const J, I> Shared(const Shared<J>& other) : Shared(from(other)) {}
+    // De vuelta a su clase, tras un instanceof.
+    template<class A> std::shared_ptr<A> as() const { return std::shared_ptr<A>(owner_, &concrete<std::remove_const_t<A>>(view_.data)); }
+    I& operator*() const { return view_; }
+    I* operator->() const { return &view_; }
+    explicit operator bool() const { return owner_ != nullptr; }
+    const void* get() const { return owner_.get(); }
+    template<class J> bool operator==(const Shared<J>& other) const { return get() == other.get(); }
+};
+template<class I> class WeakShared {
+    std::weak_ptr<void> owner_; I view_;
+public:
+    WeakShared(const Shared<I>& object) : owner_(object.owner_), view_(Shared<I>::again(object.view_)) {}
+    WeakShared(const WeakShared& other) : owner_(other.owner_), view_(Shared<I>::again(other.view_)) {}
+    WeakShared(WeakShared&&) noexcept = default;
+    WeakShared& operator=(const WeakShared& other) { if (this != &other) { I view = Shared<I>::again(other.view_); owner_ = other.owner_; view_ = std::move(view); } return *this; }
+    WeakShared& operator=(WeakShared&&) noexcept = default;
+    Shared<I> lock() const { if (auto owner = owner_.lock()) return Shared<I>(std::move(owner), Shared<I>::again(view_)); return Shared<I>(nullptr, I{}); }
+    bool operator==(const WeakShared& other) const { return !owner_.owner_before(other.owner_) && !other.owner_.owner_before(owner_); }
+};
+// Primera alternativa de una interfaz, con su registro vacío.
+template<class V> V fresh() { return V{std::in_place_index<0>, typename std::variant_alternative_t<0, V>::value_type{}}; }
 template<class T> View<T> view(T& value) { return {std::addressof(value)}; }
 template<class T> T& read(T& value) { return value; }
 template<class T> const T& read(const T* value) { return *value; }
@@ -276,3 +352,6 @@ template<class T, class U> T shiftRight(T a, U b) {
     return static_cast<T>(static_cast<V>(a) >> static_cast<unsigned>(b));
 }
 }
+template<class I> struct std::hash<ets::ir::Shared<I>> {
+    std::size_t operator()(const ets::ir::Shared<I>& value) const noexcept { return std::hash<const void*>{}(value.get()); }
+};

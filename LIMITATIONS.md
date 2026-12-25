@@ -76,8 +76,8 @@ implementación: se mantienen aunque el resto de TypeScript se incorpore.
 - Pasar una función a un método de interfaz mientras se recorre un array global con `for…of`
   (E4104): recórrelo con índice.
 - `console.log` de un valor cuyo tipo es una interfaz: imprime sus campos.
-- Asignar a través de una interfaz un campo que alguna de sus clases no tiene o declara
-  con otro tipo.
+- Asignar a través de una interfaz un campo que ninguna de sus clases declara con ese tipo.
+- Usar un `rc<rc<Dog>[]>` como `rc<rc<Animal>[]>`.
 - `null`: usa `T | undefined`.
 - `new Promise(async (resolve) => …)`, y `resolve(otraPromesa)`: espera antes su valor.
 - `import()` solo con la ruta escrita como un texto; el módulo se incluye al
