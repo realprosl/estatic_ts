@@ -106,11 +106,11 @@ for (const [name, source] of fixtures) test(`bootstrap lexer tokens: ${name}`, (
 });
 
 for (const [name, source] of [
-  ["unknown symbol", "$"],
+  ["unknown symbol", "#"],
   ["unclosed string", '"not closed'],
   ["newline in string", '"first\nsecond'],
   ["unclosed template", '`not closed'],
-  ["several errors", '$ "not closed\n? $'],
+  ["several errors", '# "not closed\n? #'],
 ] as const) test(`bootstrap lexer native diagnostics: ${name}`, () => {
   const actual = native(source); assert.ok(actual.diagnostics.length > 0); golden("diagnostics: " + name, actual.diagnostics);
   const eof = actual.tokens.at(-1) as any; assert.equal(eof.kind, "eof");assert.ok(eof.span.end.offset <= source.length);

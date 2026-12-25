@@ -153,6 +153,16 @@ fib(10) = 55
 hello, Estatic
 ```
 
+**Parámetros sin tipo.** Una flecha que se pasa a otra función toma los tipos de
+donde se usa:
+
+```ts
+const doble = [1, 2, 3].map((x) => x * 2);
+print(doble.join(","));
+```
+
+Fuera de ese contexto (`const f = (x) => x`) hay que escribirlos.
+
 ---
 
 ## 4. Clases y objetos
@@ -338,6 +348,23 @@ Output:
 ```
 total = 150
 ```
+
+**Condiciones.** `if`, `while`, `!`, `&&`, `||` y `? :` admiten cualquier valor, con
+las reglas de JavaScript: son falsos `0`, `NaN`, `""`, `false` y `undefined`.
+`a || b` y `a && b` valen el operando que decide:
+
+```ts
+function saludo(nombre?: string): string {
+  if (!nombre) return "hola";
+  return "hola, " + nombre.toUpperCase();
+}
+const vacio = "";
+print(saludo(), saludo("ana"));
+print(vacio || "sin nombre");
+```
+
+`valor!` saca el valor de un `T | undefined`. Si no está, el programa termina con
+el fichero y la línea.
 
 ---
 
@@ -809,6 +836,10 @@ export function add(a: number, b: number): number {
 import { add } from "./math.ts";
 print(add(2, 3));
 ```
+
+También se importan datos (`import v from "./datos.json"`), que llegan con el tipo
+de su contenido, y un módulo puede cargarse como valor con
+`() => import("./modulo")`; el módulo se incluye al compilar.
 
 ### estatic.config.ts
 

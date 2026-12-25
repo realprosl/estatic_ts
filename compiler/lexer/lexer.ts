@@ -63,7 +63,7 @@ export class Lexer {
   }
   atEnd(): boolean { return this.byteOffset >= this.source.length; }
   identifierStart(c: string): boolean {
-    return c != "" && "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_".includes(c, 0);
+    return c != "" && "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_$".includes(c, 0);
   }
   digit(c: string): boolean { return c != "" && "0123456789".includes(c, 0); }
   identifierPart(c: string): boolean { return this.identifierStart(c) || this.digit(c); }
@@ -333,6 +333,8 @@ export class Lexer {
     } else this.error("Carácter inesperado '" + one + "'", offset, line, column);
   }
   tokenize(): LexerResult {
+    // #!/usr/bin/env etsc en la primera línea.
+    if (this.byteOffset == 0 && this.peek(0) == "#" && this.peek(1) == "!") while (!this.atEnd() && this.peek(0) != "\n") this.advance();
     while (!this.atEnd()) {
       this.trivia();
       if (!this.atEnd()) {
