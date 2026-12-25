@@ -167,7 +167,7 @@ Fuera de ese contexto (`const f = (x) => x`) hay que escribirlos.
 
 ## 4. Clases y objetos
 
-Las clases son tipos por valor (no herencia, no vtable). Los argumentos
+Las clases son tipos por valor (sin herencia entre clases ni vtable). Los argumentos
 del constructor corresponden, en orden, a los campos.
 
 **Ejemplo verificado** ([`test/e2e/basics/class-basic/`](../test/e2e/basics/class-basic/)):
@@ -203,8 +203,9 @@ Output esperado:
 counter = 13
 ```
 
-`new` se desazucara a un constructor C++20; no hay `extends` ni
-`implements` (el polimorfismo es por interface estructural, ver §5).
+`new` se desazucara a un constructor C++20; una clase solo
+puede extender `Error`, e `implements` es opcional (el polimorfismo es por interface
+estructural, ver §5).
 
 **Operadores**: una clase puede definir operadores como métodos con el
 nombre entre comillas. `a + b` es la llamada `a."+"(b)` y se busca en la

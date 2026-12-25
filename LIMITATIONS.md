@@ -52,7 +52,7 @@ del dialecto (RAII puro, sin vtable, sin tipado dinámico).
 
 | Feature rechazada | Razón |
 |---|---|
-| Herencia (`extends`, `implements`) | Polimorfismo dinámico requiere vtable |
+| Herencia entre clases (`class A extends B`) | Polimorfismo dinámico requiere vtable. Sí hay `interface A extends B`, `implements` (opcional) y `class A extends Error` |
 | `Object`, `any` y `unknown` como tipos dinámicos generales | Sin tipado dinámico abierto; para datos externos se usa `JsonValue` o tipos explícitos |
 | `eval` | Seguridad + rendimiento |
 | **Lifetimes**: parámetros de lifetime (`<'a>`), análisis de lifetimes entre funciones y préstamos (`ref<T>`/`constRef<T>`) devueltos o guardados en campos | La propiedad se transfiere con `move`: lo que tiene que vivir más que la función que lo creó se devuelve o se mueve a su nuevo dueño (p. ej. el padre), que lo libera por RAII al dejar de existir. Los préstamos nunca se devuelven ni se guardan, así que no pueden sobrevivir al objeto y no hace falta modelar duraciones |
@@ -68,7 +68,10 @@ implementación: se mantienen aunque el resto de TypeScript se incorpore.
 ### Sintaxis y tipos
 
 - `do … while` y etiquetas (`continue outer`).
-- Getters y setters; clases `abstract`; herencia (`extends`).
+- Getters y setters; clases `abstract`.
+- `console.log` de un valor cuyo tipo es una interfaz: imprime sus campos.
+- Asignar a través de una interfaz un campo que alguna de sus clases no tiene o declara
+  con otro tipo.
 - `null`: usa `T | undefined`.
 - `new Promise(async (resolve) => …)`, y `resolve(otraPromesa)`: espera antes su valor.
 - `import()` solo con la ruta escrita como un texto; el módulo se incluye al

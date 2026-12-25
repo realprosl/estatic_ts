@@ -379,7 +379,7 @@ export class Binder {
         const start: number = at; at = at + 1;
         while (at < text.length) {
           const b: number = text.charCodeAt(at); const character: string = text.charAt(at);
-          if (!((b >= 65 && b <= 90) || (b >= 97 && b <= 122) || (b >= 48 && b <= 57) || character == "_" || character == "$")) break;
+          if (!((b >= 65 && b <= 90) || (b >= 97 && b <= 122) || (b >= 48 && b <= 57) || character == "_" || character == "$" || (c == "$" && character == "#"))) break;
           at = at + 1;
         }
         const firstName: boolean = first;
@@ -387,6 +387,8 @@ export class Binder {
         if (name.startsWith("$typeof$")) { name = name.slice(8, name.length); space = "query"; }
         // Campo de un tipo derivado ($fieldof$campo$X): se enlaza X.
         if (name.startsWith("$fieldof$") || name.startsWith("$fieldreq$")) { const tail: string = name.slice(name.startsWith("$fieldof$") ? 9 : 10, name.length); name = tail.slice(tail.indexOf("$", 0) + 1, tail.length); }
+        // Miembro heredado de otra interfaz ($paramof$n$método$X, $returnof$método$X): se enlaza X.
+        if (name.startsWith("$paramof$") || name.startsWith("$returnof$")) { let tail: string = name.slice(name.startsWith("$paramof$") ? 9 : 10, name.length); if (name.startsWith("$paramof$")) tail = tail.slice(tail.indexOf("$", 0) + 1, tail.length); name = tail.slice(tail.indexOf("$", 0) + 1, tail.length); }
         // #223: el tipo del valor de un campo de literal se resuelve en el checker.
         if (name.startsWith("$valueof$")) { previous = ""; continue; }
         // #227/#228: tipos condicionales, infer y never se resuelven en el checker.
@@ -446,7 +448,7 @@ export class Binder {
       }
       else if (node.kind == NodeKind.NewExpression) this.typeReferences(module, id, node.get(AttributeKind.ClassName), true);
       for (const attribute of node.attributes) {
-        if (attribute.name == AttributeKind.DeclaredType || attribute.name == AttributeKind.Type || attribute.name == AttributeKind.ReturnType || attribute.name == AttributeKind.Constraint || attribute.name == AttributeKind.TargetType || attribute.name == AttributeKind.TypeArgument || attribute.name == AttributeKind.Payload || (node.kind == NodeKind.TypeParameter && attribute.name == AttributeKind.Default)) this.typeReferences(module, id, attribute.value, false);
+        if (attribute.name == AttributeKind.DeclaredType || attribute.name == AttributeKind.Type || attribute.name == AttributeKind.ReturnType || attribute.name == AttributeKind.Constraint || attribute.name == AttributeKind.TargetType || attribute.name == AttributeKind.TypeArgument || attribute.name == AttributeKind.Payload || attribute.name == AttributeKind.Extends || attribute.name == AttributeKind.Implements || (node.kind == NodeKind.TypeParameter && attribute.name == AttributeKind.Default)) this.typeReferences(module, id, attribute.value, false);
       }
     }
     // Resolve static namespace chains after lexical names, in dependency order

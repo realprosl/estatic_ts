@@ -1,6 +1,6 @@
 // Error de TypeScript sin excepciones (prelude del runtime, #165).
 //
-// El dialecto no tiene herencia, y throw solo con --exceptions: `Error` es una interfaz y cada clase
+// El dialecto no tiene herencia entre clases, y throw solo con --exceptions: `Error` es una interfaz y cada clase
 // de error (TypeError, RangeError…) implementa sus mismos miembros, así que
 // cabe donde se espera un Error (p. ej. Result<T, Error>). `new Error(…)`
 // construye un BaseError con name = "Error".
@@ -19,6 +19,11 @@ export interface ErrorOptions {
 function describe(name: string, message: string): string {
   return message == "" ? name : name + ": " + message;
 }
+
+// class MiError extends Error (#535): lo que hacen super(mensaje, { cause }) y su toString().
+export function __errorMessage(message?: string): string { return message ?? ""; }
+export function __errorCause(options?: ErrorOptions): Error | undefined { return options === undefined ? undefined : options.cause; }
+export function __errorText(name: string, message: string): string { return describe(name, message); }
 
 export class BaseError {
   name: string = "Error"; message: string; cause: Error | undefined;
