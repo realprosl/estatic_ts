@@ -35,6 +35,9 @@ quién más toca el valor antes de declarar `constRef` a mano.
 `"compiler": { "exceptions": true }` ([Excepciones](../README.md#excepciones---exceptions)).
 Cada dependencia conserva el modo de su propio `estatic.config.json`.
 
+`--node-imports` entiende los imports de Node (`node:fs`, `path`…) y sus globales; también con
+`"compiler": { "nodeImports": true }` ([`docs/node-imports.md`](../docs/node-imports.md)).
+
 `--unchecked` quita la comprobación de rango de `a[i]` (fuera de rango = comportamiento indefinido) y, con `--release`, añade `-O3`.
 
 `etsc --help` enumera las opciones. El driver reutiliza la configuración de

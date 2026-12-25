@@ -12,6 +12,8 @@
 #include <vector>
 #include "runtime/ets_child_process.hpp"
 
+extern char** environ;
+
 namespace ets_child_process_lib {
 
 // El runtime declara un write() global (print sin salto) que tapa al de POSIX.
@@ -20,10 +22,15 @@ inline ssize_t (*const posixRead)(int, void*, std::size_t) = ::read;
 
 inline ets::ChildProcess spawn(std::string command, std::vector<std::string> args) { return ets::child_process.spawn(command, args); }
 
-// Resultado de spawnSync en un vector plano: [status, stdout, stderr, error].
+// Lo que se puede cambiar del proceso: carpeta, entorno (NAME=valor; solo si ownEnv) y a dónde
+// van stdin/stdout/stderr ("pipe", "inherit" o "ignore").
+struct SpawnSettings { std::string cwd; bool ownEnv = false; std::vector<std::string> env; std::string stdio[3] = {"pipe", "pipe", "pipe"}; };
+
+// Resultado de spawnSync en un vector plano: [status, stdout, stderr, error] y, detrás, la señal
+// que lo mató y el errno si no arrancó ("0" si no).
 // status es el código de salida (128 + señal si murió por una señal) o -1 si
 // no se pudo lanzar; error explica por qué.
-inline std::vector<std::string> spawnSync(std::string command, std::vector<std::string> args, std::string input) {
+inline std::vector<std::string> spawnSyncWith(std::string command, std::vector<std::string> args, std::string input, const SpawnSettings& settings) {
     int in[2], out[2], err[2];
     if (::pipe(in) != 0 || ::pipe(out) != 0 || ::pipe(err) != 0) return {"-1", "", "", std::string("pipe: ") + std::strerror(errno)};
     int launch[2];
@@ -32,12 +39,18 @@ inline std::vector<std::string> spawnSync(std::string command, std::vector<std::
     const pid_t child = ::fork();
     if (child < 0) return {"-1", "", "", std::string("fork: ") + std::strerror(errno)};
     if (child == 0) {
-        ::dup2(in[0], 0); ::dup2(out[1], 1); ::dup2(err[1], 2);
+        const int ends[3] = {in[0], out[1], err[1]};
+        for (int k = 0; k < 3; ++k) {
+            if (settings.stdio[k] == "pipe") ::dup2(ends[k], k);
+            else if (settings.stdio[k] == "ignore") { const int none = ::open("/dev/null", O_RDWR); if (none >= 0 && none != k) { ::dup2(none, k); ::close(none); } }
+        }
         ::close(in[0]); ::close(in[1]); ::close(out[0]); ::close(out[1]); ::close(err[0]); ::close(err[1]); ::close(launch[0]);
         std::vector<char*> argv; argv.push_back(command.data());
         for (auto& arg : args) argv.push_back(arg.data());
         argv.push_back(nullptr);
-        ::execvp(command.c_str(), argv.data());
+        std::vector<char*> environment; std::vector<std::string> variables = settings.env;
+        if (settings.ownEnv) { for (auto& item : variables) environment.push_back(item.data()); environment.push_back(nullptr); environ = environment.data(); }
+        if (settings.cwd.empty() || ::chdir(settings.cwd.c_str()) == 0) ::execvp(command.c_str(), argv.data());
         const int code = errno; (void)!posixWrite(launch[1], &code, sizeof(code)); ::_exit(127);
     }
     ::close(in[0]); ::close(out[1]); ::close(err[1]); ::close(launch[1]);
@@ -64,9 +77,10 @@ inline std::vector<std::string> spawnSync(std::string command, std::vector<std::
     }
     ::close(out[0]); ::close(err[0]); if (in[1] >= 0) ::close(in[1]);
     int status = 0; while (::waitpid(child, &status, 0) < 0 && errno == EINTR) {}
-    if (failed) return {"-1", "", "", "spawn " + command + ": " + std::strerror(launchError)};
+    if (failed) return {"-1", "", "", "spawn " + command + ": " + std::strerror(launchError), "0", std::to_string(launchError)};
     const int code = WIFEXITED(status) ? WEXITSTATUS(status) : WIFSIGNALED(status) ? 128 + WTERMSIG(status) : -1;
-    return {std::to_string(code), stdoutText, stderrText, ""};
+    return {std::to_string(code), stdoutText, stderrText, "", std::to_string(WIFSIGNALED(status) ? WTERMSIG(status) : 0), "0"};
 }
+inline std::vector<std::string> spawnSync(std::string command, std::vector<std::string> args, std::string input) { return spawnSyncWith(std::move(command), std::move(args), std::move(input), SpawnSettings{}); }
 
 }  // namespace ets_child_process_lib

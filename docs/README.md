@@ -4,6 +4,7 @@
 |---|---|
 | [`TUTORIAL.md`](./TUTORIAL.md) | El dialecto paso a paso |
 | [`modules.md`](./modules.md) | `import` y `export` |
+| [`node-imports.md`](./node-imports.md) | Código de Node: `--node-imports` |
 | [`closures.md`](./closures.md) | Capturas y escape |
 | [`memory-model.md`](./memory-model.md) | Préstamos, punteros, `rc` y `weak` |
 | [`match-syntax.md`](./match-syntax.md) | `match` |

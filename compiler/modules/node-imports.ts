@@ -1,0 +1,273 @@
+// --node-imports: los imports de Node sin cambiar el código del usuario.
+//
+// La tabla dice a qué librería estatic:* va cada módulo de Node. Donde el contrato de las dos
+// no coincide (en Node lo que falla lanza; en Estatic devuelve Result) hay una fachada con la
+// forma de Node en runtime/lib/node/, que solo vale con --exceptions. adaptNode ajusta, en el
+// árbol de cada módulo del usuario, lo poco que no puede expresar una librería.
+import { AttributeKind, NodeKind, EdgeRole, AstNode, AstEdge, ParserToken } from "../parser/index";
+import { CachedSource } from "./syntax-cache";
+
+export class NodeLibrary {
+  // library: la estatic:* con el mismo nombre ("" si no hay). plain: lo que se importa sin
+  // --exceptions. throwing: con --exceptions. note: qué decir si no se puede.
+  name: string; library: string; plain: string; throwing: string; note: string;
+  constructor(name: string, library: string, plain: string, throwing: string, note: string = "") { this.name = name; this.library = library; this.plain = plain; this.throwing = throwing; this.note = note; }
+}
+const facade: string = "estatic:node/";
+const exceptionsOnly: string = "necesita también --exceptions, porque sus funciones lanzan";
+const libraries: NodeLibrary[] = [
+  new NodeLibrary("fs", "estatic:fs", "estatic:fs", facade + "fs"),
+  new NodeLibrary("fs/promises", "", "estatic:fs", facade + "fs_promises"),
+  new NodeLibrary("path", "estatic:path", facade + "path", facade + "path"),
+  new NodeLibrary("path/posix", "", facade + "path", facade + "path"),
+  new NodeLibrary("process", "estatic:process", facade + "process", facade + "process"),
+  new NodeLibrary("child_process", "estatic:child_process", "estatic:child_process", facade + "child_process"),
+  new NodeLibrary("os", "", facade + "os", facade + "os"),
+  new NodeLibrary("http", "estatic:http", facade + "http", facade + "http"),
+  new NodeLibrary("url", "", "", facade + "url", exceptionsOnly),
+  new NodeLibrary("buffer", "", facade + "buffer", facade + "buffer"),
+  new NodeLibrary("timers/promises", "", facade + "timers_promises", facade + "timers_promises"),
+  new NodeLibrary("dns/promises", "", "", facade + "dns_promises", exceptionsOnly),
+  new NodeLibrary("worker_threads", "estatic:worker_threads", "estatic:worker_threads", "estatic:worker_threads"),
+  // Lo hay en Estatic, pero con otra forma: importarlo por el nombre de Node engañaría.
+  new NodeLibrary("dns", "estatic:dns", "", "", "usa node:dns/promises o estatic:dns"),
+  new NodeLibrary("net", "estatic:net", "", "", "estatic:net hace lo mismo con promesas en vez de eventos"),
+  new NodeLibrary("tls", "estatic:tls", "", "", "estatic:tls hace lo mismo con promesas en vez de eventos"),
+];
+// Los demás módulos de Node: para reconocerlos aunque se importen sin "node:".
+const others: string[] = ["assert","assert/strict","async_hooks","cluster","console","constants","crypto","dgram","diagnostics_channel","domain","events","http2","https","inspector","module","path/win32","perf_hooks","punycode","querystring","readline","readline/promises","repl","stream","stream/promises","stream/web","string_decoder","timers","tty","util","util/types","v8","vm","wasi","zlib"];
+
+function plainName(specifier: string): string { return specifier.startsWith("node:") ? specifier.slice(5, specifier.length) : specifier; }
+// ¿Es un módulo de Node? "node:fs" y "fs"; "./fs" y "estatic:fs", no.
+export function isNodeModule(specifier: string): boolean {
+  if (specifier.startsWith("node:")) return true;
+  for (const entry of libraries) if (entry.name == specifier) return true;
+  return others.includes(specifier);
+}
+// La librería estatic:* con el nombre del módulo de Node, o "".
+export function nodeLibrary(specifier: string): string {
+  const name: string = plainName(specifier); for (const entry of libraries) if (entry.name == name) return entry.library;
+  return "";
+}
+// A qué se resuelve con --node-imports, o "" si no hay nada equivalente.
+export function nodeTarget(specifier: string, exceptions: boolean, typeOnly: boolean): string {
+  const name: string = plainName(specifier); if (typeOnly && name == "net") return facade + "net"; for (const entry of libraries) if (entry.name == name) return exceptions ? entry.throwing : entry.plain;
+  return "";
+}
+export function nodeNote(specifier: string): string {
+  const name: string = plainName(specifier); for (const entry of libraries) if (entry.name == name) return entry.note;
+  return "";
+}
+
+function child(node: constRef<AstNode>, role: EdgeRole): number { for (const edge of node.edges) if (edge.role == role) return edge.node; return -1; }
+function setAttribute(node: rc<AstNode>, name: AttributeKind, value: string): void {
+  for (let k: number = 0; k < node.attributes.length; k = k + 1) if (node.attributes[k].name == name) { node.attributes[k].value = value; return; }
+  node.attr(name, value);
+}
+// El nodo pasa a ser callee(args), en su sitio.
+function becomeCall(node: rc<AstNode>, callee: string, args: number[]): void {
+  node.kind = NodeKind.CallExpression; node.attributes = []; node.edges = []; node.attr(AttributeKind.Callee, callee);
+  for (const arg of args) node.edges.push(new AstEdge(EdgeRole.Args, arg));
+}
+const errorFields: string[] = ["code", "errno", "syscall", "path", "status"];
+const typeAttributes: AttributeKind[] = [AttributeKind.Type, AttributeKind.TargetType, AttributeKind.ReturnType, AttributeKind.DeclaredType, AttributeKind.TypeArgument, AttributeKind.Underlying];
+const members: NodeKind[] = [NodeKind.IdentifierExpression, NodeKind.InterfaceField, NodeKind.InterfaceMethod, NodeKind.ClassField, NodeKind.ClassMethod, NodeKind.ObjectProperty, NodeKind.NamedArgumentExpression, NodeKind.EnumMember];
+
+// ¿Aparece `word` como palabra entera en el texto de un tipo?
+function mentions(text: string, word: string): boolean {
+  let at: number = text.indexOf(word);
+  while (at >= 0) {
+    const after: number = at + word.length; const before: number = at > 0 ? text.charCodeAt(at - 1) : 32; const next: number = after < text.length ? text.charCodeAt(after) : 32;
+    if (!wordCode(before) && before != 46 && !wordCode(next)) return true;
+    at = text.indexOf(word, after);
+  }
+  return false;
+}
+function wordCode(code: number): boolean { return (code >= 48 && code <= 57) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code == 95 || code == 36; }
+
+class NodeAdapter {
+  source: rc<CachedSource>; count: number; processNames: string[]; envNames: string[]; argvNames: string[]; helpers: string[]; http: boolean;
+  constructor(source: rc<CachedSource>) { this.source = source; this.count = source.result.ast.nodes.length; this.processNames = []; this.envNames = []; this.argvNames = []; this.helpers = []; this.http = false; }
+  node(id: number): rc<AstNode> { return this.source.result.ast.nodes[id]; }
+  // ¿Declara el módulo algo con ese nombre, en cualquier ámbito? Entonces no es la global de Node.
+  declares(name: string): boolean {
+    for (let id: number = 0; id < this.count; id = id + 1) {
+      const n: rc<AstNode> = this.node(id);
+      if (n.kind == NodeKind.ImportSpecifier ? n.get(AttributeKind.Local) == name : (!members.includes(n.kind) && n.get(AttributeKind.Name) == name)) return true;
+    }
+    return false;
+  }
+  uses(name: string): boolean {
+    for (let id: number = 0; id < this.count; id = id + 1) {
+      const n: rc<AstNode> = this.node(id); if (n.kind == NodeKind.IdentifierExpression && n.get(AttributeKind.Name) == name) return true;
+      if (n.kind == NodeKind.NewExpression && n.get(AttributeKind.ClassName) == name) return true;
+      for (const attribute of n.attributes) if (typeAttributes.includes(attribute.name) && mentions(attribute.value, name)) return true;
+    }
+    return false;
+  }
+  add(kind: NodeKind, token: rc<ParserToken>): number { this.source.result.ast.nodes.push(new AstNode(kind, token, token)); return this.source.result.ast.nodes.length - 1; }
+  inject(specifier: string, imported: string[], locals: string[], form: string): void {
+    const root: number = this.source.result.ast.root; const token: rc<ParserToken> = this.node(root).start; const load: number = this.add(NodeKind.ImportDeclaration, token); this.node(load).attr(AttributeKind.Source, specifier);
+    for (let k: number = 0; k < imported.length; k = k + 1) {
+      const item: number = this.add(NodeKind.ImportSpecifier, token); this.node(item).attr(AttributeKind.Imported, imported[k]); this.node(item).attr(AttributeKind.Local, locals[k]); this.node(item).attr(AttributeKind.Form, form);
+      this.node(load).edges.push(new AstEdge(EdgeRole.Specifiers, item));
+    }
+    this.node(root).edges.push(new AstEdge(EdgeRole.Statements, load));
+  }
+  helper(name: string): string { if (!this.helpers.includes(name)) this.helpers.push(name); return "__node_" + name; }
+  // import fs from "node:fs" es el módulo entero, como import * as fs.
+  imports(): void {
+    for (let id: number = 0; id < this.count; id = id + 1) {
+      const load: rc<AstNode> = this.node(id); if (load.kind != NodeKind.ImportDeclaration || !isNodeModule(load.get(AttributeKind.Source))) continue;
+      if (plainName(load.get(AttributeKind.Source)) == "http") this.http = true;
+      const isProcess: boolean = plainName(load.get(AttributeKind.Source)) == "process";
+      for (const edge of load.edges) if (edge.role == EdgeRole.Specifiers) {
+        const item: rc<AstNode> = this.node(edge.node); const imported: string = item.get(AttributeKind.Imported); const local: string = item.get(AttributeKind.Local);
+        if (imported == "default") { setAttribute(item, AttributeKind.Imported, "*"); setAttribute(item, AttributeKind.Form, "namespace"); }
+        if (isProcess && (imported == "default" || imported == "*")) this.processNames.push(local);
+        if (isProcess && imported == "env") this.envNames.push(local); if (isProcess && imported == "argv") this.argvNames.push(local);
+      }
+    }
+  }
+  member(id: number, names: string[], direct: string[], field: string): boolean {
+    if (id < 0) return false; const n: rc<AstNode> = this.node(id); if (n.kind == NodeKind.IdentifierExpression) return direct.includes(n.get(AttributeKind.Name));
+    if (n.kind != NodeKind.MemberExpression || n.get(AttributeKind.Member) != field) return false;
+    const object: rc<AstNode> = this.node(child(n, EdgeRole.Object)); return object.kind == NodeKind.IdentifierExpression && names.includes(object.get(AttributeKind.Name));
+  }
+  isUndefined(id: number): boolean { if (id < 0) return false; const n: rc<AstNode> = this.node(id); return n.get(AttributeKind.Name) == "undefined" || n.get(AttributeKind.Name) == "null" || n.get(AttributeKind.LiteralType) == "undefined" || n.get(AttributeKind.LiteralType) == "null"; }
+  // Los nodos de los que se pregunta si existen: x ?? y, x || y, !x, x === undefined, if (x)…
+  questioned(): number[] {
+    let asked: number[] = [];
+    for (let id: number = 0; id < this.count; id = id + 1) {
+      const n: rc<AstNode> = this.node(id); const operator: string = n.get(AttributeKind.Operator); const condition: number = child(n, EdgeRole.Condition); if (condition >= 0) asked.push(condition);
+      if (n.kind == NodeKind.UnaryExpression && (operator == "!" || operator == "value!")) asked.push(child(n, EdgeRole.Operand));
+      if (n.kind != NodeKind.BinaryExpression) continue; const left: number = child(n, EdgeRole.Left); const right: number = child(n, EdgeRole.Right);
+      if (operator == "??" || operator == "||" || operator == "&&") asked.push(left); if (operator == "&&") asked.push(right);
+      if (["==", "!=", "===", "!=="].includes(operator)) { if (this.isUndefined(right)) asked.push(left); if (this.isUndefined(left)) asked.push(right); }
+    }
+    return asked;
+  }
+  // process.env.X es string | undefined; process.argv[2] también, si el código pregunta si existe.
+  processAccess(): void {
+    if (this.processNames.length == 0 && this.envNames.length == 0 && this.argvNames.length == 0) return;
+    const asked: number[] = this.questioned(); let names: string[] = []; for (const id of asked) if (this.node(id).kind == NodeKind.IdentifierExpression) names.push(this.node(id).get(AttributeKind.Name));
+    for (let id: number = 0; id < this.count; id = id + 1) { const n: rc<AstNode> = this.node(id); if (n.kind == NodeKind.VariableDeclaration && n.get(AttributeKind.DeclaredType) == "" && n.get(AttributeKind.Type) == "" && names.includes(n.get(AttributeKind.Name))) { const value: number = child(n, EdgeRole.Initializer); if (value >= 0) asked.push(value); } }
+    for (let id: number = 0; id < this.count; id = id + 1) {
+      const n: rc<AstNode> = this.node(id);
+      if (n.kind == NodeKind.VariableDeclaration && child(n, EdgeRole.ObjectBindings) >= 0 && this.member(child(n, EdgeRole.Initializer), this.processNames, this.envNames, "env")) { this.bindings(id); continue; }
+      if (n.kind == NodeKind.AssignmentExpression) {
+        const target: number = child(n, EdgeRole.Target); const value: number = child(n, EdgeRole.Value); const place: rc<AstNode> = this.node(target);
+        if (this.member(target, this.processNames, [], "exitCode")) { becomeCall(n, this.helper("setExitCode"), [value]); continue; }
+        if ((place.kind == NodeKind.MemberExpression || place.kind == NodeKind.IndexExpression) && this.member(child(place, EdgeRole.Object), this.processNames, this.envNames, "env")) becomeCall(n, this.helper("setEnv"), [this.key(target), value]);
+      } else if (n.kind == NodeKind.DeleteStatement) {
+        const target: number = child(n, EdgeRole.Target); if (this.node(target).kind != NodeKind.IndexExpression || !this.member(child(this.node(target), EdgeRole.Object), this.processNames, this.envNames, "env")) continue;
+        const key: number = this.key(target); becomeCall(this.node(target), this.helper("unsetEnv"), [key]); n.kind = NodeKind.ExpressionStatement; n.edges = [new AstEdge(EdgeRole.Expression, target)];
+      }
+    }
+    for (let id: number = 0; id < this.count; id = id + 1) {
+      const n: rc<AstNode> = this.node(id); if (n.kind != NodeKind.MemberExpression && n.kind != NodeKind.IndexExpression) continue; const object: number = child(n, EdgeRole.Object);
+      if (this.member(object, this.processNames, this.envNames, "env")) becomeCall(n, this.helper("env"), [this.key(id)]);
+      else if (n.kind == NodeKind.IndexExpression && asked.includes(id) && this.member(object, this.processNames, this.argvNames, "argv")) becomeCall(n, this.helper("argument"), [child(n, EdgeRole.Index)]);
+    }
+  }
+  // const { HOME, PORT = "80" } = process.env: una variable por cada una.
+  bindings(id: number): void {
+    const declaration: rc<AstNode> = this.node(id); let made: number[] = [];
+    for (const edge of declaration.edges) if (edge.role == EdgeRole.ObjectBindings) {
+      const binding: rc<AstNode> = this.node(edge.node); const token: rc<ParserToken> = binding.start; const fallback: number = child(binding, EdgeRole.DefaultValue);
+      const literal: number = this.add(NodeKind.LiteralExpression, token); this.node(literal).attr(AttributeKind.LiteralType, "string"); this.node(literal).attr(AttributeKind.Value, binding.get(AttributeKind.Property));
+      let value: number = this.add(NodeKind.CallExpression, token); becomeCall(this.node(value), this.helper("env"), [literal]);
+      if (fallback >= 0) { const either: number = this.add(NodeKind.BinaryExpression, token); this.node(either).attr(AttributeKind.Operator, "??"); this.node(either).edges = [new AstEdge(EdgeRole.Left, value), new AstEdge(EdgeRole.Right, fallback)]; value = either; }
+      const variable: number = this.add(NodeKind.VariableDeclaration, token); this.node(variable).attributes = declaration.attributes; setAttribute(this.node(variable), AttributeKind.Name, binding.get(AttributeKind.Name)); this.node(variable).edges = [new AstEdge(EdgeRole.Initializer, value)]; made.push(variable);
+    }
+    for (let owner: number = 0; owner < this.count; owner = owner + 1) {
+      let edges: AstEdge[] = []; let found: boolean = false; for (const edge of this.node(owner).edges) if (edge.node == id) { found = true; for (const variable of made) edges.push(new AstEdge(edge.role, variable)); } else edges.push(edge);
+      if (found) this.node(owner).edges = edges;
+    }
+  }
+  // req.headers.host es req.headers["host"].
+  requestHeaders(): void {
+    for (let id: number = 0; id < this.count; id = id + 1) {
+      const n: rc<AstNode> = this.node(id); if (n.kind != NodeKind.MemberExpression) continue; const headers: rc<AstNode> = this.node(child(n, EdgeRole.Object)); const name: string = n.get(AttributeKind.Member);
+      if (headers.kind != NodeKind.MemberExpression || headers.get(AttributeKind.Member) != "headers" || name == "size") continue; const request: number = child(headers, EdgeRole.Object); if (!this.isName(request, "req") && !this.isName(request, "request")) continue;
+      const key: number = this.key(id); n.kind = NodeKind.IndexExpression; n.attributes = []; n.edges.push(new AstEdge(EdgeRole.Index, key));
+    }
+  }
+  // proceso.stdout.on("data", (x) => …): el trozo es un string, y el código de "close" y "exit", un number.
+  streams(): void {
+    let children: string[] = [];
+    for (let id: number = 0; id < this.count; id = id + 1) { const n: rc<AstNode> = this.node(id); if (n.kind != NodeKind.VariableDeclaration || child(n, EdgeRole.Initializer) < 0) continue; const value: rc<AstNode> = this.node(child(n, EdgeRole.Initializer)); if (value.get(AttributeKind.Callee) == "spawn" || (value.kind == NodeKind.MemberCallExpression && value.get(AttributeKind.Method) == "spawn")) children.push(n.get(AttributeKind.Name)); }
+    for (let id: number = 0; id < this.count; id = id + 1) {
+      const n: rc<AstNode> = this.node(id); if (n.kind != NodeKind.MemberCallExpression || n.get(AttributeKind.Method) != "on") continue; let args: number[] = []; for (const edge of n.edges) if (edge.role == EdgeRole.Args) args.push(edge.node); if (args.length != 2) continue;
+      const event: string = this.node(args[0]).get(AttributeKind.Value); const object: rc<AstNode> = this.node(child(n, EdgeRole.Object)); let wanted: string = "";
+      if (event == "data" && object.kind == NodeKind.MemberExpression && ["stdin", "stdout", "stderr"].includes(object.get(AttributeKind.Member))) wanted = "string";
+      if ((event == "close" || event == "exit") && object.kind == NodeKind.IdentifierExpression && children.includes(object.get(AttributeKind.Name))) wanted = "number";
+      const parameter: number = child(this.node(args[1]), EdgeRole.Params); if (wanted != "" && parameter >= 0 && this.node(parameter).get(AttributeKind.Type) == "") setAttribute(this.node(parameter), AttributeKind.Type, wanted);
+    }
+  }
+  // El nombre de env.X o env["X"], como expresión.
+  key(id: number): number {
+    const n: rc<AstNode> = this.node(id); if (n.kind == NodeKind.IndexExpression) return child(n, EdgeRole.Index);
+    const literal: number = this.add(NodeKind.LiteralExpression, n.end); this.node(literal).attr(AttributeKind.LiteralType, "string"); this.node(literal).attr(AttributeKind.Value, n.get(AttributeKind.Member)); return literal;
+  }
+  // NodeJS.ErrnoException, y el .code de lo que recibe un catch.
+  errors(): void {
+    for (let id: number = 0; id < this.count; id = id + 1) {
+      const n: rc<AstNode> = this.node(id);
+      if (n.kind == NodeKind.AsExpression && n.get(AttributeKind.TargetType) == "NodeJS.ErrnoException") { becomeCall(n, this.helper("errno"), [child(n, EdgeRole.Expression)]); continue; }
+      for (let k: number = 0; k < n.attributes.length; k = k + 1) if (typeAttributes.includes(n.attributes[k].name) && n.attributes[k].value.includes("NodeJS.ErrnoException")) n.attributes[k].value = n.attributes[k].value.split("NodeJS.ErrnoException").join(this.helper("NodeError"));
+    }
+    for (let id: number = 0; id < this.count; id = id + 1) if (this.node(id).kind == NodeKind.TryStatement) this.handler(child(this.node(id), EdgeRole.Handler));
+  }
+  handler(block: number): void {
+    if (block < 0) return; let name: string = "";
+    for (const edge of this.node(block).edges) if (this.node(edge.node).kind == NodeKind.VariableDeclaration) { const value: number = child(this.node(edge.node), EdgeRole.Initializer); if (value >= 0 && this.node(value).get(AttributeKind.Form) == "caught") name = this.node(edge.node).get(AttributeKind.Name); }
+    if (name == "") return; let stack: number[] = [block]; let fields: number[] = []; let presence: number[] = []; let narrowed: boolean = false;
+    while (stack.length > 0) {
+      const id: number = stack[stack.length - 1]; stack.pop(); const n: rc<AstNode> = this.node(id); for (const edge of n.edges) stack.push(edge.node);
+      if (n.kind == NodeKind.MemberExpression && errorFields.includes(n.get(AttributeKind.Member))) {
+        const object: number = child(n, EdgeRole.Object); const holder: rc<AstNode> = this.node(object);
+        if (this.isName(object, name)) fields.push(object); else if (holder.kind == NodeKind.AsExpression && holder.get(AttributeKind.TargetType) == "any" && this.isName(child(holder, EdgeRole.Expression), name)) fields.push(object);
+      }
+      if (n.kind != NodeKind.BinaryExpression) continue; const right: number = child(n, EdgeRole.Right);
+      if (n.get(AttributeKind.Operator) == "instanceof" && this.isName(child(n, EdgeRole.Left), name) && this.node(right).get(AttributeKind.Name) != "Error") narrowed = true;
+      if (n.get(AttributeKind.Operator) == "in" && this.isName(right, name) && errorFields.includes(this.node(child(n, EdgeRole.Left)).get(AttributeKind.Value))) presence.push(id);
+    }
+    // Con un instanceof de otra clase, e.code puede ser un campo de esa clase: no se toca.
+    if (!narrowed) for (const id of fields) {
+      const n: rc<AstNode> = this.node(id); if (n.kind == NodeKind.AsExpression) { becomeCall(n, this.helper("errno"), [child(n, EdgeRole.Expression)]); continue; }
+      const caught: number = this.add(NodeKind.IdentifierExpression, n.start); this.node(caught).attr(AttributeKind.Name, name); becomeCall(n, this.helper("errno"), [caught]);
+    }
+    for (const id of presence) becomeCall(this.node(id), this.helper("hasField"), [child(this.node(id), EdgeRole.Right), child(this.node(id), EdgeRole.Left)]);
+  }
+  isName(id: number, name: string): boolean { return id >= 0 && this.node(id).kind == NodeKind.IdentifierExpression && this.node(id).get(AttributeKind.Name) == name; }
+  // JSON.parse(texto) as T pide un T, y JSON.stringify(x, null, 2) no tiene replacer.
+  json(): void {
+    for (let id: number = 0; id < this.count; id = id + 1) {
+      const n: rc<AstNode> = this.node(id);
+      if (n.kind == NodeKind.AsExpression) { const call: rc<AstNode> = this.node(child(n, EdgeRole.Expression)); const target: string = n.get(AttributeKind.TargetType); if (this.jsonCall(call, "parse") && call.get(AttributeKind.TypeArgument) == "" && target != "any" && target != "unknown") call.attr(AttributeKind.TypeArgument, target); }
+      if (!this.jsonCall(n, "stringify")) continue; let place: number = 0;
+      for (const edge of n.edges) if (edge.role == EdgeRole.Args) { place = place + 1; const arg: rc<AstNode> = this.node(edge.node); if (place == 2 && this.isUndefined(edge.node)) { arg.kind = NodeKind.IdentifierExpression; arg.attributes = []; arg.attr(AttributeKind.Name, "undefined"); } }
+    }
+  }
+  jsonCall(n: constRef<AstNode>, method: string): boolean { return n.kind == NodeKind.MemberCallExpression && n.get(AttributeKind.Method) == method && this.isName(child(n, EdgeRole.Object), "JSON"); }
+  // Las globales que en Node no se importan.
+  globals(exceptions: boolean): void {
+    if (this.uses("JSON") && !this.declares("JSON")) {
+      this.json(); if (exceptions) this.inject(facade + "json", ["JSON"], ["JSON"], "named"); else this.inject("estatic:json", ["default"], ["JSON"], "default");
+    }
+    if (this.uses("process") && !this.declares("process")) { this.processNames.push("process"); this.inject("node:process", ["*"], ["process"], "namespace"); }
+    if (this.uses("Buffer") && !this.declares("Buffer")) this.inject("node:buffer", ["Buffer"], ["Buffer"], "named");
+  }
+  finish(): void {
+    for (const module of ["env", "error"]) {
+      let names: string[] = []; let locals: string[] = [];
+      for (const name of this.helpers) if ((module == "error") == ["errno", "NodeError", "hasField"].includes(name)) { names.push(name); locals.push("__node_" + name); }
+      if (names.length > 0) this.inject(facade + module, names, locals, "named");
+    }
+  }
+}
+export function adaptNode(source: rc<CachedSource>, exceptions: boolean): void {
+  if (!source.result.success || source.result.ast.root < 0) return;
+  const adapter: NodeAdapter = new NodeAdapter(source); adapter.imports(); adapter.globals(exceptions); adapter.streams(); if (adapter.http) adapter.requestHeaders(); adapter.processAccess(); if (exceptions) adapter.errors(); adapter.finish();
+}

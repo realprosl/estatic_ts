@@ -8,7 +8,7 @@
 // Después se comprueba el resultado como siempre: lo que el dialecto sigue sin
 // aceptar se lista en el informe con su código del catálogo.
 import { normalizePath } from "estatic:path";
-import { ModuleLoader, LoaderOptions, setSourceOverride } from "../modules/index";
+import { ModuleLoader, LoaderOptions, nodeLibrary, setSourceOverride } from "../modules/index";
 import { analyzeProject } from "../checker/index";
 import { setInferReturnTypes, NodeKind, AttributeKind, EdgeRole, AstNode } from "../parser/index";
 import { exists, files, readText, writeText, hostError, currentDirectory } from "../platform/index";
@@ -65,9 +65,8 @@ function applyEdits(text: string, edits: ConvertEdit[]): string {
 
 // Los imports de Node que tienen librería estatic:* con el mismo nombre.
 function estaticModule(library: string, specifier: string): string {
-  const name: string = specifier.startsWith("node:") ? specifier.slice(5, specifier.length) : specifier;
-  if (name == "" || name.includes("/") || name.startsWith(".")) return "";
-  return exists(library + "/" + name + ".ts") ? "estatic:" + name : "";
+  const target: string = nodeLibrary(specifier);
+  return target != "" && exists(library + "/" + target.slice(8, target.length) + ".ts") ? target : "";
 }
 
 function analyze(file: string, text: string, options: LoaderOptions, infer: boolean): ConvertResult {

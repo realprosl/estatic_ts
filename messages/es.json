@@ -76,6 +76,14 @@
     "ayuda": "los imports sin './' se buscan en las raíces y alias de estatic.config.json"
   },
 
+  "E2101/node": {
+    "mensaje": "No se encuentra el módulo '{modulo}'",
+    "ayuda": "es un módulo de Node: compila con --node-imports (o pon \"compiler\": { \"nodeImports\": true } en estatic.config.json)"
+  },
+  "E2112": {
+    "mensaje": "Estatic no tiene el módulo de Node '{modulo}'",
+    "explicacion": "Con --node-imports, los módulos de Node que tienen equivalente se importan con su nombre: fs, fs/promises, path, process, child_process, os, http, url, buffer, timers/promises, dns/promises y worker_threads. Los que lanzan errores necesitan además --exceptions para comportarse como en Node."
+  },
   "E3001": {
     "mensaje": "Tipos incompatibles: se esperaba '{esperado}' y se encontró '{encontrado}'",
     "explicacion": "El valor no es del tipo que se pide en esta posición (una variable con tipo, un parámetro, un retorno...). Convierte el valor o cambia el tipo declarado."
