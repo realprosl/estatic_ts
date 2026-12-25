@@ -105,7 +105,8 @@ protected:
     std::size_t holes_ = 0;
     // Recorridos en curso (forEach): mientras haya alguno, las entradas no cambian de posición.
     struct Visits {
-        std::size_t count = 0;
+        std::uint32_t count = 0;
+        std::uint32_t clears = 0;
         Visits() = default;
         Visits(const Visits&) {}  // una copia no está siendo recorrida
         Visits& operator=(const Visits&) { return *this; }
@@ -114,7 +115,7 @@ protected:
     // El callback puede añadir o borrar entradas por otra referencia: se va por posición y las
     // nuevas también se visitan, como en JavaScript.
     template <typename F> void visit(F&& fn) const {
-        struct Guard { std::size_t& count; explicit Guard(std::size_t& c) : count(c) { ++count; } ~Guard() { --count; } } guard(visiting_.count);
+        struct Guard { std::uint32_t& count; explicit Guard(std::uint32_t& c) : count(c) { ++count; } ~Guard() { --count; } } guard(visiting_.count);
         for (std::size_t at = 0; at < entries_.size(); ++at) if (entries_[at]) fn(*entries_[at]);
     }
     static const Key& key(const Entry& entry) {
@@ -188,8 +189,14 @@ public:
     bool has(const Key& value) const { return lookup(value) != nullptr; }
     bool removeKey(const Key& value) { return erase(value); }
     std::size_t size() const { return entries_.size() - holes_; }
-    void clear() { entries_.clear(); index_.clear(); holes_ = 0; }
+    void clear() { entries_.clear(); index_.clear(); holes_ = 0; ++visiting_.clears; }
+    std::uint32_t clears() const { return visiting_.clears; }
     LiveEntries<Entry> data() const { return LiveEntries<Entry>(entries_); }
+    // Recorrido por hueco (--ref-objects): mientras hay uno, las entradas no cambian de sitio.
+    void pin() const { ++visiting_.count; }
+    void unpin() const { --visiting_.count; }
+    bool seek(std::size_t& at) const { while (at < entries_.size() && !entries_[at]) ++at; return at < entries_.size(); }
+    const Entry& slot(std::size_t at) const { return *entries_[at]; }
     // Entrada viva número `position` (para for...of por posición).
     const Entry& entryAt(std::size_t position) const {
         const_cast<OrderedTable*>(this)->compact();

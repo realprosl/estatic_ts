@@ -69,6 +69,16 @@ struct Layout {
 
 template<class T> bool write(std::string& out, const T& value, Layout& layout);
 
+// Objetos por referencia (--ref-objects, ets_ref.hpp): Ref, cuya clase sabe el programa, y Rc<T>.
+template<class T> concept SharedObject = requires { requires T::shared_object; };
+template<class T> concept SharedBody = requires { requires T::shared_body; };
+template<class T> concept TypedObject = requires { typename T::object_types; };
+inline thread_local int nested = 0;
+struct Nested {
+    Nested() { if (++nested > 20000) { std::fputs("TypeError: Converting circular structure to JSON\n", stderr); std::exit(1); } }
+    ~Nested() { --nested; }
+};
+
 inline void open(std::string& out, Layout& layout, char bracket, std::string& saved) {
     out.push_back(bracket); saved = layout.current; layout.current += layout.gap;
 }
@@ -104,6 +114,8 @@ inline void writeValue(std::string& out, const ets_json_value& value, Layout& la
 template<class T> bool write(std::string& out, const T& value, Layout& layout) {
     using V = std::remove_cvref_t<T>;
     if constexpr (is_slot<V>::value) return write(out, value.get(), layout);
+    else if constexpr (SharedObject<V>) { Nested guard; bool written = false; visit_object(value, [&](const auto& object) { written = write(out, object, layout); }); return written; }
+    else if constexpr (SharedBody<V>) { Nested guard; return write(out, *value, layout); }
     else if constexpr (std::is_same_v<V, bool>) { out += value ? "true" : "false"; return true; }
     else if constexpr (std::is_arithmetic_v<V>) {
         const double n = static_cast<double>(value);
@@ -172,8 +184,20 @@ template<class T> constexpr bool optionalField() {
     else return is_optional<V>::value;
 }
 
+template<class C> bool readObject(const ets_json_value& value, C& target, const std::string& path, std::string& error);
+template<class To, class From> To retype(From&& from);
+
 template<class T> bool read(const ets_json_value& value, T& target, const std::string& path, std::string& error) {
     using V = std::remove_cvref_t<T>;
+    if constexpr (TypedObject<V>) {
+        // La primera clase que encaja (casi siempre solo hay una).
+        std::string first; bool done = false;
+        auto attempt = [&]<class C>(std::type_identity<C>) { if (done) return; C object{}; std::string message; if (readObject(value, object, path, message)) { target = V::make(std::move(object)); done = true; } else if (first.empty()) first = message; };
+        [&]<class... C>(std::tuple<C...>*) { (attempt(std::type_identity<std::remove_pointer_t<C>>{}), ...); }(static_cast<typename V::object_types*>(nullptr));
+        if (!done) error = first; return done;
+    }
+    else if constexpr (SharedBody<V>) { typename V::element_type body{}; if (!read(value, body, path, error)) return false; target = V::make(std::move(body)); return true; }
+    else
     if constexpr (is_slot<V>::value) {
         using Inner = typename is_slot<V>::inner;
         Inner inner{}; if (!read(value, inner, path, error)) return false; target.set(std::move(inner)); return true;
@@ -261,6 +285,31 @@ template<class T> bool read(const ets_json_value& value, T& target, const std::s
     else { error = "tipo sin lectura JSON en " + path; return false; }
 }
 
+// Un objeto con campos que son Ref: su tipo lo da ets_typed, que emite el generador.
+template<class C> bool readObject(const ets_json_value& value, C& target, const std::string& path, std::string& error) {
+    if (!value.isObject()) return fail(error, path, "object", value);
+    const auto& object = std::get<ets_json_value::Object>(value.storage); bool ok = true;
+    target.ets_typed([&]<class F>(const char* name, std::type_identity<F>, auto& field) {
+        if (!ok) return; auto found = object.find(name); F typed{};
+        if (found == object.end()) { if constexpr (!is_optional<F>::value) { error = "falta el campo '" + std::string(name) + "' en " + path; ok = false; return; } }
+        else if (!read(found->second, typed, path + "." + name, error)) { ok = false; return; }
+        field.set(retype<std::remove_cvref_t<decltype(field.get())>>(std::move(typed)));
+    });
+    return ok;
+}
+// De los tipos con clase (RefTo<C>) a los del programa (Ref).
+template<class To, class From> To retype(From&& from) {
+    using F = std::remove_cvref_t<From>;
+    if constexpr (std::is_same_v<To, F>) return std::forward<From>(from);
+    else if constexpr (SharedObject<To>) return To(static_cast<const To&>(from));
+    else if constexpr (SharedBody<To>) return To::make(retype<typename To::element_type>(std::move(*from)));
+    else if constexpr (is_optional<To>::value) return from.isEmpty() ? To::none() : To::some(retype<std::remove_cvref_t<decltype(std::declval<To&>().value())>>(from.value()));
+    else if constexpr (is_vector<To>::value) { To out; out.reserve(from.size()); for (auto& item : from) out.push_back(retype<typename To::value_type>(std::move(item))); return out; }
+    else if constexpr (is_map<To>::value) { To out; for (const auto& entry : from.data()) out.set(entry.first, retype<std::remove_cvref_t<decltype(out.get(entry.first).value())>>(F(from).get(entry.first).value())); return out; }
+    else if constexpr (is_tuple<To>::value) return [&]<std::size_t... I>(std::index_sequence<I...>) { return To(retype<std::tuple_element_t<I, To>>(std::move(std::get<I>(from)))...); }(std::make_index_sequence<std::tuple_size_v<To>>{});
+    else return To(std::forward<From>(from));
+}
+
 // decode(texto) se convierte en el Result<T, string> que espera la función de Estatic.
 struct Decoded {
     std::string text;
@@ -272,6 +321,8 @@ struct Decoded {
         if (!read(tree, result, "$", error)) return R::failure(error);
         return R::success(std::move(result));
     }
+    // Lo mismo con las clases a la vista (Typed) y el resultado como lo guarda el programa.
+    template<class R, class Typed> R typed() const { Typed read = *this; if (!read.isOk()) return R::failure(read.error()); using T = std::remove_cvref_t<decltype(std::declval<R&>().value())>; return R::success(retype<T>(std::move(read).value())); }
 };
 inline Decoded decode(const std::string& text) { return Decoded{text}; }
 

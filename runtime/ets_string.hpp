@@ -270,6 +270,8 @@ struct InspectContext {
 ETS_API std::string inspect_string(const std::string& text);
 
 template <typename T> std::string inspect_value(InspectContext& ctx, const T& value, int depth);
+// Tipos que se muestran a sí mismos: las referencias de --ref-objects (ets_ref.hpp).
+template <typename T> struct inspect_custom : std::false_type {};
 
 // groupArrayElements de Node: con más de 6 elementos, en columnas.
 ETS_API std::vector<std::string> inspect_group(const InspectContext& ctx, const std::vector<std::string>& output, bool numbers, bool more);
@@ -288,7 +290,8 @@ inline std::string inspect_entry(InspectContext& ctx, const T& value, int depth)
 
 template <typename T>
 std::string inspect_value(InspectContext& ctx, const T& value, int depth) {
-    if constexpr (std::is_same_v<T, std::string>) return inspect_string(value);
+    if constexpr (inspect_custom<T>::value) return inspect_custom<T>::show(ctx, value, depth);
+    else if constexpr (std::is_same_v<T, std::string>) return inspect_string(value);
     else if constexpr (std::is_same_v<T, bool>) return value ? "true" : "false";
     else if constexpr (inspect_boxed_bool<T>::value) return value.value ? "true" : "false";
     else if constexpr (std::is_floating_point_v<T>) return js_number(static_cast<double>(value));
@@ -328,7 +331,7 @@ std::string inspect_value(InspectContext& ctx, const T& value, int depth) {
         return inspect_join(ctx, output, base, array ? "[" : "{", array ? "]" : "}", array, numbers, more, depth);
     } else {
         std::ostringstream text;
-        text << value;
+        if constexpr (requires { text << value; }) text << value; else text << "[Object]";
         return text.str();
     }
 }
@@ -340,7 +343,7 @@ template <typename T>
 inline void display(std::ostream& out, const T& value) {
     if constexpr (std::is_same_v<T, bool>) out << (value ? "true" : "false");
     else if constexpr (std::is_floating_point_v<T>) out << js_number(static_cast<double>(value));
-    else if constexpr (inspect_container<T> || inspect_boxed_bool<T>::value) { InspectContext ctx; out << inspect_value(ctx, value, 0); }
+    else if constexpr (inspect_custom<T>::value || inspect_container<T> || inspect_boxed_bool<T>::value) { InspectContext ctx; out << inspect_value(ctx, value, 0); }
     else if constexpr (inspect_optional<T>::value) { if (value.isPresent()) display(out, value.value()); else out << "undefined"; }
     else out << value;
 }

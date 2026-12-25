@@ -147,6 +147,7 @@
   "E4207": { "nota": "E4207 · se accede a la variable mientras está prestada; termina el préstamo antes de volver a usarla" },
   "E4208": { "nota": "E4208 · solo se presta algo con nombre y del tipo adecuado: para T& hace falta una variable declarada con let; un literal o un temporal guárdalo antes en una variable" },
   "E4209": { "nota": "E4209 · un closure no puede capturar un préstamo u owner si etsc no puede demostrar que vive lo suficiente" },
+  "E4211": { "mensaje": "Con --ref-objects los objetos ya se comparten: no se usa '{modo}<T>'", "ayuda": "escribe el tipo sin '{modo}': una variable de tipo T ya es una referencia al objeto", "nota": "E4211 · ref<T>, constRef<T>, ptr<T> y move son del modo por valor; las librerías que los usan se llaman igual" },
   "E4210": {
     "nota": "E4210 · un closure que sobrevive a la función no puede llevarse 'this' ni un préstamo (ref<T>): apuntaría a algo que puede no existir. Recibe el objeto como argumento, o guarda en una variable lo que necesites",
     "explicacion": "Un closure que sale de la función comparte con ella las variables locales, pero 'this' y los préstamos son de quien llama y pueden desaparecer antes. Si solo necesitas un campo, cópialo antes en una variable: const nombre = this.nombre.\n\nUn closure guardado en un campo del propio objeto apuntaría al objeto con el que se creó, no a sus copias. Declara el campo como (self: ref<C>) => ... y pásale el objeto al llamarlo."

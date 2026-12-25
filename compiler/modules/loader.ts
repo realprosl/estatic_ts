@@ -19,7 +19,9 @@ export class LoaderOptions {
   // Modo con excepciones (#533): el del proyecto y, por carpeta, el de cada dependencia. El
   // código de estatic:* y del preludio nunca lo tiene.
   exceptions: boolean; dependencies: string[]; dependencyExceptions: boolean[];
-  constructor() { this.exceptions = false; this.dependencies = []; this.dependencyExceptions = []; this.verbose = false; this.roots = []; this.aliases = []; this.cacheDirectory = ""; this.syntaxKey = ""; this.prelude = []; this.library = ""; }
+  // Objetos por referencia (#534): igual, por proyecto y por dependencia.
+  refObjects: boolean; dependencyRefObjects: boolean[];
+  constructor() { this.refObjects = false; this.dependencyRefObjects = []; this.exceptions = false; this.dependencies = []; this.dependencyExceptions = []; this.verbose = false; this.roots = []; this.aliases = []; this.cacheDirectory = ""; this.syntaxKey = ""; this.prelude = []; this.library = ""; }
 }
 export class ModuleRequest {
   specifier: string; node: number; kind: string; typeOnly: boolean; dependency: string;
@@ -30,9 +32,9 @@ export class ModuleRequest {
 }
 export class LoadedFile {
   // El árbol se comparte entre las copias del grafo (rc): para modificarlo, ownModule.
-  file: string; cached: rc<CachedSource>; requests: ModuleRequest[]; dependencies: string[]; state: number; cursor: number; owner: number; exceptions: boolean;
+  file: string; cached: rc<CachedSource>; requests: ModuleRequest[]; dependencies: string[]; state: number; cursor: number; owner: number; exceptions: boolean; refObjects: boolean;
   constructor(file: string, cached: rc<CachedSource>) {
-    this.exceptions = false; this.file = file; this.cached = cached; this.requests = []; this.dependencies = []; this.state = 1; this.cursor = 0; this.owner = 0;
+    this.refObjects = false; this.exceptions = false; this.file = file; this.cached = cached; this.requests = []; this.dependencies = []; this.state = 1; this.cursor = 0; this.owner = 0;
     if (cached.result.success) {
       // Only direct program declarations create graph edges. Symbol aliases stay
       // in the syntax arena for the later binder; type-only edges still load.
@@ -284,9 +286,16 @@ function moduleExceptions(file: string, options: constRef<LoaderOptions>, prelud
   for (let at: number = 0; at < options.dependencies.length; at = at + 1) if (options.dependencies[at].length > length && file.startsWith(options.dependencies[at]+"/")) { mode = options.dependencyExceptions[at]; length = options.dependencies[at].length; }
   return mode;
 }
-// El modo forma parte de lo que se analiza; sin excepciones, la clave es la de siempre.
+function moduleRefObjects(file: string, options: constRef<LoaderOptions>, prelude: string[]): boolean {
+  if (prelude.includes(file) || (options.library != "" && file.startsWith(options.library+"/"))) return false;
+  let mode: boolean = options.refObjects; let length: number = 0;
+  for (let at: number = 0; at < options.dependencies.length; at = at + 1) if (options.dependencies[at].length > length && file.startsWith(options.dependencies[at]+"/")) { mode = at < options.dependencyRefObjects.length && options.dependencyRefObjects[at]; length = options.dependencies[at].length; }
+  return mode;
+}
+// El modo forma parte de lo que se analiza; sin excepciones ni --ref-objects, la clave es la de siempre.
 function exceptionsKey(options: constRef<LoaderOptions>): string {
-  let key: string = options.exceptions ? "|exceptions" : ""; for (let at: number = 0; at < options.dependencies.length; at = at + 1) if (options.dependencyExceptions[at]) key = key + "|exceptions " + options.dependencies[at]; return key;
+  let key: string = options.exceptions ? "|exceptions" : ""; for (let at: number = 0; at < options.dependencies.length; at = at + 1) if (options.dependencyExceptions[at]) key = key + "|exceptions " + options.dependencies[at];
+  if (options.refObjects) key = key + "|ref-objects"; for (let at: number = 0; at < options.dependencyRefObjects.length; at = at + 1) if (options.dependencyRefObjects[at]) key = key + "|ref-objects " + options.dependencies[at]; return key;
 }
 export function workerPrefix(): string { return "estatic:worker:"; }
 export class ModuleLoader {
@@ -328,6 +337,7 @@ export class ModuleLoader {
         if (!discovered[index].cached.reused || discovered[index].cached.metadataChanged || !sameStrings(discovered[index].cached.record.dependencies, discovered[index].dependencies)) {
           discovered[index].cached.record.dependencies = discovered[index].dependencies; cache.save(discovered[index].cached.record);
         }
+        if (this.options.refObjects || this.options.dependencies.length > 0) discovered[index].refObjects = moduleRefObjects(discovered[index].file, this.options, graph.prelude);
         if (this.options.exceptions || this.options.dependencies.length > 0) discovered[index].exceptions = moduleExceptions(discovered[index].file, this.options, graph.prelude);
         graph.modules.push(discovered[index]); stack.pop();
       } else {
