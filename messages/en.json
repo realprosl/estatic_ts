@@ -68,6 +68,7 @@
   "E3007": { "mensaje": "wrong number of arguments calling '{funcion}': expected {esperado}, got {recibidos}", "nota": "signature: {firma}", "explicacion": "The call passes more or fewer arguments than the function declares. Parameters marked with '?' or with a default value are optional." },
   "E3008": { "mensaje": "argument {numero} of '{funcion}' ('{parametro}'): expected '{esperado}' but found '{encontrado}'", "nota": "signature: {firma}", "explicacion": "The argument is not of the parameter's type. Convert the value or change the parameter's type." },
   "E3011": { "mensaje": "this type does not satisfy the interface it names", "explicacion": "The class says 'implements N', or the interface extends N, and a member N asks for is missing or has another type. On a class, implements is optional: without it the error would appear where the value is used as N." },
+  "E3012": { "mensaje": "a shared object is not compared with a copy", "ayuda": "compare their fields, or declare both as rc<T>", "explicacion": "Two rc<T> are equal when they are the same object. A copy never is, so the comparison is meaningless." },
 
   "E4001": { "nota": "E4001 · the variable is used before it has a value on every path; give it an initial value when declaring it" },
   "E4100": { "nota": "E4100 · move(variable) transfers a value without copying it: it accepts owners (ptr<T>, resources) and 'let' variables or parameters of type string, array, Map, Set or class" },

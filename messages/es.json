@@ -133,6 +133,7 @@
     "explicacion": "El argumento no es del tipo del parámetro. Convierte el valor o cambia el tipo del parámetro."
   },
   "E3011": { "explicacion": "La clase dice 'implements N', o la interfaz extiende N, y le falta algo de lo que N pide o lo tiene con otro tipo. En una clase, implements es opcional: sin él, el error saldría donde se use como N." },
+  "E3012": { "explicacion": "Dos rc<T> son iguales si son el mismo objeto. Una copia nunca lo es, así que compararlos no tiene sentido: compara sus campos o comparte también el otro valor." },
 
   "E4001": { "nota": "E4001 · la variable se usa antes de tener un valor en todos los caminos; dale un valor inicial al declararla" },
   "E4100": { "nota": "E4100 · move(variable) transfiere un valor sin copiarlo: admite owners (ptr<T>, recursos) y variables 'let' o parámetros de tipo string, array, Map, Set o clase" },

@@ -1065,7 +1065,10 @@ print(greet(new Dog()));
 - `class Dog implements Animal` es opcional. Solo cambia dónde sale el error si falta
   algo: en la clase (`E3011`) en vez de donde se usa.
 - A través de la interfaz, un miembro que alguna clase no tiene (o declara sin el `?`)
-  se puede leer, pero no asignar.
+  se puede leer. Asignarlo termina el programa si la clase del objeto no lo declara así, y es
+  un error al compilar si no lo hace ninguna.
+- `rc<Animal>` comparte el objeto en vez de copiarlo
+  ([modelo de memoria](./docs/memory-model.md#objetos-compartidos-rct)).
 
 Una clase no puede extender otra clase (`E4504`), salvo `Error` (ver
 [Errores](#errores-y-entradasalida)): se compone.
