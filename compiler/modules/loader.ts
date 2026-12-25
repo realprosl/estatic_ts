@@ -1,7 +1,7 @@
 import { catalogArg, catalogVariant, SourceDiagnostic, SourceResult, quoteSource, formatSource, formatDiagnostic } from "../diag/index";
 import { normalizePath, pathDirectory } from "estatic:path";
 import { progressDetail, canonicalFile, readSnapshot, environment } from "../platform/index";
-import { AttributeKind, NodeKind, EdgeRole, nodeKindName, ParserToken, AstNode, AstEdge, ParseResult, copyNode } from "../parser/index";
+import { AttributeKind, NodeKind, EdgeRole, nodeKindName, ParserToken, AstNode, AstEdge, ParseResult, copyNode, setDeduceReturnTypes } from "../parser/index";
 import { SyntaxCache, CachedSource, FileRecord } from "./syntax-cache";
 
 export class PathAlias {
@@ -19,7 +19,10 @@ export class LoaderOptions {
   // Modo con excepciones (#533): el del proyecto y, por carpeta, el de cada dependencia. El
   // código de estatic:* y del preludio nunca lo tiene.
   exceptions: boolean; dependencies: string[]; dependencyExceptions: boolean[];
-  constructor() { this.exceptions = false; this.dependencies = []; this.dependencyExceptions = []; this.verbose = false; this.roots = []; this.aliases = []; this.cacheDirectory = ""; this.syntaxKey = ""; this.prelude = []; this.library = ""; }
+  // --infer-returns: el tipo de retorno que falta se deduce. Igual que el de excepciones: el del
+  // proyecto y, por carpeta, el de cada dependencia.
+  inferReturns: boolean; dependencyInferReturns: boolean[];
+  constructor() { this.inferReturns = false; this.dependencyInferReturns = []; this.exceptions = false; this.dependencies = []; this.dependencyExceptions = []; this.verbose = false; this.roots = []; this.aliases = []; this.cacheDirectory = ""; this.syntaxKey = ""; this.prelude = []; this.library = ""; }
 }
 export class ModuleRequest {
   specifier: string; node: number; kind: string; typeOnly: boolean; dependency: string;
@@ -288,18 +291,35 @@ function moduleExceptions(file: string, options: constRef<LoaderOptions>, prelud
 function exceptionsKey(options: constRef<LoaderOptions>): string {
   let key: string = options.exceptions ? "|exceptions" : ""; for (let at: number = 0; at < options.dependencies.length; at = at + 1) if (options.dependencyExceptions[at]) key = key + "|exceptions " + options.dependencies[at]; return key;
 }
+// ¿Se deducen los tipos de retorno que faltan en este fichero? En estatic:* y en el preludio, nunca.
+function moduleInferReturns(file: string, options: constRef<LoaderOptions>): boolean {
+  if (options.library != "" && (file.startsWith(options.library+"/") || file.startsWith(pathDirectory(options.library)+"/prelude/") || file.startsWith(pathDirectory(options.library)+"/bindings/"))) return false;
+  let mode: boolean = options.inferReturns; let length: number = 0;
+  for (let at: number = 0; at < options.dependencies.length; at = at + 1) if (options.dependencies[at].length > length && file.startsWith(options.dependencies[at]+"/")) { mode = options.dependencyInferReturns[at]; length = options.dependencies[at].length; }
+  return mode;
+}
+function inferReturnsKey(options: constRef<LoaderOptions>): string {
+  let key: string = options.inferReturns ? "|infer-returns" : ""; for (let at: number = 0; at < options.dependencies.length; at = at + 1) if (options.dependencyInferReturns[at]) key = key + "|infer-returns " + options.dependencies[at]; return key;
+}
+// Lee un módulo con el modo que le toca. El modo cambia lo que analiza el parser: forma parte de
+// la clave de la caché de sintaxis.
+function readWithMode(file: string, graph: ref<ModuleGraph>, cache: ref<SyntaxCache>, options: constRef<LoaderOptions>): LoadedFile {
+  const infer: boolean = file != "" && moduleInferReturns(file, options); if (!infer) return readModule(file, graph, cache);
+  cache.mode = ":infer-returns"; setDeduceReturnTypes(true);
+  const loaded: LoadedFile = readModule(file, graph, cache); setDeduceReturnTypes(false); cache.mode = ""; return loaded;
+}
 export function workerPrefix(): string { return "estatic:worker:"; }
 export class ModuleLoader {
   options: LoaderOptions; cache: SyntaxCache;
   constructor(options: LoaderOptions) { this.options = options; this.cache = new SyntaxCache(options.cacheDirectory, options.syntaxKey); }
   load(entry: string): ModuleGraph {
-    let cache: SyntaxCache = this.cache; cache.resetStats(); const canonical: string = resolveSourceFile(normalizePath(entry)); let graph: ModuleGraph = new ModuleGraph(canonical); graph.analysisCache = environment("ESTATIC_NO_ANALYSIS_CACHE") == "1" ? "" : this.options.cacheDirectory; graph.analysisKey = this.options.syntaxKey + exceptionsKey(this.options);
+    let cache: SyntaxCache = this.cache; cache.resetStats(); const canonical: string = resolveSourceFile(normalizePath(entry)); let graph: ModuleGraph = new ModuleGraph(canonical); graph.analysisCache = environment("ESTATIC_NO_ANALYSIS_CACHE") == "1" ? "" : this.options.cacheDirectory; graph.analysisKey = this.options.syntaxKey + exceptionsKey(this.options) + inferReturnsKey(this.options);
     if (canonical == "") {
       graph.diagnostics.push(new SourceDiagnostic("loader", "No se puede resolver el módulo '" + entry + "' (se probaron .ts y .ets)", normalizePath(entry), originToken()));
       graph.success = false; this.cache = cache; return graph;
     }
     if (this.options.verbose) progressDetail("frontend: reading/parsing "+canonical);
-    let discovered: LoadedFile[] = [readModule(canonical, graph, cache)]; let stack: number[] = [];
+    let discovered: LoadedFile[] = [readWithMode(canonical, graph, cache, this.options)]; let stack: number[] = [];
     // Prelude (#165): sus módulos se recorren primero (quedan antes en el orden
     // topológico) y después cada módulo del programa depende de todos ellos.
     let roots: string[] = [];
@@ -313,7 +333,7 @@ export class ModuleLoader {
     if (root == roots.length) { workerStarts = resolveWorkers(workerCalls(graph, threads)); for (const call of workerStarts) if (call.problem == "" && !graph.workers.includes(call.file)) { graph.workers.push(call.file); if (!roots.includes(call.file)) roots.push(call.file); } if (root == roots.length) break; }
     const rootFile: string = roots[root];
     let rootIndex: number = -1; for (let i: number = 0; i < discovered.length; i = i + 1) if (discovered[i].file == rootFile) rootIndex = i;
-    if (rootIndex < 0) { if (this.options.verbose) progressDetail("frontend: reading/parsing "+rootFile); discovered.push(readModule(rootFile, graph, cache)); rootIndex = discovered.length - 1; }
+    if (rootIndex < 0) { if (this.options.verbose) progressDetail("frontend: reading/parsing "+rootFile); discovered.push(readWithMode(rootFile, graph, cache, this.options)); rootIndex = discovered.length - 1; }
     if (discovered[rootIndex].state == 2) continue;
     stack.push(rootIndex);
     // An explicit DFS stack handles deep graphs without recursive native calls.
@@ -343,7 +363,7 @@ export class ModuleLoader {
           if (!discovered[index].dependencies.includes(dependency)) discovered[index].dependencies.push(dependency);
           let existing: number = -1;
           for (let i: number = 0; i < discovered.length; i = i + 1) { if (discovered[i].file == dependency) { existing = i; break; } }
-          if (existing < 0) { if (this.options.verbose) progressDetail("frontend: reading/parsing "+dependency); discovered.push(readModule(dependency, graph, cache)); stack.push(discovered.length - 1); }
+          if (existing < 0) { if (this.options.verbose) progressDetail("frontend: reading/parsing "+dependency); discovered.push(readWithMode(dependency, graph, cache, this.options)); stack.push(discovered.length - 1); }
           else if (discovered[existing].state == 1) {
             let cycle: string[] = []; let started: boolean = false;
             for (const active of stack) {

@@ -160,9 +160,10 @@ export function sourceUnits(text: string): number {
   return units;
 }
 export class FileRecord {
-  file: string; hash: string; metadata: string; syntax: string; dependencies: string[];
+  // mode: con qué modo del parser se analizó (--infer-returns); el árbol es otro.
+  file: string; hash: string; metadata: string; syntax: string; dependencies: string[]; mode: string;
   constructor(file: string, hash: string, metadata: string, syntax: string) {
-    this.file = file; this.hash = hash; this.metadata = metadata; this.syntax = syntax; this.dependencies = [];
+    this.mode = ""; this.file = file; this.hash = hash; this.metadata = metadata; this.syntax = syntax; this.dependencies = [];
   }
 }
 export class CachedSource {
@@ -172,15 +173,15 @@ export class CachedSource {
   constructor(result: SourceResult, record: FileRecord, reused: boolean) { this.result = result; this.record = record; this.reused = reused; this.metadataChanged = false; }
 }
 export class SyntaxCache {
-  directory: string; identity: string; records: FileRecord[]; hits: number; misses: number; writes: number;
+  directory: string; identity: string; mode: string; records: FileRecord[]; hits: number; misses: number; writes: number;
   constructor(directory: string = "", optionsKey: string = "") {
-    this.directory = directory; this.identity = "ets-syntax-2:" + syntaxIdentity() + ":" + optionsKey;
+    this.mode = ""; this.directory = directory; this.identity = "ets-syntax-2:" + syntaxIdentity() + ":" + optionsKey;
     this.records = []; this.hits = 0; this.misses = 0; this.writes = 0;
   }
   resetStats(): void { this.hits = 0; this.misses = 0; this.writes = 0; }
   recordPath(file: string): string { return this.directory + "/" + contentHash(file) + ".record"; }
   envelope(record: FileRecord): string {
-    let body: string[] = [field(this.identity), field(record.file), field(record.hash), field(record.metadata), field(record.syntax), integer(record.dependencies.length)];
+    let body: string[] = [field(this.identity + record.mode), field(record.file), field(record.hash), field(record.metadata), field(record.syntax), integer(record.dependencies.length)];
     for (const dependency of record.dependencies) body.push(field(dependency));
     // Future interface/C++/object artifacts are deliberately absent, not valid hits.
     const text: string = body.join(""); return field(contentHash(text)) + text;
@@ -192,18 +193,19 @@ export class SyntaxCache {
     const metadata: string = reader.take(); const syntax: string = reader.take(); const count: number = reader.count();
     let record: FileRecord = new FileRecord(file, storedHash, metadata, syntax);
     for (let i: number = 0; i < count && reader.valid; i = i + 1) record.dependencies.push(reader.take());
-    if (!reader.done() || identity != this.identity || file != storedFile || storedHash != hash) record.hash = "";
+    if (!reader.done() || identity != this.identity + this.mode || file != storedFile || storedHash != hash) record.hash = "";
     return record;
   }
   getOrParseModule(file: string, source: string, metadata: string): rc<CachedSource> {
     // Always verify exact bytes, even when size/mtime/ctime are unchanged.
     const hash: string = contentHash(source); let record: FileRecord = new FileRecord(file, "", "", "");
-    for (const existing of this.records) { if (existing.file == file && existing.hash == hash) record = existing; }
+    for (const existing of this.records) { if (existing.file == file && existing.hash == hash && existing.mode == this.mode) record = existing; }
     if (record.hash == "" && this.directory != "") {
       const snapshot: string[] = readSnapshot(this.recordPath(file));
       if (snapshot[1] == "") record = this.readRecord(snapshot[0], file, hash);
     }
     if (record.hash == hash) {
+      record.mode = this.mode;
       const restored: SourceResult = decodeSyntax(record.syntax, file, sourceUnits(source));
       if (restored.parsed) {
         this.hits = this.hits + 1; const changed: boolean = record.metadata != metadata; record.metadata = metadata;
@@ -211,7 +213,7 @@ export class SyntaxCache {
       }
     }
     const result: SourceResult = parseSource(source, file); this.misses = this.misses + 1;
-    record = new FileRecord(file, hash, metadata, result.success ? encodeSyntax(result) : "");
+    record = new FileRecord(file, hash, metadata, result.success ? encodeSyntax(result) : ""); record.mode = this.mode;
     return new CachedSource(result, record, false);
   }
   save(record: FileRecord): void {
