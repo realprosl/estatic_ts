@@ -5,7 +5,9 @@
 #include <algorithm>
 #include <chrono>
 #include <condition_variable>
+#include <cstdio>
 #include <deque>
+#include <iostream>
 #include <mutex>
 #include <thread>
 namespace ets {
@@ -65,6 +67,9 @@ ETS_API void blockingSubmit(std::function<void()> job) {
 }
 } // namespace ets
 namespace ets {
+[[noreturn]] ETS_API void unsettledPromise() {
+    std::cout.flush(); std::fputs("Warning: Detected unsettled top-level await\n", stderr); std::exit(13);
+}
 ETS_API CancellationSource createCancellation() { return CancellationSource{}; }
 ETS_API CancellationToken cancellationToken(const CancellationSource& source) { return source.token(); }
 ETS_API void cancel(const CancellationSource& source) { source.cancel(); defaultEventLoop.notify(); }

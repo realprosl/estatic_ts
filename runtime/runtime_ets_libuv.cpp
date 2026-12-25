@@ -198,7 +198,7 @@ void LibuvEventLoop::stop() noexcept {
 // sale del bucle.
 void LibuvEventLoop::drainDetached() {
     while ((!detached_.empty() || !detached_to_reap_.empty() || !userWatches_.empty()) &&
-           !stop_.load(std::memory_order_acquire)) {
+           !stop_.load(std::memory_order_acquire) && !stalled()) {
         // Sin tareas pendientes solo quedan watchFs: se espera sin consumir CPU.
         blockWhenIdle_ = detached_.empty() && detached_to_reap_.empty() && ready_.empty();
         runOne();
@@ -338,14 +338,27 @@ void LibuvEventLoop::closeUserWatch(UserWatch* watch) noexcept {
 
 void LibuvEventLoop::runTimers() {
     while ((!userTimers_.empty() || !userWatches_.empty() || !detached_.empty() || !detached_to_reap_.empty()) &&
-           !stop_.load(std::memory_order_acquire)) {
+           !stop_.load(std::memory_order_acquire) && !stalled()) {
         blockWhenIdle_ = ready_.empty();
         runOne();
     }
     blockWhenIdle_ = false;
 }
 
+bool LibuvEventLoop::stalled() {
+    if (promiseWaits_ == 0 || externalWake_ || externalJobs_.load() > 0) return false;
+    { std::lock_guard lock(postedMutex_); if (!posted_.empty()) return false; }
+    if (!ready_.empty() || !timers_.empty() || !polls_.empty() || !userTimers_.empty() || !userWatches_.empty()) return false;
+    if (std::any_of(detached_.begin(), detached_.end(), [](const auto& entry) { return entry.handle.done(); })) return false;
+    // Lo demás (procesos, sockets, DNS) son handles o peticiones de libuv; wake_ siempre lo está.
+    uv_unref(reinterpret_cast<uv_handle_t*>(&wake_));
+    const bool alive = uv_loop_alive(&loop_) != 0;
+    uv_ref(reinterpret_cast<uv_handle_t*>(&wake_));
+    return !alive;
+}
+
 bool LibuvEventLoop::hasPendingWork() {
+    if (stalled()) return false;
     { std::lock_guard lock(postedMutex_); if (!posted_.empty()) return true; }
     const bool timers = std::any_of(timers_.begin(), timers_.end(),
         [](const auto& timer) { return !timer->closing; });
@@ -388,7 +401,10 @@ void LibuvEventLoop::runOne() {
     const bool hasTimers = std::any_of(timers_.begin(), timers_.end(),
         [](const auto& timer) { return !timer->closing; });
     bool hasPolls = !polls_.empty();
-    if (!blockWhenIdle_ && (hasPosted || !ready_.empty() || (!hasTimers && !hasPolls && !externalWake_))) {
+    // Si se espera a un resolve, o hay un setTimeout, algo del bucle avisará: se duerme.
+    if ((promiseWaits_ > 0 || !userTimers_.empty()) && !hasPosted && ready_.empty()) {
+        uv_run(&loop_, UV_RUN_ONCE);
+    } else if (!blockWhenIdle_ && (hasPosted || !ready_.empty() || (!hasTimers && !hasPolls && !externalWake_))) {
         uv_run(&loop_, UV_RUN_NOWAIT);
     } else {
         uv_run(&loop_, UV_RUN_ONCE);

@@ -58,9 +58,11 @@ public:
         auto state = state_;
         auto function = std::move(function_);
         EventLoop* loop = &defaultEventLoop;
+        loop->externalJob(1);
         blockingSubmit([state, function = std::move(function), loop, handle]() mutable {
             state->result.emplace(function());
             loop->post(handle);
+            loop->externalJob(-1);
         });
     }
     T await_resume() noexcept { return std::move(*state_->result); }
@@ -214,12 +216,14 @@ private:
     handle_type handle_{};
 };
 
+// Se espera una promesa que ya nadie puede resolver: como Node, avisa y sale con 13.
+[[noreturn]] ETS_API void unsettledPromise();
 // Una vuelta del bucle mientras se espera una tarea. En un worker (#445) también reparte
 // sus mensajes y, si se pidió terminate(), acaba el hilo.
 inline thread_local void (*waitCheck)() = nullptr;
 // Lo que lance un callback del bucle (un temporizador, un oyente) no es de quien espera: sin
 // capturar, como en Node.
-inline void waitOne() noexcept(ETS_LOOP_NOEXCEPT) { defaultEventLoop.runOne(); if (waitCheck) waitCheck(); }
+inline void waitOne() noexcept(ETS_LOOP_NOEXCEPT) { if (defaultEventLoop.stalled()) unsettledPromise(); defaultEventLoop.runOne(); if (waitCheck) waitCheck(); }
 template <typename T>
 T syncWait(Task<T>& task) { task.start(); while (!task.done()) waitOne(); return task.await_resume(); }
 template <typename T>
@@ -307,6 +311,59 @@ inline void race<void>(std::vector<Task<void>>& tasks) {
 template <typename T>
 T race(std::vector<Task<T>>&& tasks) {
     return race<T>(tasks);
+}
+
+// new Promise((resolve, reject) => …). El estado lo comparten la tarea y las funciones
+// resolve y reject; solo cuenta la primera llamada.
+template <typename T>
+struct PromiseState {
+    using Value = std::conditional_t<std::is_void_v<T>, bool, T>;
+    std::optional<Value> value; bool settled = false; std::coroutine_handle<> waiter; EventLoop* loop = &defaultEventLoop;
+#if defined(ETS_EXCEPTIONS)
+    std::exception_ptr failure;
+    void reject(std::exception_ptr error) { if (settled) return; failure = std::move(error); finish(); }
+#endif
+    template <typename U> void resolve(U&& result) { if (settled) return; value.emplace(std::forward<U>(result)); finish(); }
+    void finish() {
+        settled = true; if (!waiter) return;
+        auto handle = std::exchange(waiter, {}); loop->promiseWait(-1);
+        // Sigue después del código que llama a resolve, no en medio.
+        if (loop == &defaultEventLoop) loop->resumeLater(handle); else loop->post(handle);
+    }
+};
+template <typename T>
+struct PromiseAwaiter {
+    std::shared_ptr<PromiseState<T>> state;
+    explicit PromiseAwaiter(std::shared_ptr<PromiseState<T>> shared) : state(std::move(shared)) {}
+    PromiseAwaiter(const PromiseAwaiter&) = delete;
+    ~PromiseAwaiter() { if (state->waiter) { state->waiter = {}; state->loop->promiseWait(-1); } }
+    bool await_ready() const noexcept { return state->settled; }
+    void await_suspend(std::coroutine_handle<> handle) noexcept { state->waiter = handle; state->loop->promiseWait(1); }
+    void await_resume() const noexcept {}
+};
+template <typename T>
+Task<T> promise_task(std::shared_ptr<PromiseState<T>> state) {
+    co_await PromiseAwaiter<T>{state};
+#if defined(ETS_EXCEPTIONS)
+    if (state->failure) std::rethrow_exception(state->failure);
+#endif
+    if constexpr (std::is_void_v<T>) co_return; else co_return std::move(*state->value);
+}
+template <typename T, typename Function>
+Task<T> new_promise(const Function& executor) {
+    auto state = std::make_shared<PromiseState<T>>();
+    auto resolve = [state] { if constexpr (std::is_void_v<T>) return [state] { state->resolve(true); }; else return [state](auto&& value) { state->resolve(std::forward<decltype(value)>(value)); }; }();
+#if defined(ETS_EXCEPTIONS)
+    auto reject = [state](const auto& error) { state->reject(std::make_exception_ptr(error)); };
+    try {
+        if constexpr (std::is_invocable_v<const Function&, decltype(resolve), decltype(reject)>) executor(resolve, reject);
+        else if constexpr (std::is_invocable_v<const Function&, decltype(resolve)>) executor(resolve);
+        else executor();
+    } catch (...) { state->reject(std::current_exception()); }
+#else
+    if constexpr (std::is_invocable_v<const Function&, decltype(resolve)>) executor(resolve); else executor();
+#endif
+    return promise_task<T>(std::move(state));
 }
 
 struct SleepAwaiter {

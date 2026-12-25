@@ -70,7 +70,7 @@ implementación: se mantienen aunque el resto de TypeScript se incorpore.
 - `do … while` y etiquetas (`continue outer`).
 - Getters y setters; clases `abstract`; herencia (`extends`).
 - `null`: usa `T | undefined`.
-- `new Promise((resolve) => …)`.
+- `new Promise(async (resolve) => …)`, y `resolve(otraPromesa)`: espera antes su valor.
 - `import()` solo con la ruta escrita como un texto; el módulo se incluye al
   compilar y el objeto no trae sus clases ni sus funciones genéricas.
 - Nombres globales `globalThis`, `eval`, `Buffer`.
