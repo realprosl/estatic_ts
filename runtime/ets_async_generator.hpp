@@ -50,7 +50,14 @@ public:
         template <typename U>
         HandBack yield_value(U&& value) { current.emplace(std::forward<U>(value)); return HandBack{this}; }
         void return_void() noexcept {}
+#if defined(ETS_EXCEPTIONS)
+        // Lo que lanza el cuerpo llega a quien pide el valor.
+        std::exception_ptr failure;
+        void unhandled_exception() noexcept { failure = std::current_exception(); }
+        void rethrow() { if (failure) std::rethrow_exception(std::exchange(failure, {})); }
+#else
         void unhandled_exception() { std::terminate(); }
+#endif
     };
     struct NextAwaiter {
         Handle handle;
@@ -59,6 +66,9 @@ public:
             handle.promise().consumer = consumer; handle.promise().current.reset(); return handle;
         }
         Optional<T> await_resume() {
+#if defined(ETS_EXCEPTIONS)
+            if (handle) handle.promise().rethrow();
+#endif
             if (!handle || handle.done() || !handle.promise().current) return Optional<T>::none();
             T value = std::move(*handle.promise().current); handle.promise().current.reset(); return Optional<T>::some(std::move(value));
         }

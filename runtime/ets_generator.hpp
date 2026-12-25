@@ -54,7 +54,14 @@ public:
             return YieldAwaiter{this};
         }
         void return_void() noexcept {}
+#if defined(ETS_EXCEPTIONS)
+        // Lo que lanza el cuerpo llega a quien pide el valor.
+        std::exception_ptr failure;
+        void unhandled_exception() noexcept { failure = std::current_exception(); }
+        void rethrow() { if (failure) std::rethrow_exception(std::exchange(failure, {})); }
+#else
         void unhandled_exception() { std::terminate(); }
+#endif
     };
     using Handle = std::coroutine_handle<promise_type>;
 
@@ -66,6 +73,9 @@ public:
         if (!state || !state->handle || state->handle.done()) return false;
         state->handle.promise().current.reset();
         state->handle.resume();
+#if defined(ETS_EXCEPTIONS)
+        state->handle.promise().rethrow();
+#endif
         return !state->handle.done();
     }
     T& value() { return *state->handle.promise().current; }

@@ -107,6 +107,18 @@ inline bool required(bool present, const char* message) {
   if (!present) { std::fflush(stdout); std::fprintf(stderr, "%s\n", message); std::exit(1); }
   return present;
 }
+// La clase que guarda una interfaz (instanceof). Si ningún valor de esa clase llega a la
+// interfaz, no está entre sus alternativas y la respuesta es siempre no.
+template<class T, class V> struct has_class : std::false_type {};
+template<class T, class... A> struct has_class<T, std::variant<A...>> : std::disjunction<std::is_same<Box<T>, A>...> {};
+template<class T, class V> bool holds(const V& data) {
+    if constexpr (has_class<T, V>::value) return std::holds_alternative<Box<T>>(data); else return false;
+}
+template<class T, class V> auto& concrete(V& data) {
+    using Data = std::remove_const_t<V>;
+    if constexpr (has_class<T, Data>::value) return std::get<Box<T>>(data).get();
+    else { std::abort(); return *static_cast<std::conditional_t<std::is_const_v<V>, const T, T>*>(nullptr); }
+}
 template<class T> View<T> view(T& value) { return {std::addressof(value)}; }
 template<class T> T& read(T& value) { return value; }
 template<class T> const T& read(const T* value) { return *value; }

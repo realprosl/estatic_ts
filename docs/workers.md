@@ -68,8 +68,8 @@ encaja, se emite `messageerror` (o se avisa por stderr si nadie lo escucha).
 
 - **La ruta es relativa al fichero que crea el worker**, no al directorio actual, y tiene
   que ser un texto literal o `__filename`.
-- **`error` solo llega con `fail(error)`**, porque no hay excepciones. Un fallo como un
-  índice fuera de rango termina el programa entero.
+- **`error` solo llega con `fail(error)`**. Un fallo como un índice fuera de rango, o una
+  excepción sin capturar con `--exceptions`, termina el programa entero.
 - **`terminate()` es cooperativo**: surte efecto en el siguiente `await` del nivel superior
   o al volver al bucle de eventos. No corta un bucle síncrono.
 - Con `exitProcess` o `fail`, lo que hubiera en la pila del hilo no se libera.

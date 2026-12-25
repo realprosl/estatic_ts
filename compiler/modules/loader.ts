@@ -16,7 +16,10 @@ export class LoaderOptions {
   verbose: boolean; roots: string[]; aliases: PathAlias[]; cacheDirectory: string; syntaxKey: string; prelude: string[];
   // Carpeta de las librerías del runtime: "estatic:math" -> <library>/math.ts.
   library: string;
-  constructor() { this.verbose = false; this.roots = []; this.aliases = []; this.cacheDirectory = ""; this.syntaxKey = ""; this.prelude = []; this.library = ""; }
+  // Modo con excepciones (#533): el del proyecto y, por carpeta, el de cada dependencia. El
+  // código de estatic:* y del preludio nunca lo tiene.
+  exceptions: boolean; dependencies: string[]; dependencyExceptions: boolean[];
+  constructor() { this.exceptions = false; this.dependencies = []; this.dependencyExceptions = []; this.verbose = false; this.roots = []; this.aliases = []; this.cacheDirectory = ""; this.syntaxKey = ""; this.prelude = []; this.library = ""; }
 }
 export class ModuleRequest {
   specifier: string; node: number; kind: string; typeOnly: boolean; dependency: string;
@@ -27,9 +30,9 @@ export class ModuleRequest {
 }
 export class LoadedFile {
   // El árbol se comparte entre las copias del grafo (rc): para modificarlo, ownModule.
-  file: string; cached: rc<CachedSource>; requests: ModuleRequest[]; dependencies: string[]; state: number; cursor: number; owner: number;
+  file: string; cached: rc<CachedSource>; requests: ModuleRequest[]; dependencies: string[]; state: number; cursor: number; owner: number; exceptions: boolean;
   constructor(file: string, cached: rc<CachedSource>) {
-    this.file = file; this.cached = cached; this.requests = []; this.dependencies = []; this.state = 1; this.cursor = 0; this.owner = 0;
+    this.exceptions = false; this.file = file; this.cached = cached; this.requests = []; this.dependencies = []; this.state = 1; this.cursor = 0; this.owner = 0;
     if (cached.result.success) {
       // Only direct program declarations create graph edges. Symbol aliases stay
       // in the syntax arena for the later binder; type-only edges still load.
@@ -275,12 +278,22 @@ function linkImports(graph: ref<ModuleGraph>): void {
     }
   }
 }
+function moduleExceptions(file: string, options: constRef<LoaderOptions>, prelude: string[]): boolean {
+  if (prelude.includes(file) || (options.library != "" && file.startsWith(options.library+"/"))) return false;
+  let mode: boolean = options.exceptions; let length: number = 0;
+  for (let at: number = 0; at < options.dependencies.length; at = at + 1) if (options.dependencies[at].length > length && file.startsWith(options.dependencies[at]+"/")) { mode = options.dependencyExceptions[at]; length = options.dependencies[at].length; }
+  return mode;
+}
+// El modo forma parte de lo que se analiza; sin excepciones, la clave es la de siempre.
+function exceptionsKey(options: constRef<LoaderOptions>): string {
+  let key: string = options.exceptions ? "|exceptions" : ""; for (let at: number = 0; at < options.dependencies.length; at = at + 1) if (options.dependencyExceptions[at]) key = key + "|exceptions " + options.dependencies[at]; return key;
+}
 export function workerPrefix(): string { return "estatic:worker:"; }
 export class ModuleLoader {
   options: LoaderOptions; cache: SyntaxCache;
   constructor(options: LoaderOptions) { this.options = options; this.cache = new SyntaxCache(options.cacheDirectory, options.syntaxKey); }
   load(entry: string): ModuleGraph {
-    let cache: SyntaxCache = this.cache; cache.resetStats(); const canonical: string = resolveSourceFile(normalizePath(entry)); let graph: ModuleGraph = new ModuleGraph(canonical); graph.analysisCache = environment("ESTATIC_NO_ANALYSIS_CACHE") == "1" ? "" : this.options.cacheDirectory; graph.analysisKey = this.options.syntaxKey;
+    let cache: SyntaxCache = this.cache; cache.resetStats(); const canonical: string = resolveSourceFile(normalizePath(entry)); let graph: ModuleGraph = new ModuleGraph(canonical); graph.analysisCache = environment("ESTATIC_NO_ANALYSIS_CACHE") == "1" ? "" : this.options.cacheDirectory; graph.analysisKey = this.options.syntaxKey + exceptionsKey(this.options);
     if (canonical == "") {
       graph.diagnostics.push(new SourceDiagnostic("loader", "No se puede resolver el módulo '" + entry + "' (se probaron .ts y .ets)", normalizePath(entry), originToken()));
       graph.success = false; this.cache = cache; return graph;
@@ -315,6 +328,7 @@ export class ModuleLoader {
         if (!discovered[index].cached.reused || discovered[index].cached.metadataChanged || !sameStrings(discovered[index].cached.record.dependencies, discovered[index].dependencies)) {
           discovered[index].cached.record.dependencies = discovered[index].dependencies; cache.save(discovered[index].cached.record);
         }
+        if (this.options.exceptions || this.options.dependencies.length > 0) discovered[index].exceptions = moduleExceptions(discovered[index].file, this.options, graph.prelude);
         graph.modules.push(discovered[index]); stack.pop();
       } else {
         let request: ModuleRequest = discovered[index].requests[discovered[index].cursor]; discovered[index].cursor = discovered[index].cursor + 1;
