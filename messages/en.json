@@ -67,6 +67,7 @@
   "E3006": { "mensaje": "cannot reassign an import", "ayuda": "copy the value into a local 'let' variable if you need to change it" },
   "E3007": { "mensaje": "wrong number of arguments calling '{funcion}': expected {esperado}, got {recibidos}", "nota": "signature: {firma}", "explicacion": "The call passes more or fewer arguments than the function declares. Parameters marked with '?' or with a default value are optional." },
   "E3008": { "mensaje": "argument {numero} of '{funcion}' ('{parametro}'): expected '{esperado}' but found '{encontrado}'", "nota": "signature: {firma}", "explicacion": "The argument is not of the parameter's type. Convert the value or change the parameter's type." },
+  "E3011": { "mensaje": "this type does not satisfy the interface it names", "explicacion": "The class says 'implements N', or the interface extends N, and a member N asks for is missing or has another type. On a class, implements is optional: without it the error would appear where the value is used as N." },
 
   "E4001": { "nota": "E4001 · the variable is used before it has a value on every path; give it an initial value when declaring it" },
   "E4100": { "nota": "E4100 · move(variable) transfers a value without copying it: it accepts owners (ptr<T>, resources) and 'let' variables or parameters of type string, array, Map, Set or class" },
@@ -87,6 +88,7 @@
   "E4501": { "mensaje": "'{palabra}' requires exceptions mode", "ayuda": "compile with --exceptions or set \"compiler\": { \"exceptions\": true } in estatic.config.json; without it, return Result<T, Error>", "explicacion": "By default the dialect has no exceptions: whatever can fail returns Result<T, E>, so callers see it in the type. Exceptions mode is enabled per project or per library; a function that can throw returns a Result when called from code without it." },
   "E4502": { "mensaje": "only an Error can be thrown, not '{tipo}'", "ayuda": "throw new Error(…)", "explicacion": "A catch always receives an Error. Any class with name, message, cause and toString() is one." },
   "E4503": { "mensaje": "this function can throw and returns a reference, which does not fit in a Result<T, Error>", "explicacion": "Called from code without exceptions, a function that can throw returns Result<T, Error>, and a Result cannot hold a reference. Return a copy, or enable the mode on both sides." },
+  "E4504": { "mensaje": "a class can only extend Error", "ayuda": "share a contract with an interface (a class satisfies it just by having its members), or share code by keeping the other class in a field", "explicacion": "Classes are concrete values without virtual methods. Only Error can be extended, because it is an interface and the class gets a copy of its members." },
 
   "IR_INVALID": { "nota": "this is an internal etsc error (the generated IR is invalid), not a problem in your program; please open an issue with this example" }
 }

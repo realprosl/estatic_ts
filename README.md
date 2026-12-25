@@ -468,7 +468,7 @@ y se importan por su nombre. Cada versión es una etiqueta git:
 
 Tipos de TypeScript con comprobación estática (incluidos genéricos, uniones,
 `keyof`, condicionales, mapped y plantillas) y enteros con tamaño (`i64`…).
-Clases por valor sin herencia, interfaces estructurales, closures, `function*`,
+Clases por valor, interfaces estructurales con `extends`, closures, `function*`,
 `async`/`await`, `switch`, `match`, destructuring, template literals y
 `comptime`. Guía: [`docs/TUTORIAL.md`](./docs/TUTORIAL.md).
 
@@ -970,11 +970,21 @@ if (!r.isOk()) print(r.error().toString());     // RangeError: división por cer
 const e = new TypeError("tipo malo", { cause: new Error("origen") });
 ```
 
-Como el dialecto no tiene herencia, `Error` es una **interfaz** (`name`,
-`message`, `cause: Error | undefined`, `toString()`) y cada clase de error la
-implementa con los mismos miembros; una clase tuya con esos miembros también es
-un `Error`. `new Error(…)` construye la implementación base. Están escritas en
-ETS en `runtime/prelude/error.ts`.
+`Error` es una **interfaz** (`name`, `message`, `cause: Error | undefined`,
+`toString()`): una clase tuya con esos miembros es un `Error`. Con `extends Error` no
+hace falta escribirlos:
+
+```typescript
+class HttpError extends Error {
+  constructor(readonly status: number, message: string) { super(message); this.name = "HttpError"; }
+}
+const http = new HttpError(404, "no está");
+print(http.toString() + " " + http.status);    // HttpError: no está 404
+```
+
+`super(message, { cause })` va antes de usar `this`. Solo se puede extender `Error`, no
+`TypeError` ni otra clase tuya. `new Error(…)` construye la implementación base. Están
+escritas en ETS en `runtime/prelude/error.ts`.
 
 ## Excepciones: `--exceptions`
 
@@ -1035,11 +1045,30 @@ Una declaración local o un import explícito tapan al prelude; si dos módulos 
 prelude exportan el mismo nombre es un error. Entre ellos, los módulos del
 prelude se importan a mano.
 
-## Clases mediante composición
+## Clases e interfaces
 
-Las clases son tipos concretos por valor. No hay `extends`, clase base ni
-métodos virtuales: se compone. Una clase cumple una interfaz si sus métodos
-coinciden; no se escribe `implements`.
+Las clases son tipos concretos por valor. Una clase cumple una interfaz si tiene
+lo que la interfaz pide, como en Go: no hace falta escribir nada en la clase. Un
+miembro opcional de la interfaz puede faltar.
+
+```typescript
+interface Named { name: string; }
+interface Animal extends Named { sound(): string; legs?: number; }
+class Dog { name: string = "Toby"; sound(): string { return "guau"; } }
+function greet(a: Animal): string { return a.name + ": " + a.sound() + " " + (a.legs ?? 4); }
+print(greet(new Dog()));
+```
+
+- `interface A extends B, C` copia los miembros de `B` y `C`; también valen
+  `Omit<B, "x">` y las interfaces genéricas. Si `A` cambia el tipo de un miembro por
+  otro que no encaja, es un error (`E3011`).
+- `class Dog implements Animal` es opcional. Solo cambia dónde sale el error si falta
+  algo: en la clase (`E3011`) en vez de donde se usa.
+- A través de la interfaz, un miembro que alguna clase no tiene (o declara sin el `?`)
+  se puede leer, pero no asignar.
+
+Una clase no puede extender otra clase (`E4504`), salvo `Error` (ver
+[Errores](#errores-y-entradasalida)): se compone.
 
 ```typescript
 class Motor { constructor(public power: number) {} }

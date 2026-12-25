@@ -132,6 +132,7 @@
     "nota": "firma: {firma}",
     "explicacion": "El argumento no es del tipo del parámetro. Convierte el valor o cambia el tipo del parámetro."
   },
+  "E3011": { "explicacion": "La clase dice 'implements N', o la interfaz extiende N, y le falta algo de lo que N pide o lo tiene con otro tipo. En una clase, implements es opcional: sin él, el error saldría donde se use como N." },
 
   "E4001": { "nota": "E4001 · la variable se usa antes de tener un valor en todos los caminos; dale un valor inicial al declararla" },
   "E4100": { "nota": "E4100 · move(variable) transfiere un valor sin copiarlo: admite owners (ptr<T>, recursos) y variables 'let' o parámetros de tipo string, array, Map, Set o clase" },
@@ -163,6 +164,7 @@
     "explicacion": "En un catch siempre se recibe un Error. Vale cualquier clase con name, message, cause y toString()."
   },
   "E4503": { "explicacion": "Llamada desde código sin excepciones, una función que puede lanzar devuelve Result<T, Error>, y un Result no puede guardar una referencia. Haz que devuelva una copia, o activa el modo en los dos sitios." },
+  "E4504": { "explicacion": "Las clases son valores concretos, sin métodos virtuales. Solo Error se puede extender, porque es una interfaz y la clase recibe una copia de sus miembros." },
 
   "IR_INVALID": { "nota": "es un error interno de etsc (el IR generado no es válido), no de tu programa; abre una issue con este ejemplo" }
 }
