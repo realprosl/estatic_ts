@@ -307,7 +307,7 @@ namespace ets::detail {
 ETS_API void append_to(std::string& out, const std::string& s) { out.append(s); }
 ETS_API void append_to(std::string& out, const char* s) { out.append(s); }
 ETS_API void append_to(std::string& out, char c) { out.push_back(c); }
-ETS_API void append_to(std::string& out, double v) { out.append(js_number(v)); }
+ETS_API void append_to(std::string& out, double v) { out.append(v == 0 ? "0" : js_number(v)); } // "" + -0 es "0"
 ETS_API void append_to(std::string& out, float v) { append_to(out, static_cast<double>(v)); }
 ETS_API void append_to(std::string& out, int v) { append_to(out, static_cast<double>(v)); }
 ETS_API void append_to(std::string& out, long v) { append_to(out, static_cast<double>(v)); }
