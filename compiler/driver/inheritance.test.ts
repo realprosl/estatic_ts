@@ -24,7 +24,7 @@ function rejects(source: string, pattern: RegExp, ...flags: string[]) {
   const checked = run([write(source), "--check", "--no-progress", ...flags]); assert.notEqual(checked.status, 0, source); assert.match(checked.stderr + checked.stdout, pattern);
 }
 const sanitize = ["--cxx-flag", "-fsanitize=address,undefined"];
-for (const [name, flags] of [["interfaces", sanitize], ["errores", ["--exceptions", ...sanitize]], ["errores", ["--exceptions", "--release", "--tree", "--auto-ref"]]] as [string, string[]][]) test(`${name} hace lo mismo que Node (${flags[0]} ${flags[1]})`, () => {
+for (const [name, flags] of [["interfaces", sanitize], ["bucles", sanitize], ["errores", ["--exceptions", ...sanitize]], ["errores", ["--exceptions", "--release", "--tree", "--auto-ref"]]] as [string, string[]][]) test(`${name} hace lo mismo que Node (${flags[0]} ${flags[1]})`, () => {
   const source = readFileSync(join(root, `test/inheritance/${name}.ts`), "utf8"); const file = join(directory, name + ".mts"); writeFileSync(file, source);
   const node = spawnSync(process.execPath, ["--experimental-transform-types", "--no-warnings", file], { encoding: "utf8", timeout: 30000 }); assert.equal(node.status, 0, node.stderr);
   assert.equal(build(source, ...flags), node.stdout);
@@ -39,6 +39,13 @@ const all: Animal[] = [new Dog(), new Cat()]; for (let i = 0; i < all.length; i+
 print(hear(new Dog())); print(hear(pick(1))); print(name(new Dog())); print(hear(new Home().pet));
 class Plain { name: string = "Plain"; message: string = "libre"; cause: Error | undefined = undefined; toString(): string { return "Plain!"; } }
 try { throw new Plain(); } catch (e) { print(e.name + " " + e.message + " " + e.toString() + " " + (e instanceof Error)); }`, "--exceptions"), "Toby guau 0\nMichi miau 4\nToby guau 0\nMichi miau 4\nToby\nMichi miau 4\nPlain libre Plain! true\n");
+});
+test("un método de interfaz que cambia lo que se recorre se sigue rechazando", () => {
+  const base = "interface G { go(): void; }\nclass B { go(): void { } }\n";
+  rejects(base + "class A { go(): void { list.push(new A()); } }\nlet list: G[] = [new B()];\nfor (const g of list) g.go();", /E4207/);
+  rejects("interface G { go(l: ref<G[]>): void; }\nclass A { go(l: ref<G[]>): void { l.push(new A()); } }\nlet list: G[] = [new A()];\nfor (const g of list) g.go(ref(list));", /E4207/);
+  // Una clase que guarda en 'go' una función cualquiera: no se sabe qué hace.
+  rejects("interface G { go(): void; }\nclass A { go(): void { } }\nclass F { go: () => void; constructor(f: () => void) { this.go = f; } }\nlet list: G[] = [new A()]; const f = new F(() => { list.push(new A()); }); f.go();\nfor (const g of list) g.go();", /E4104/);
 });
 test("implements solo adelanta el error a la clase", () => {
   const base = "interface N { x: number; go(n: number): string; }\n";

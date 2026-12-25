@@ -69,6 +69,12 @@ implementación: se mantienen aunque el resto de TypeScript se incorpore.
 
 - `do … while` y etiquetas (`continue outer`).
 - Getters y setters; clases `abstract`.
+- Un literal de objeto como valor de una interfaz con métodos (`{ run: (n) => … }`): usa una
+  clase, o declara el miembro como función (`run: (n: number) => string`).
+- `await` sobre el elemento de un `for…of` (`for (const t of tareas) await t.run()`): recorre
+  con índice.
+- Pasar una función a un método de interfaz mientras se recorre un array global con `for…of`
+  (E4104): recórrelo con índice.
 - `console.log` de un valor cuyo tipo es una interfaz: imprime sus campos.
 - Asignar a través de una interfaz un campo que alguna de sus clases no tiene o declara
   con otro tipo.
