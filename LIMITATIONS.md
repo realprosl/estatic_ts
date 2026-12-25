@@ -30,6 +30,21 @@ El uso de cada característica está en [`README.md`](./README.md).
 
 ---
 
+## `throw`, `try`, `catch` y `finally`: solo con `--exceptions`
+
+Por defecto no hay excepciones y lo que puede fallar devuelve `Result<T, E>`. El modo se
+activa con `--exceptions` o `"compiler": { "exceptions": true }`
+([README](./README.md#excepciones---exceptions)). Diferencias con TypeScript:
+
+- Solo se lanzan errores: `throw "texto"` no compila. En `catch (e)`, `e` es siempre `Error`.
+- Un fallo del propio programa (índice fuera de rango, `value()` de un `Result` con error)
+  sigue terminándolo: no se puede capturar.
+- Las librerías `estatic:*` siguen devolviendo `Result`; no lanzan.
+- No hay etiquetas en `break` y `continue`.
+- Si se descarta una tarea que espera un `await`, sus `finally` no se ejecutan.
+
+---
+
 ## ❌ Rechazado por diseño
 
 Estas features **no se implementarán** — son incompatibles con las garantías
@@ -37,14 +52,13 @@ del dialecto (RAII puro, sin vtable, sin tipado dinámico).
 
 | Feature rechazada | Razón |
 |---|---|
-| `throw` / `try` / `catch` | Rompe RAII — usar `Result<T, E>` |
 | Herencia (`extends`, `implements`) | Polimorfismo dinámico requiere vtable |
 | `Object`, `any` y `unknown` como tipos dinámicos generales | Sin tipado dinámico abierto; para datos externos se usa `JsonValue` o tipos explícitos |
 | `eval` | Seguridad + rendimiento |
 | **Lifetimes**: parámetros de lifetime (`<'a>`), análisis de lifetimes entre funciones y préstamos (`ref<T>`/`constRef<T>`) devueltos o guardados en campos | La propiedad se transfiere con `move`: lo que tiene que vivir más que la función que lo creó se devuelve o se mueve a su nuevo dueño (p. ej. el padre), que lo libera por RAII al dejar de existir. Los préstamos nunca se devuelven ni se guardan, así que no pueden sobrevivir al objeto y no hace falta modelar duraciones |
 | **Inserción de métodos dinámicos de clase después de la declaración** (añadir métodos a un objeto o a una clase ya declarada desde fuera, estilo *declaration merging* o *prototype augmentation*) | Los tipos del dialecto son nominales y cerrados: un tipo se declara una vez y su forma es fija. Abrirlo rompería el tipado nominal, la unicidad de los ids de símbolo y el aislamiento entre módulos |
 
-Estas seis exclusiones son la **frontera del dialecto** y no carencias de
+Estas cinco exclusiones son la **frontera del dialecto** y no carencias de
 implementación: se mantienen aunque el resto de TypeScript se incorpore.
 
 ---

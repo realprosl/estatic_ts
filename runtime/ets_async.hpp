@@ -6,6 +6,7 @@
 #include "runtime/ets_clock.hpp"
 #include <coroutine>
 #include <cstdlib>
+#include <exception>
 #include <fcntl.h>
 #include <functional>
 #include <memory>
@@ -75,6 +76,24 @@ auto runBlocking(Function function) {
     return BlockingAwaiter<T, Function>{std::move(function)};
 }
 
+// Con --exceptions (#533) una tarea guarda lo que lanzó su cuerpo y lo relanza en quien la
+// espera. Si nadie la espera, es un error sin capturar: std::terminate lo muestra y sale con 1.
+#if defined(ETS_EXCEPTIONS)
+#define ETS_MAY_THROW
+#define ETS_LOOP_NOEXCEPT true
+struct TaskFailure {
+    std::exception_ptr failure; bool handled = false; bool detached = false;
+    void unhandled_exception() noexcept { failure = std::current_exception(); if (detached && !handled) std::rethrow_exception(failure); }
+    void rethrow() { handled = true; if (failure) std::rethrow_exception(failure); }
+    void abandon() noexcept { if (failure && !handled) std::rethrow_exception(failure); }
+};
+#define ETS_TASK_FAILURE : TaskFailure
+#else
+#define ETS_MAY_THROW noexcept
+#define ETS_LOOP_NOEXCEPT false
+#define ETS_TASK_FAILURE
+#endif
+
 struct FinalAwaiter {
     bool await_ready() const noexcept { return false; }
     template <typename Promise>
@@ -85,15 +104,17 @@ struct FinalAwaiter {
 template <typename T>
 class [[nodiscard]] Task {
 public:
-    struct promise_type {
+    struct promise_type ETS_TASK_FAILURE {
         std::optional<T> value;
         std::coroutine_handle<> continuation = std::noop_coroutine();
         Task get_return_object() noexcept { return Task{handle_type::from_promise(*this)}; }
         // #365: como en JS, el cuerpo empieza al llamar y corre hasta su primer await.
         std::suspend_never initial_suspend() const noexcept { return {}; }
         FinalAwaiter final_suspend() const noexcept { return {}; }
-        template <typename U> void return_value(U&& returned) noexcept { value.emplace(std::forward<U>(returned)); }
+        template <typename U> void return_value(U&& returned) ETS_MAY_THROW { value.emplace(std::forward<U>(returned)); }
+#if !defined(ETS_EXCEPTIONS)
         [[noreturn]] void unhandled_exception() const noexcept { std::abort(); }
+#endif
     };
     using handle_type = std::coroutine_handle<promise_type>;
     explicit Task(handle_type handle) noexcept : handle_(handle) {}
@@ -105,6 +126,9 @@ public:
     // antes de salir (drainDetached).
     ~Task() {
         if (!handle_) return;
+#if defined(ETS_EXCEPTIONS)
+        if (handle_.done()) handle_.promise().abandon(); else handle_.promise().detached = true;
+#endif
         if (handle_.done()) { handle_.destroy(); return; }
         defaultEventLoop.detach(std::exchange(handle_, {}));
     }
@@ -114,10 +138,22 @@ public:
     std::coroutine_handle<> await_suspend(std::coroutine_handle<> continuation) const noexcept {
         handle_.promise().continuation = continuation; return std::noop_coroutine();
     }
+#if defined(ETS_EXCEPTIONS)
+    T await_resume() const { handle_.promise().rethrow(); return std::move(*handle_.promise().value); }
+#else
     T await_resume() const noexcept { return std::move(*handle_.promise().value); }
+#endif
     bool done() const noexcept { return !handle_ || handle_.done(); }
     void start() const noexcept {} // ya empezó al crearla (#365)
+#if defined(ETS_EXCEPTIONS)
+    // Otro se ocupa de su error (Promise.all, Promise.race…): no es un error sin capturar.
+    void handled() const noexcept { if (handle_) handle_.promise().handled = true; }
+    bool failed() const noexcept { return handle_ && handle_.done() && handle_.promise().failure; }
+    // Se entrega al bucle de eventos: si acaba mal, ya nadie puede capturarlo.
+    std::coroutine_handle<> release() noexcept { if (done() && handle_) handle_.promise().abandon(); if (handle_) handle_.promise().detached = true; return std::exchange(handle_, {}); }
+#else
     std::coroutine_handle<> release() noexcept { return std::exchange(handle_, {}); }
+#endif
 private:
     handle_type handle_{};
 };
@@ -125,14 +161,16 @@ private:
 template <>
 class [[nodiscard]] Task<void> {
 public:
-    struct promise_type {
+    struct promise_type ETS_TASK_FAILURE {
         std::coroutine_handle<> continuation = std::noop_coroutine();
         Task get_return_object() noexcept { return Task{handle_type::from_promise(*this)}; }
         // #365: como en JS, el cuerpo empieza al llamar y corre hasta su primer await.
         std::suspend_never initial_suspend() const noexcept { return {}; }
         FinalAwaiter final_suspend() const noexcept { return {}; }
         void return_void() const noexcept {}
+#if !defined(ETS_EXCEPTIONS)
         [[noreturn]] void unhandled_exception() const noexcept { std::abort(); }
+#endif
     };
     using handle_type = std::coroutine_handle<promise_type>;
     explicit Task(handle_type handle) noexcept : handle_(handle) {}
@@ -144,6 +182,9 @@ public:
     // antes de salir (drainDetached).
     ~Task() {
         if (!handle_) return;
+#if defined(ETS_EXCEPTIONS)
+        if (handle_.done()) handle_.promise().abandon(); else handle_.promise().detached = true;
+#endif
         if (handle_.done()) { handle_.destroy(); return; }
         defaultEventLoop.detach(std::exchange(handle_, {}));
     }
@@ -153,10 +194,22 @@ public:
     std::coroutine_handle<> await_suspend(std::coroutine_handle<> continuation) const noexcept {
         handle_.promise().continuation = continuation; return std::noop_coroutine();
     }
+#if defined(ETS_EXCEPTIONS)
+    void await_resume() const { if (handle_) handle_.promise().rethrow(); }
+#else
     void await_resume() const noexcept {}
+#endif
     bool done() const noexcept { return !handle_ || handle_.done(); }
     void start() const noexcept {} // ya empezó al crearla (#365)
+#if defined(ETS_EXCEPTIONS)
+    // Otro se ocupa de su error (Promise.all, Promise.race…): no es un error sin capturar.
+    void handled() const noexcept { if (handle_) handle_.promise().handled = true; }
+    bool failed() const noexcept { return handle_ && handle_.done() && handle_.promise().failure; }
+    // Se entrega al bucle de eventos: si acaba mal, ya nadie puede capturarlo.
+    std::coroutine_handle<> release() noexcept { if (done() && handle_) handle_.promise().abandon(); if (handle_) handle_.promise().detached = true; return std::exchange(handle_, {}); }
+#else
     std::coroutine_handle<> release() noexcept { return std::exchange(handle_, {}); }
+#endif
 private:
     handle_type handle_{};
 };
@@ -164,7 +217,9 @@ private:
 // Una vuelta del bucle mientras se espera una tarea. En un worker (#445) también reparte
 // sus mensajes y, si se pidió terminate(), acaba el hilo.
 inline thread_local void (*waitCheck)() = nullptr;
-inline void waitOne() { defaultEventLoop.runOne(); if (waitCheck) waitCheck(); }
+// Lo que lance un callback del bucle (un temporizador, un oyente) no es de quien espera: sin
+// capturar, como en Node.
+inline void waitOne() noexcept(ETS_LOOP_NOEXCEPT) { defaultEventLoop.runOne(); if (waitCheck) waitCheck(); }
 template <typename T>
 T syncWait(Task<T>& task) { task.start(); while (!task.done()) waitOne(); return task.await_resume(); }
 template <typename T>
@@ -187,6 +242,15 @@ template <typename T>
 std::vector<T> all(const std::vector<Task<T>>& tasks) {
     std::vector<T> results;
     results.reserve(tasks.size());
+#if defined(ETS_EXCEPTIONS)
+    // Como Promise.all: falla en cuanto falla una; los errores de las demás ya no cuentan.
+    for (const auto& task : tasks) task.handled();
+    for (bool pending = true; pending;) {
+        pending = false;
+        for (const auto& task : tasks) { if (task.failed()) (void)task.await_resume(); if (!task.done()) pending = true; }
+        if (pending) waitOne();
+    }
+#endif
     for (const auto& task : tasks) results.push_back(syncWait(task));
     return results;
 }
@@ -201,6 +265,9 @@ template <typename T>
 T race(std::vector<Task<T>>& tasks) {
     if (tasks.empty()) std::abort();
     for (auto& t : tasks) t.start();
+#if defined(ETS_EXCEPTIONS)
+    for (auto& t : tasks) t.handled();
+#endif
     while (true) {
         for (std::size_t index = 0; index < tasks.size(); ++index) {
             if (!tasks[index].done()) continue;
@@ -219,6 +286,9 @@ template <>
 inline void race<void>(std::vector<Task<void>>& tasks) {
     if (tasks.empty()) std::abort();
     for (auto& t : tasks) t.start();
+#if defined(ETS_EXCEPTIONS)
+    for (auto& t : tasks) t.handled();
+#endif
     while (true) {
         for (std::size_t index = 0; index < tasks.size(); ++index) {
             if (!tasks[index].done()) continue;
@@ -274,13 +344,54 @@ Task<T> task_race(std::vector<Task<T>> tasks) {
 
 // Promise.allSettled: sin excepciones todas las tareas acaban bien, así que
 // cada resultado es un Result correcto (R es Result<T, Error>).
+#if defined(ETS_EXCEPTIONS)
+template <typename R, typename T>
+R settle_result(const Task<T>& task) {
+    try { return R::success(task.await_resume()); } catch (typename R::error_type& error) { return R::failure(std::move(error)); }
+}
+#endif
 template <typename R, typename T>
 Task<std::vector<R>> task_all_settled(std::vector<Task<T>> tasks) {
+#if defined(ETS_EXCEPTIONS)
+    std::vector<R> outcomes; outcomes.reserve(tasks.size());
+    for (const auto& task : tasks) task.handled();
+    for (const auto& task : tasks) {
+        while (!task.done()) waitOne();
+        outcomes.push_back(settle_result<R>(task));
+    }
+    co_return outcomes;
+#else
     auto values = all(tasks);
     std::vector<R> settled; settled.reserve(values.size());
     for (auto& value : values) settled.push_back(R::success(std::move(value)));
     co_return settled;
+#endif
 }
+#if defined(ETS_EXCEPTIONS)
+// Promise.any: la primera que acaba bien; si fallan todas, el error de la primera.
+template <typename T>
+Task<T> task_any(std::vector<Task<T>> tasks) {
+    if (tasks.empty()) std::abort();
+    for (const auto& task : tasks) task.handled();
+    for (;; waitOne()) {
+        bool pending = false;
+        for (const auto& task : tasks) {
+            if (!task.done()) pending = true;
+            else if (!task.failed()) co_return task.await_resume();
+        }
+        if (!pending) { if constexpr (std::is_void_v<T>) { tasks.front().await_resume(); co_return; } else co_return tasks.front().await_resume(); }
+    }
+}
+// Llamar a una función async que puede lanzar desde código sin excepciones: su Result.
+template <typename R, typename T>
+Task<R> task_settle(Task<T> task) {
+    task.handled();
+    try {
+        if constexpr (std::is_void_v<T>) { co_await task; co_return R::success(true); }
+        else co_return R::success(co_await task);
+    } catch (typename R::error_type& error) { co_return R::failure(std::move(error)); }
+}
+#endif
 
 // Promise.resolve(valor): una Task ya resuelta.
 template <typename T>

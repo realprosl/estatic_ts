@@ -16,6 +16,7 @@ namespace ets {
 template <typename T, typename E = std::string>
 class [[nodiscard]] Result {
 public:
+    using error_type = E;
     static Result success(T value) { return Result{std::move(value), std::nullopt}; }
     static Result failure(E error) { return Result{std::nullopt, std::move(error)}; }
     bool isOk() const noexcept { return value_.has_value(); }

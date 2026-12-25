@@ -152,6 +152,17 @@
   "E4300": { "nota": "E4300 · el valor es de solo lectura (readonly / const T&) y no se puede modificar a través de él" },
   "E4301": { "nota": "E4301 · un cast no puede cambiar si un valor es préstamo, owner o copia" },
   "E4401": { "nota": "E4401 · una función exportada no puede usar en su firma un tipo que el módulo no exporta; expórtalo también" },
+  "E4501": {
+    "mensaje": "'{palabra}' necesita el modo con excepciones",
+    "ayuda": "compila con --exceptions o pon \"compiler\": { \"exceptions\": true } en estatic.config.json; sin él, devuelve Result<T, Error>",
+    "explicacion": "Por defecto el dialecto no tiene excepciones: lo que puede fallar devuelve Result<T, E> y quien llama lo ve en el tipo. El modo con excepciones se activa por proyecto o por librería; una función que puede lanzar, llamada desde código sin él, devuelve un Result."
+  },
+  "E4502": {
+    "mensaje": "Solo se puede lanzar un Error, no '{tipo}'",
+    "ayuda": "throw new Error(…)",
+    "explicacion": "En un catch siempre se recibe un Error. Vale cualquier clase con name, message, cause y toString()."
+  },
+  "E4503": { "explicacion": "Llamada desde código sin excepciones, una función que puede lanzar devuelve Result<T, Error>, y un Result no puede guardar una referencia. Haz que devuelva una copia, o activa el modo en los dos sitios." },
 
   "IR_INVALID": { "nota": "es un error interno de etsc (el IR generado no es válido), no de tu programa; abre una issue con este ejemplo" }
 }

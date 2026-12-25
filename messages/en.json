@@ -84,6 +84,9 @@
   "E4300": { "nota": "E4300 · the value is read-only (readonly / const T&) and cannot be modified through it" },
   "E4301": { "nota": "E4301 · a cast cannot change whether a value is a borrow, an owner or a copy" },
   "E4401": { "nota": "E4401 · an exported function cannot use a type the module does not export in its signature; export it too" },
+  "E4501": { "mensaje": "'{palabra}' requires exceptions mode", "ayuda": "compile with --exceptions or set \"compiler\": { \"exceptions\": true } in estatic.config.json; without it, return Result<T, Error>", "explicacion": "By default the dialect has no exceptions: whatever can fail returns Result<T, E>, so callers see it in the type. Exceptions mode is enabled per project or per library; a function that can throw returns a Result when called from code without it." },
+  "E4502": { "mensaje": "only an Error can be thrown, not '{tipo}'", "ayuda": "throw new Error(…)", "explicacion": "A catch always receives an Error. Any class with name, message, cause and toString() is one." },
+  "E4503": { "mensaje": "this function can throw and returns a reference, which does not fit in a Result<T, Error>", "explicacion": "Called from code without exceptions, a function that can throw returns Result<T, Error>, and a Result cannot hold a reference. Return a copy, or enable the mode on both sides." },
 
   "IR_INVALID": { "nota": "this is an internal etsc error (the generated IR is invalid), not a problem in your program; please open an issue with this example" }
 }

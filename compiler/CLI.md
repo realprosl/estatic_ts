@@ -31,6 +31,10 @@ con `"compiler": { "autoRef": true }`, y con `--explain-perf --auto-ref` se list
 copias que quedan: en esas no se ha podido demostrar que la copia sobre, así que revisa
 quién más toca el valor antes de declarar `constRef` a mano.
 
+`--exceptions` admite `throw`, `try`, `catch` y `finally`; también con
+`"compiler": { "exceptions": true }` ([Excepciones](../README.md#excepciones---exceptions)).
+Cada dependencia conserva el modo de su propio `estatic.config.json`.
+
 `--unchecked` quita la comprobación de rango de `a[i]` (fuera de rango = comportamiento indefinido) y, con `--release`, añade `-O3`.
 
 `etsc --help` enumera las opciones. El driver reutiliza la configuración de

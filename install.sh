@@ -478,6 +478,12 @@ LIBRARIES
     (cd "$probe" && ESTC_ROOT="$current" ESTC_OBJECT_CACHE="$release/build/objects" ESTATIC_PCH_SYNC=1 "$destination" build --no-progress) >>"$work/warm.log" 2>&1 \
       || etsc_warn "no se pudo precompilar la cabecera del runtime (se creará al primer uso)"
   done
+  # Lo mismo con excepciones (#533): el runtime se compila con otros flags.
+  for source in 'throw new Error("x");' 'async function main(): Promise<void> { await sleep(0); throw new Error("x"); } await main();'; do
+    printf '%s\n' "$source" > "$probe/src/main.ts"
+    (cd "$probe" && ESTC_ROOT="$current" ESTC_OBJECT_CACHE="$release/build/objects" ESTATIC_PCH_SYNC=1 "$destination" build --exceptions --no-progress) >>"$work/warm.log" 2>&1 \
+      || etsc_warn "no se pudo precompilar el runtime con excepciones (se compilará al primer uso)"
+  done
   printf '%s\n' "$libraries_ok" > "$work/libraries.ok"
 }
 if etsc_spin "Preparando el runtime · libuv, red, HTTP y regex" warm_runtime; then

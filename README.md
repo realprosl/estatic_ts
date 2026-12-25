@@ -957,8 +957,8 @@ El fallo se expresa con un valor (el último argumento), sin excepciones.
 ## Errores: `Error` sin excepciones
 
 `Error`, `TypeError`, `RangeError`, `SyntaxError`, `ReferenceError`, `EvalError` y
-`URIError` existen como en TypeScript, pero sin `throw`/`try`/`catch`: se
-devuelven dentro de `Result<T, Error>`.
+`URIError` existen como en TypeScript. Por defecto no hay `throw`/`try`/`catch`: se
+devuelven dentro de `Result<T, Error>`. Para lanzarlos, mira la sección siguiente.
 
 ```ts
 function dividir(a: number, b: number): Result<number, Error> {
@@ -975,6 +975,50 @@ Como el dialecto no tiene herencia, `Error` es una **interfaz** (`name`,
 implementa con los mismos miembros; una clase tuya con esos miembros también es
 un `Error`. `new Error(…)` construye la implementación base. Están escritas en
 ETS en `runtime/prelude/error.ts`.
+
+## Excepciones: `--exceptions`
+
+Con `etsc build --exceptions`, o en `estatic.config.json`:
+
+```json
+"compiler": { "exceptions": true }
+```
+
+se admiten `throw`, `try`, `catch` y `finally`, también con `async` y `await`:
+
+```ts
+async function leer(id: number): Promise<string> {
+  if (id < 0) throw new RangeError("id negativo");
+  await sleep(10);
+  return "dato " + id;
+}
+try { print(await leer(-1)); }
+catch (e) { if (e instanceof RangeError) print(e.message); else throw e; }
+finally { print("fin"); }
+```
+
+- `e` es siempre `Error`; `catch (e: unknown)` y `catch { }` también valen. Para llegar a los
+  campos de una clase de error tuya, `if (e instanceof MiError)`.
+- Al lanzar se libera todo lo que quedó a medias, igual que con `return`.
+- Lo que nadie captura escribe `Uncaught TypeError: …` por stderr y sale con 1. Lo mismo pasa
+  con una promesa que falla sin que nadie la espere.
+- `Promise.all` y `Promise.race` relanzan el primer error; `Promise.allSettled` da un
+  `Result<T, Error>` por tarea.
+- Sin la opción, `throw` y `try` no compilan, y el programa se compila como siempre
+  (`-fno-exceptions`).
+
+Cada librería conserva el modo de su propio `estatic.config.json`. Si un proyecto sin
+excepciones llama a una función que puede lanzar, recibe un `Result<T, Error>`
+(`Promise<Result<T, Error>>` si es `async`, y `Result<boolean, Error>` si no devuelve nada):
+
+```ts
+import { parse } from "libreria";          // la librería usa throw
+const r = parse("");                       // Result<number, Error>
+if (!r.isOk()) print(r.error().message);
+```
+
+Si lo que se pasa es la función como valor (`xs.map(parse)`), no se convierte: su error pasa
+de largo y, si nadie lo captura, termina el programa.
 
 ## Prelude: código disponible sin import
 
@@ -1023,7 +1067,7 @@ print(c.x);
 
 ## Errores y entrada/salida
 
-No hay excepciones: las operaciones que pueden fallar devuelven `Result<T, E>`
+Por defecto no hay excepciones: las operaciones que pueden fallar devuelven `Result<T, E>`
 (`ok`, `err`, `isOk()`, `value()`, `error()`).
 
 ```typescript
@@ -1191,7 +1235,7 @@ print(result);
 `Promise<T>` se emite como el tipo move-only `ets::Task<T>` del runtime. Una función `async` genera una corutina con `co_return`; dentro de ella, `await` genera `co_await`. El retorno puede ser un valor `T` o directamente otro `Promise<T>`, que se aplana mediante `co_await`. En el nivel superior, `await` utiliza `ets::syncWait` porque la función `main` de C++ no puede ser una corutina.
 
 `await` no se admite en funciones síncronas. Hay `Promise.all`, `race`, `any`,
-`allSettled` y `resolve`; sin excepciones, una promesa no se rechaza.
+`allSettled` y `resolve`; sin [`--exceptions`](#excepciones---exceptions), una promesa no se rechaza.
 
 ## Editor
 
