@@ -100,6 +100,14 @@ public:
     void closeUserWatch(UserWatch* watch) noexcept;
     // Sigue mientras queden temporizadores (o tareas que lancen); stop() lo corta.
     void runTimers();
+    // new Promise: tareas que esperan a que alguien llame a resolve. No despierta a nadie por
+    // sí mismo: si no queda nada más, el programa ha terminado, como en Node.
+    void promiseWait(int change) noexcept { promiseWaits_ += change; }
+    // Reanuda en esta vuelta del bucle, después del callback en curso. Solo desde su hilo.
+    void resumeLater(std::coroutine_handle<> handle) { ready_.push_back(handle); }
+    // Trabajo en otro hilo que acabará con post().
+    void externalJob(int change) noexcept { externalJobs_.fetch_add(change); }
+    bool stalled();
     // Workers (#445): ¿queda algo que este bucle deba esperar?
     bool hasPendingWork();
     // Descarta sin reanudar todo lo pendiente (terminate() de un worker).
@@ -179,6 +187,8 @@ private:
     std::atomic<bool> stop_{false};
     bool blockWhenIdle_ = false;
     bool externalWake_ = false;
+    int promiseWaits_ = 0;
+    std::atomic<int> externalJobs_{0};
 };
 
 }  // namespace ets

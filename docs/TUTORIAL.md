@@ -733,6 +733,9 @@ await main();
 
 `Promise.race`, `any` y `allSettled` funcionan igual.
 
+**Desde un callback**: `new Promise<T>((resolve) => { … })` crea una promesa que
+termina cuando se llama a `resolve(valor)`.
+
 **Métodos `async`**: un método de clase puede ser `async` o `static async`.
 
 ```ts

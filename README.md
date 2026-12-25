@@ -1237,6 +1237,20 @@ print(result);
 `await` no se admite en funciones síncronas. Hay `Promise.all`, `race`, `any`,
 `allSettled` y `resolve`; sin [`--exceptions`](#excepciones---exceptions), una promesa no se rechaza.
 
+`new Promise` convierte en promesa lo que avisa con un callback:
+
+```ts
+function esperar(ms: number): Promise<string> {
+  return new Promise((resolve) => { setTimeout(() => resolve("listo"), ms); });
+}
+print(await esperar(10));
+```
+
+- El tipo sale de `new Promise<T>` o del contexto; sin ninguno de los dos es `Promise<void>`.
+- El segundo parámetro, `reject(error)`, necesita [`--exceptions`](#excepciones---exceptions).
+- Si ya nadie puede llamar a `resolve`, el programa termina igual, como en Node. Si la
+  espera un `await` del nivel superior, avisa y sale con 13.
+
 ## Editor
 
 `editors/neovim`, `editors/vscode` y `editors/tree-sitter-estatic`; cada una con
