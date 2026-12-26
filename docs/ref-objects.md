@@ -45,6 +45,11 @@ console.log(a, dogs === animals, dogs.indexOf(b));   // Dog { name: 'Rex', age: 
 - Asignar por una interfaz un campo opcional que la clase del objeto no declara termina el
   programa con un mensaje.
 
+- A un worker solo se le pasan textos, números y booleanos (`E2113`): envía `JSON.stringify(valor)`.
+- Una función como valor es siempre la misma (`off(f)` encuentra la de `on(f)`), salvo una función
+  declarada dentro de otra que captura variables: cada vez que se nombra es otra.
+- `console.log` de una función escribe `[Function (anonymous)]`, sin su nombre.
+
 ## Con módulos que copian
 
 El modo es de cada módulo: una dependencia usa el de su `estatic.config.json`, y las librerías
@@ -59,4 +64,6 @@ El modo es de cada módulo: una dependencia usa el de su `estatic.config.json`, 
 ## Coste
 
 Cada objeto vive en su propia memoria con un contador. El contador solo es atómico si el programa
-usa workers o un servidor HTTP. Sin la opción, el C++ generado es el de siempre.
+usa workers o un servidor HTTP. Medido con `--release` (mejor de tres): mover 1000 objetos de un
+array 20 000 veces, 136 ms (97 por valor, 467 en Node); un árbol de 200 000 nodos cinco veces,
+758 ms (1304 con `rc<T>` escrito, 751 en Node). Sin la opción, el C++ generado es el de siempre.

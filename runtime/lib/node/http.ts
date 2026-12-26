@@ -187,13 +187,14 @@ async function serveConnection(state: rc<__ServerState>, connection: TcpConnecti
     const req: rc<__Request> = new __Request(head.method, head.url, head.version, head.headers, { remoteAddress: peer[0], remotePort: __toNumber(peer[2]) }); req.__body = body;
     const res: rc<__Response> = new __Response(head.method == "HEAD", keep && !state.closing, head.version != "1.1");
     for (const handler of state.handlers) handler(req, res); for (const handler of state.asyncHandlers) handler(req, res);
-    req.__deliver(); let sent: boolean = true;
+    // Los oyentes suelen capturar req y res: ya entregado, se sueltan para que el ciclo no los retenga.
+    req.__deliver(); req.__dataHandlers = []; req.__endHandlers = []; let sent: boolean = true;
     while (true) {
       const output: string = res.__output; res.__output = ""; const over: boolean = res.writableEnded;
       if (output != "" && sent) { const written: Result<number, string> = await nativeWrite(connection, output); sent = written.isOk(); }
       if (over) break; if (res.__output == "" && !res.writableEnded) await new Promise<void>((done) => { res.__wake.push(() => { done(); }); });
     }
-    for (const handler of res.__finishHandlers) handler(); alive = sent && res.__keepAlive && !state.closing;
+    for (const handler of res.__finishHandlers) handler(); res.__finishHandlers = []; res.__wake = []; alive = sent && res.__keepAlive && !state.closing;
   }
   nativeClose(connection); state.open = state.open - 1; const at: number = state.idle.indexOf(place); if (at >= 0) state.idle.splice(at, 1); if (state.closing) closed(state);
 }
