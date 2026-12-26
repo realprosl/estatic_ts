@@ -45,6 +45,11 @@ console.log(a, dogs === animals, dogs.indexOf(b));   // Dog { name: 'Rex', age: 
 - Asignar por una interfaz un campo opcional que la clase del objeto no declara termina el
   programa con un mensaje.
 
+- A un worker solo se le pasan textos, números y booleanos (`E2113`): envía `JSON.stringify(valor)`.
+- Una función como valor es siempre la misma (`off(f)` encuentra la de `on(f)`), salvo una función
+  declarada dentro de otra que captura variables: cada vez que se nombra es otra.
+- `console.log` de una función escribe `[Function (anonymous)]`, sin su nombre.
+
 ## Con módulos que copian
 
 El modo es de cada módulo: una dependencia usa el de su `estatic.config.json`, y las librerías
