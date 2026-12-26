@@ -51,6 +51,8 @@ struct Count {
 
 // Identidad de cada clase: el código generado la especializa con id y nombre.
 template<class T> struct ObjectClass { static constexpr std::uint32_t id = 0; static constexpr const char* name = ""; };
+// Lo comprobado con !== undefined puede haber cambiado desde otra referencia.
+template<class O> auto& present(O& value) { if (!value.isPresent()) [[unlikely]] required(false, "TypeError: se usa un valor que ahora es undefined"); return value.value(); }
 [[noreturn]] inline void wrong_class() { required(false, "Se usa un objeto como si fuera de otra clase"); std::abort(); }
 
 struct Head {
