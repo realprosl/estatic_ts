@@ -45,6 +45,19 @@ activa con `--exceptions` o `"compiler": { "exceptions": true }`
 
 ---
 
+## Tipos de retorno: escritos, o deducidos con `--infer-returns`
+
+Sin la opción, una función que devuelve un valor lleva su tipo ([README](./README.md#tipos-de-retorno-deducidos---infer-returns)). Al deducirlo, a diferencia de TypeScript:
+
+- Una función recursiva que devuelve un objeto sin nombre que la contiene, o cuyos `return`
+  dependen todos de ella, es `E3013`: se escribe el tipo.
+- `return promesa` en una función `async` no espera la promesa: se escribe `return await promesa`.
+- Una función flecha sin tipo que no devuelve nada en algún camino es `E3004`; en una declarada
+  se añade `undefined`.
+- `return this` y devolver un parámetro `ref<T>` dan una copia, igual que con el tipo escrito.
+
+---
+
 ## ❌ Rechazado por diseño
 
 Estas features **no se implementarán** — son incompatibles con las garantías

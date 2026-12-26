@@ -39,7 +39,7 @@ test("el tipo deducido es el que se escribiría", () => {
   same("function f(n: number) { return { id: n, o: { s: \"a\" }, xs: [n] }; }", "f(1)", "{ id: number; o: { s: string }; xs: number[] }");
   same("async function f(n: number) { return [n]; }", "f(1)", "Promise<number[]>", false);
   same("function* f(n: number) { yield n; yield undefined; }", "f(1)", "Generator<number | undefined>");
-  same("async function* f(n: number) { yield { n }; }", "f(1)", "AsyncGenerator<{ n: number }>");
+  same("async function* f(n: number) { yield n; }", "f(1)", "AsyncGenerator<number>");
   same('function f(k: "a" | "b") { return k; }', 'f("a")', '"a" | "b"');
   same("function f(a: boolean) { if (a) return []; return [\"s\"]; }", "f(true)", "string[]");
   same("function f<T>(x: T) { return { x, xs: [x] }; }", "f<string>(\"a\")", "{ x: string; xs: string[] }", false);

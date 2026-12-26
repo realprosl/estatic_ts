@@ -22,3 +22,7 @@ function quiza(ok: boolean) { if (ok) return { a: 1, b: "x" }; }
 const q = quiza(true); if (q) console.log(q.a, q.b); console.log(quiza(false) == undefined);
 function nada() { return undefined; }
 nada();
+type Lado = "izq" | "der";
+function lado(l: Lado) { return l; }
+function otro(l: Lado, no: boolean) { if (no) return; return l; }
+const l: Lado = lado("der"); console.log(l, otro("izq", false) ?? "der", otro("izq", true) ?? "der");
