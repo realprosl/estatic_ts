@@ -659,7 +659,12 @@ inline void ets_array_source(const S& source, F&& visit) {
 template <typename R, typename S>
 inline R ets_array_from(const S& source) {
     R out;
-    ets_array_source(source, [&](const auto& item, std::size_t) { out.push_back(item); });
+    ets_array_source(source, [&](const auto& item, std::size_t) {
+        using E = typename R::value_type;
+        // Con --ref-objects, los pares de un Map son arrays nuevos y compartidos.
+        if constexpr (requires { out.push_back(item); }) out.push_back(item);
+        else out.push_back(E::make(item));
+    });
     return out;
 }
 template <typename R, typename S, typename F>
