@@ -910,10 +910,9 @@ const v = JSON.parse(texto);              // Result<JsonValue, Error>
   en cada struct (`ets_fields`); el resto está en `runtime/lib/json.hpp`.
 
 ```ts
-import RegExp from "estatic:regexp";
 const fecha = /(\d{4})-(\d{2})-(\d{2})/;          // o new RegExp("...", "flags")
-const m = fecha.exec("hoy es 2024-01-15");         // string[] | undefined
-if (m !== undefined) print(m[1]);
+const m = fecha.exec("hoy es 2024-01-15");         // string[] | null
+if (m !== null) print(m[1]);
 /^a+b$/i.test("AAAb");
 "a1b22".replace(/\d+/g, "#"); "x-y".replace(/(\w)-(\w)/, "$2-$1");
 "a, b;c".split(/\s*[,;]\s*/); "a1b22".match(/\d+/g); "k=v".search(/=/);
@@ -924,12 +923,13 @@ for (const par of "k1=v1&k2=v2".matchAll(/(\w+)=(\w+)/g)) print(par[1]);
   `y`, con `lastIndex` en `exec`/`test`. No hay lookbehind, grupos con nombre
   ni los flags `s`, `u`, `v` y `d`. Un patrón que `std::regex` no acepta
   termina el programa (el runtime se compila sin excepciones).
-- `exec` devuelve `string[] | undefined` (un grupo que no participa es `""`);
-  el índice del match está en `re.lastMatchIndex`. `match` devuelve
-  `string[] | undefined` y `matchAll` un array de matches. Los índices cuentan
+- `exec` devuelve los grupos, o `null` si no hay match (un grupo que no participa es `""`);
+  el índice del match está en `re.lastMatchIndex`. `match` devuelve lo mismo y `matchAll` un array de matches. Los índices cuentan
   bytes, como el resto de strings.
-- El literal `/patrón/flags` es `new RegExp("patrón", "flags")` con el `RegExp`
-  importado de `estatic:regexp`.
+- `replace` admite un texto (`$1`, `$&`…) o una función: `(todo, grupo1, …, posición) => string`.
+- El literal `/patrón/flags` es `new RegExp("patrón", "flags")`. No hace falta el
+  import: sin él, `estatic:regexp` se carga solo en los ficheros que usan `RegExp` o un
+  literal. Con el import y sin `null` en el programa, un match vacío es `undefined`.
 - Con un texto constante, `JSON.parse` trabaja en compilación (#273):
   - sin tipo, `JSON.parse('{"a":1,"b":["x"]}')` deduce el tipo del texto (un
     tipo objeto con nombre por forma, `{ a: number; b: string[] }`), así que

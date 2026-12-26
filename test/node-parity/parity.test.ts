@@ -20,7 +20,6 @@ const known: Record<string, string> = {
   "do-while": "do…while no se admite",
   "promise-resolve-void": "Promise.resolve() necesita un argumento",
   "promise-then": "las promesas no tienen .then",
-  "spread-set": "[...set] no se admite",
 };
 const here = fileURLToPath(new URL(".", import.meta.url)); const directory = mkdtempSync(join(tmpdir(), "ets-parity-"));
 let etsc = process.env.ESTATIC_NATIVE_BUILD ?? "";

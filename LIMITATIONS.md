@@ -17,9 +17,12 @@ El uso de cada característica está en [`README.md`](./README.md).
 - **Clases** por valor, genéricas, con `private`/`protected`/`public`,
   `readonly`, `static` y operadores como métodos; interfaces estructurales.
 - **Funciones**: sobrecargas, parámetros opcionales, rest y con valor por
-  defecto, closures, `function*`, `async`/`await` (también en primer nivel).
+  defecto, closures, `function*` y métodos `*walk()`, `async`/`await` (también en primer nivel).
 - **Control de flujo**: `if`, `for`, `for…of`, `for…in`, `for await`, `while`,
   `switch` sobre números, strings y enums, `match`, ternario.
+- **Valores vacíos**: `T | undefined` y `T | null`, que se distinguen al imprimir, en JSON y
+  con `===`; `??`, `?.`, `== null`.
+- **Conversiones**: `Number(x)`, `String(x)`, `Boolean(x)`, también como callback (`xs.map(Number)`).
 - **Sintaxis**: `===`, `**`, `>>>`, template literals, spread de objetos,
   destructuring, `import` dinámico con ruta literal.
 - **Memoria**: `ptr<T>` (`T*`), `constPtr<T>`, `ref<T>` (`T&`), `constRef<T>`,
@@ -78,7 +81,9 @@ implementación: se mantienen aunque el resto de TypeScript se incorpore.
 - `console.log` de un valor cuyo tipo es una interfaz: imprime sus campos.
 - Asignar a través de una interfaz un campo que ninguna de sus clases declara con ese tipo.
 - Usar un `rc<rc<Dog>[]>` como `rc<rc<Animal>[]>`.
-- `null`: usa `T | undefined`.
+- `const x = null` sin tipo, `console.log(null)` y `case null:`; `?.[i]`.
+- Guardar o devolver el generador de un método (`const l = [o.walk()]`, `return o.walk()`) y
+  modificar su objeto mientras se recorre: se recorre en el momento (`E4204`, `E4207`).
 - `new Promise(async (resolve) => …)`, y `resolve(otraPromesa)`: espera antes su valor.
 - `import()` solo con la ruta escrita como un texto; el módulo se incluye al
   compilar y el objeto no trae sus clases ni sus funciones genéricas.
@@ -86,10 +91,15 @@ implementación: se mantienen aunque el resto de TypeScript se incorpore.
 
 ### Comportamiento distinto de TypeScript
 
+- Salir con `break` de un `for…of` sobre un generador guardado en una variable no lo cierra: un
+  `g.next()` posterior sigue donde estaba (en Node ya ha terminado).
 - `string.length` y los índices cuentan **bytes UTF-8**: `"año".length` es 4.
 - Los identificadores solo admiten ASCII.
-- `RegExp`, incluidos los literales, exige `import RegExp from "estatic:regexp"`.
-  El motor es `std::regex`: sin lookbehind, grupos con nombre ni flags `s u v d`.
+- `RegExp` usa `std::regex`: sin lookbehind, grupos con nombre ni flags `s u v d`. Un grupo
+  que no participa en el match es `""`, no `undefined`, y el resultado no tiene `index` ni `groups`.
+- Con `import RegExp from "estatic:regexp"` y sin escribir `null` en el programa, un `match` o
+  `exec` sin resultado es `undefined`; en los demás casos es `null`, como en Node. Lo mismo vale
+  para un `null` leído con `JSON.parse`, que solo es `null` si el programa lo escribe.
 - Los operadores definidos en clases se buscan en el operando izquierdo; no se
   derivan `!=`, `+=` ni `o[i] = v`.
 
