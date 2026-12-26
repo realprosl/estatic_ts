@@ -1076,6 +1076,26 @@ entrada.ts [-o salida.ts]` los añade, y cambia los imports de Node (`"node:fs"`
 `estatic:`. Lo que no puede convertir lo lista en stderr y sale con 1. (Antes se llamaba
 `etsc convert`, que sigue funcionando.)
 
+## Objetos por referencia: `--ref-objects`
+
+Con `etsc build --ref-objects`, o `"compiler": { "refObjects": true }`, los objetos, arrays, `Map`
+y `Set` se comparten al asignarlos, pasarlos, guardarlos y capturarlos, como en TypeScript, sin
+escribir `rc<T>`:
+
+```ts
+class Tree {
+  parent: Tree | undefined = undefined; children: Tree[] = [];
+  constructor(public name: string) { }
+  add(child: Tree): this { child.parent = this; this.children.push(child); return this; }
+}
+const root = new Tree("raíz").add(new Tree("a"));
+const first = root.children[0]; first.name = "b";
+console.log(root.children[0].name, first.parent === root);   // b true
+```
+
+Cada librería conserva su propio modo. Detalles, diferencias y coste en
+[`docs/ref-objects.md`](./docs/ref-objects.md).
+
 ## Prelude: código disponible sin import
 
 Los módulos del prelude se ven en todos los demás sin `import`, como los

@@ -91,7 +91,8 @@ implementación: se mantienen aunque el resto de TypeScript se incorpore.
   (E4104): recórrelo con índice.
 - `console.log` de un valor cuyo tipo es una interfaz: imprime sus campos.
 - Asignar a través de una interfaz un campo que ninguna de sus clases declara con ese tipo.
-- Usar un `rc<rc<Dog>[]>` como `rc<rc<Animal>[]>`.
+- Usar un `rc<rc<Dog>[]>` como `rc<rc<Animal>[]>` (con
+  [`--ref-objects`](./docs/ref-objects.md), un `Dog[]` sí vale como `Animal[]`).
 - `null`: usa `T | undefined`.
 - `new Promise(async (resolve) => …)`, y `resolve(otraPromesa)`: espera antes su valor.
 - `import()` solo con la ruta escrita como un texto; el módulo se incluye al
@@ -118,6 +119,7 @@ implementación: se mantienen aunque el resto de TypeScript se incorpore.
 
 ### Memoria y closures
 
+- Con [`--ref-objects`](./docs/ref-objects.md) no se aplica nada de este apartado.
 - Una closure que usa `this` o un préstamo no puede salir de su función (`E4210`). Las
   variables que modifica sí las comparte. Ver [`docs/closures.md`](./docs/closures.md).
 - Lo que una closure solo lee se copia al crearla: no ve los cambios posteriores.

@@ -7,6 +7,7 @@
 | [`node-imports.md`](./node-imports.md) | Código de Node: `--node-imports` |
 | [`closures.md`](./closures.md) | Capturas y escape |
 | [`memory-model.md`](./memory-model.md) | Préstamos, punteros, `rc` y `weak` |
+| [`ref-objects.md`](./ref-objects.md) | `--ref-objects`: compartir objetos como TypeScript |
 | [`match-syntax.md`](./match-syntax.md) | `match` |
 | [`comptime.md`](./comptime.md) | Evaluación en compilación |
 | [`etsgen.md`](./etsgen.md) | Generación de código |

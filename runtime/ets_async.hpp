@@ -13,6 +13,7 @@
 #include <optional>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 #include <unistd.h>
 
@@ -243,8 +244,9 @@ ETS_API void spawn(Task<void>&& task);
 // secuencialmente con `syncWait` (no paraleliza el orden, pero sí
 // respeta el modelo secuencial del dialecto para los ejemplos).
 template <typename T>
-std::vector<T> all(const std::vector<Task<T>>& tasks) {
-    std::vector<T> results;
+auto all(const std::vector<Task<T>>& tasks) {
+    // Tareas sin valor: void[] no existe en C++, va un hueco por cada una.
+    std::vector<std::conditional_t<std::is_void_v<T>, std::monostate, T>> results;
     results.reserve(tasks.size());
 #if defined(ETS_EXCEPTIONS)
     // Como Promise.all: falla en cuanto falla una; los errores de las demás ya no cuentan.
@@ -255,7 +257,7 @@ std::vector<T> all(const std::vector<Task<T>>& tasks) {
         if (pending) waitOne();
     }
 #endif
-    for (const auto& task : tasks) results.push_back(syncWait(task));
+    for (const auto& task : tasks) if constexpr (std::is_void_v<T>) { syncWait(task); results.emplace_back(); } else results.push_back(syncWait(task));
     return results;
 }
 
@@ -390,7 +392,7 @@ ETS_API Task<void> delay(double ms);
 // Task resultante se puede usar tanto dentro de una funcion async
 // (vía `co_await`) como en un top-level await (vía `ets::syncWait`).
 template <typename T>
-Task<std::vector<T>> task_all(std::vector<Task<T>> tasks) {
+Task<std::vector<std::conditional_t<std::is_void_v<T>, std::monostate, T>>> task_all(std::vector<Task<T>> tasks) {
     co_return all(tasks);
 }
 

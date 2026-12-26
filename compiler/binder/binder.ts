@@ -341,7 +341,9 @@ export class Binder {
     let scope: number = this.result.files[module].nodeScopes[node];
     const definition: string = this.graph.modules[module].cached.result.ast.nodes[node].get(AttributeKind.GeneratedDefinition);
     if (definition != "" && this.files.has(definition)) scope = this.result.files[this.files.get(definition) ?? 0].scope;
-    const sid: number = this.lookup(scope, name, space);
+    let sid: number = this.lookup(scope, name, space);
+    // Con --ref-objects, `this` como tipo es la clase: add(n: number): this.
+    if (name == "this" && space == "type" && this.graph.modules[module].refObjects) { let at: number = scope; while (at >= 0 && this.result.scopes[at].kind != "ClassDeclaration") at = this.result.scopes[at].parent; if (at >= 0) sid = this.result.files[module].declarations[this.result.scopes[at].node]; }
     if (sid < 0) {
       const other: number = this.lookup(scope, name, "any");
       this.report(module, node, other >= 0 ? "E2002: El nombre '" + name + "' no está disponible como " + space + catalogArg("nombre", name) + catalogArg("espacio", space) : this.undeclared(scope, name));

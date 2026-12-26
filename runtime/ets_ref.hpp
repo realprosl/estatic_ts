@@ -223,6 +223,12 @@ public:
 // Una promesa cuyo valor se ve con otra representación.
 template<class To, class From, class F> To convert_task(From task, F convert) { co_return convert(co_await std::move(task)); }
 
+// Las promesas de un array se esperan una vez: se sacan sin cambiar el tamaño del array.
+template<class T> std::vector<T> taken(std::vector<T>& from) { std::vector<T> out; out.reserve(from.size()); for (auto& item : from) out.push_back(std::move(item)); return out; }
+template<class T> std::vector<T> flat_shared(const std::vector<Rc<std::vector<T>>>& from) { std::vector<T> out; for (const auto& item : from) out.insert(out.end(), item->begin(), item->end()); return out; }
+// El callback de flatMap: su array, por valor.
+template<class F> struct Unshared { F function; template<class... A> requires std::is_invocable_v<F&, A...> auto operator()(A&&... args) { auto made = function(std::forward<A>(args)...); if constexpr (is_rc<decltype(made)>::value) return *made; else return made; } };
+template<class F> Unshared(F) -> Unshared<F>;
 // f(objeto) con su clase; lo define el código generado, que conoce todas.
 template<class F> void visit_object(const Ref& object, F&& function);
 }  // namespace ets::ir
