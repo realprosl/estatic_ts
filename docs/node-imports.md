@@ -64,6 +64,8 @@ módulo de Node da `E2112`, y un nombre que falte dentro de uno, un error que di
 - `JSON.parse` comprueba que el texto encaja con el tipo pedido, y si no lanza un `SyntaxError`; el
   mensaje no es el de Node.
 - `res.writeHead` no devuelve la respuesta: `res.writeHead(200).end()` se escribe en dos líneas.
+- Lo que limita al dialecto limita también aquí: `for (const x of lista) x.campo = 1` modifica una copia, y
+  `{ ...a, ...b }` no compila si un campo es opcional en `b` y obligatorio en el resultado.
 - No están las versiones con callback de `fs` ni de `child_process`, los streams, ni el cliente de `http`.
 
 Por dentro, la tabla de módulos y los ajustes del árbol están en

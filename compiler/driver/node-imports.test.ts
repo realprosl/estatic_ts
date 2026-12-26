@@ -73,6 +73,13 @@ function open(o: A): string; function open(o: B): string; function open(o: C): s
 console.log(find(1) === "x", find(0) === "x", find(1) !== "x", find(0) !== "x", "x" === find(1)); if (find(1) === "x") console.log("sí"); console.log(open({ typed: true, deep: true }), open({ deep: true }), open({ env: { a: "1" }, text: "t" }));`);
   same(file, build(file));
 });
+test("un callback que guarda un método de un objeto compartido no usa memoria de una función terminada", () => {
+  const ran = spawnSync(build(write(`class Bus { list: ((text: string) => void)[] = []; ends: (() => void)[] = []; on(event: "data", go: (text: string) => void): void { this.list.push(go); } on(event: "end", go: () => void): void { this.ends.push(go); } relay(go: () => void): void { this.on("end", go); }
+  fire(): void { for (const go of this.list) go("un trozo largo que va al heap;"); for (const go of this.ends) go(); } }
+function register(bus: rc<Bus>): void { let all = ""; let ends = 0; bus.on("data", (text) => { all += text; }); bus.on("data", (text) => { all += text; }); bus.on("end", () => { console.log(all.length); }); bus.relay(() => { ends++; console.log(ends); }); }
+const bus: rc<Bus> = new Bus(); register(bus); bus.fire(); bus.fire();`), ...sanitize), [], options);
+  assert.equal(ran.stdout, "60\n1\n120\n2\n", ran.stderr); assert.equal(ran.status, 0, ran.stderr);
+});
 test("nodeImports en estatic.config.json: cada librería con su modo", () => {
   const base = join(directory, "proyecto"); const put = (file: string, text: string): void => { mkdirSync(dirname(join(base, file)), { recursive: true }); writeFileSync(join(base, file), text); };
   put("estatic.config.json", JSON.stringify({ aliases: { lib: "lib/src" } }));
