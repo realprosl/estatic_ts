@@ -15,3 +15,7 @@ async function main() {
   for await (const g of goteo(2)) console.log(g);
 }
 main();
+function* mixto(n: number) { yield n; if (n > 1) yield "dos"; yield undefined; }
+function* filas(n: number) { yield []; yield [n]; }
+for (const x of mixto(2)) console.log(x == undefined ? "nada" : typeof x);
+for (const f of filas(7)) console.log(f.length);

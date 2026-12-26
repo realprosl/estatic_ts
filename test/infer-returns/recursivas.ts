@@ -12,10 +12,10 @@ function g(n: number) { if (n <= 0) return "x"; return f(n - 1); }
 const v = f(1); const w = f(2); console.log(typeof v, typeof w);
 function busca(xs: number[], at: number, n: number) { if (at >= xs.length) return undefined; if (xs[at] == n) return at; return busca(xs, at + 1, n); }
 console.log(busca([5, 6, 7], 0, 7) ?? -1, busca([5], 0, 9) ?? -1);
-class Nodo { valor: number; hijos: Nodo[] = []; constructor(valor: number) { this.valor = valor; } }
-function suma(n: Nodo) { let t = n.valor; for (const h of n.hijos) t = t + suma(h); return t; }
-function aplana(n: Nodo) { const out: number[] = [n.valor]; for (const h of n.hijos) for (const x of aplana(h)) out.push(x); return out; }
-const arbol = new Nodo(1); const rama = new Nodo(3); rama.hijos.push(new Nodo(4)); arbol.hijos.push(new Nodo(2)); arbol.hijos.push(rama);
+class Nodo { valor: number; hijos: rc<Nodo>[] = []; constructor(valor: number) { this.valor = valor; } }
+function suma(n: rc<Nodo>) { let t = n.valor; for (const h of n.hijos) t = t + suma(h); return t; }
+function aplana(n: rc<Nodo>) { const out: number[] = [n.valor]; for (const h of n.hijos) for (const x of aplana(h)) out.push(x); return out; }
+const arbol: rc<Nodo> = new Nodo(1); const rama: rc<Nodo> = new Nodo(3); rama.hijos.push(new Nodo(4)); arbol.hijos.push(new Nodo(2)); arbol.hijos.push(rama);
 console.log(suma(arbol), aplana(arbol).join(","));
 class Pila { xs: number[] = []; vacia() { return this.xs.length == 0; } cuenta(n: number) { if (n == 0) return this.vacia() ? 0 : 1; return this.cuenta(n - 1); } }
 const p = new Pila(); p.xs.push(1); console.log(p.cuenta(3), p.vacia());
