@@ -1,0 +1,3 @@
+export class Nodo { v: number; hijos: Nodo[] = []; padre: Nodo | undefined = undefined; constructor(v: number) { this.v = v; } add(n: Nodo): Nodo { n.padre = this; this.hijos.push(n); return this; } suma(): number { let t = this.v; for (const h of this.hijos) t += h.suma(); return t; } }
+export function busca(n: Nodo, v: number): Nodo | undefined { if (n.v === v) return n; for (const h of n.hijos) { const r = busca(h, v); if (r !== undefined) return r; } return undefined; }
+export interface Named { name: string; } export function rename(n: Named, to: string): void { n.name = to; } export function make(): number[] { return [1, 2]; }
