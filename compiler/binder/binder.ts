@@ -184,11 +184,17 @@ export class Binder {
   exported(module: number, name: string): number {
     return this.exportNames.get(numberToString(module) + ":" + name) ?? -1;
   }
+  // El nombre con que se importó una librería del runtime ("node:fs"): el usuario no ve su fichero.
+  libraryName(module: number, dependency: number): string {
+    const file: string = this.graph.modules[dependency].file; if (this.graph.library == "" || !file.startsWith(this.graph.library + "/")) return "";
+    for (const request of this.graph.modules[module].requests) if (request.dependency == file) return "'" + request.specifier + "' ";
+    return "";
+  }
   target(module: number, dependency: number, node: number, name: string): number {
     const entry: number = this.exported(dependency, name);
     if (entry >= 0) return entry;
     const local: number = this.local(this.result.files[dependency].scope, name, "any");
-    this.report(module, node, local >= 0 ? "El símbolo '" + name + "' es privado" : "El módulo no exporta '" + name + "'"); return -1;
+    this.report(module, node, local >= 0 ? "El símbolo '" + name + "' es privado" : "El módulo " + this.libraryName(module, dependency) + "no exporta '" + name + "'"); return -1;
   }
   sameBinding(left: number, right: number): boolean {
     const a: number = this.origin(left); const b: number = this.origin(right);

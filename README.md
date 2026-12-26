@@ -1030,6 +1030,21 @@ if (!r.isOk()) print(r.error().message);
 Si lo que se pasa es la función como valor (`xs.map(parse)`), no se convierte: su error pasa
 de largo y, si nadie lo captura, termina el programa.
 
+## Imports de Node: `--node-imports`
+
+Con `etsc build --node-imports --exceptions` (o `"compiler": { "nodeImports": true, "exceptions": true }`)
+se compila código de Node sin cambiar sus imports: `node:fs`, `path`, `process`, `child_process`, `os`,
+`http`… Lo que en Node lanza, lanza, con su `code`:
+
+```ts
+import { readFileSync } from "node:fs";
+try { console.log(readFileSync("datos.txt", "utf8")); }
+catch (e) { console.error((e as NodeJS.ErrnoException).code); }
+```
+
+Sin `--exceptions`, las funciones que fallan devuelven `Result<T, Error>`. Qué hay de cada módulo y las
+diferencias con Node, en [`docs/node-imports.md`](./docs/node-imports.md).
+
 ## Prelude: código disponible sin import
 
 Los módulos del prelude se ven en todos los demás sin `import`, como los

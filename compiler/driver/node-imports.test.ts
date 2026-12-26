@@ -1,0 +1,93 @@
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, copyFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { tmpdir } from "node:os";
+import { spawnSync } from "node:child_process";
+import { root } from "../modules/build.ts";
+import { buildNativeCompiler } from "../build/native-compiler.ts";
+
+// --node-imports: código de Node sin cambios, con lo mismo que da Node.
+let etsc = process.env.ESTATIC_NATIVE_BUILD ?? "";
+const directory = mkdtempSync(join(tmpdir(), "ets-node-imports-"));
+before(async () => { if (etsc === "") etsc = await buildNativeCompiler(); });
+after(() => rmSync(directory, { recursive: true, force: true }));
+let count = 0;
+function write(source: string): string { const file = join(directory, `p${count++}.ts`); writeFileSync(file, source); return file; }
+function run(args: string[], cwd = directory) { return spawnSync(etsc, args, { cwd, encoding: "utf8", timeout: 600000, env: { ...process.env, ESTC_ROOT: root } }); }
+function build(file: string, ...flags: string[]): string {
+  const binary = file.replace(/\.ts$/, ".bin"); const built = run([file, "--build", "--no-progress", "-o", file.replace(/\.ts$/, ".cpp"), "--binary", binary, ...flags]);
+  assert.equal(built.status, 0, built.stderr + built.stdout); return binary;
+}
+const options = { cwd: tmpdir(), encoding: "utf8", timeout: 30000, env: { ...process.env, ASAN_OPTIONS: "detect_leaks=0" } } as const;
+function same(file: string, binary: string, args: string[] = []): void {
+  const node = spawnSync(process.execPath, ["--experimental-transform-types", "--no-warnings", file, ...args], options);
+  const ran = spawnSync(binary, args, options); assert.equal(ran.stdout, node.stdout, ran.stderr); assert.equal(ran.status, node.status, ran.stderr + node.stderr);
+}
+function rejects(source: string, pattern: RegExp, ...flags: string[]): void {
+  const checked = run([write(source), "--check", "--no-progress", ...flags]); assert.notEqual(checked.status, 0); assert.match(checked.stderr + checked.stdout, pattern);
+}
+const node = ["--node-imports", "--exceptions"]; const sanitize = ["--cxx-flag", "-fsanitize=address,undefined", "--link-flag", "-fsanitize=address,undefined"];
+
+for (const [name, flags] of [["ficheros", sanitize], ["ficheros", ["--release", "--tree", "--auto-ref"]], ["promesas", sanitize], ["proceso", sanitize], ["rutas", []], ["servidor", sanitize], ["json", []]] as [string, string[]][]) test(`--node-imports: ${name} hace lo mismo que Node (${flags[0] ?? "sin más opciones"})`, () => {
+  const file = join(directory, name + ".ts"); copyFileSync(join(root, `test/node-imports/${name}.ts`), file); same(file, build(file, ...node, ...flags));
+});
+test("los argumentos empiezan en process.argv[2], y readFileSync(0) lee la entrada", () => {
+  const file = write(`import { readFileSync } from "node:fs";
+const [, , first] = process.argv; const second = process.argv[3]; if (!second) { console.error("falta"); process.exit(2); }
+console.log(first, second, process.argv.length, process.argv[4] ?? "-"); console.log(readFileSync(0, "utf8").trim()); process.exit();`);
+  const binary = build(file, ...node); same(file, binary, ["uno"]);
+  const read = (command: string, args: string[]) => spawnSync(command, args, { ...options, input: "hola\n" }).stdout;
+  assert.equal(read(binary, ["a", "b"]), "a b 4 -\nhola\n"); assert.equal(read(process.execPath, ["--experimental-strip-types", "--no-warnings", file, "a", "b"]), "a b 4 -\nhola\n");
+});
+test("lo que nadie captura termina el programa con el mensaje de Node", () => {
+  const ran = spawnSync(build(write('import fs from "node:fs"; console.log("antes"); fs.readFileSync("/no/existe", "utf8");'), ...node), [], options);
+  assert.equal(ran.stdout, "antes\n"); assert.match(ran.stderr, /ENOENT: no such file or directory, open '\/no\/existe'/); assert.equal(ran.status, 1);
+});
+test("sin --exceptions las funciones de fs devuelven Result", () => {
+  const ran = spawnSync(build(write(`import fs, { readFileSync } from "node:fs"; import path from "path"; import { platform } from "node:os";
+const text = readFileSync("/no/existe"); if (!text.isOk()) console.log("mal"); console.log(fs.existsSync("/"), path.join("a", "b"), platform().length > 0, process.env.NO_ESTA ?? "nada");`), "--node-imports"), [], options);
+  assert.equal(ran.stdout, "mal\ntrue a/b true nada\n", ran.stderr); assert.equal(ran.status, 0);
+});
+test("sin la opción nada cambia, y el error la menciona", () => {
+  rejects('import { readFileSync } from "node:fs";\nprint(1);', /E2101[^]*node:fs[^]*--node-imports/); rejects('import path from "path";\nprint(1);', /E2101[^]*--node-imports/);
+  rejects("print(process.argv.length);", /process/); assert.doesNotMatch(run([write('import x from "libreria";\nprint(1);'), "--check", "--no-progress"]).stderr, /--node-imports/);
+});
+test("lo que no hay en Estatic se dice por su nombre", () => {
+  rejects('import zlib from "node:zlib";\nconsole.log(1);', /E2112[^]*node:zlib/, ...node); rejects('import { EventEmitter } from "events";\nconsole.log(1);', /E2112[^]*events/, ...node);
+  rejects('import net from "node:net";\nconsole.log(1);', /E2112[^]*estatic:net/, ...node); rejects('import { fileURLToPath } from "node:url";\nconsole.log(fileURLToPath("file:///a"));', /E2112[^]*--exceptions/, "--node-imports");
+  rejects('import { createReadStream } from "node:fs";\nconsole.log(1);', /'node:fs' no exporta 'createReadStream'/, ...node); rejects('import fs from "node:fs";\nfs.watch("/");', /no exporta 'watch'/, ...node);
+});
+test("un Buffer no se confunde con un string", () => {
+  rejects('import { readFileSync } from "node:fs";\nconst text: string = readFileSync("/etc/hosts");', /se esperaba 'string' y se encontró 'Buffer'/, ...node);
+  rejects('import { readFileSync } from "node:fs";\nreadFileSync("/etc/hosts", "utf16le");', /Ninguna firma compatible/, ...node);
+});
+test("los nombres del programa ganan a las globales de Node", () => {
+  const file = write('class HttpError extends Error { code: number; constructor(code: number) { super("http"); this.code = code; } }\nfunction show(process: string[]): number { return process.length; }\nconsole.log(show(["a"])); const Buffer = "mío"; console.log(Buffer);\ntry { throw new HttpError(404); } catch (e) { if (e instanceof HttpError) console.log(e.code + 1); }\nexport {};');
+  same(file, build(file, ...node));
+});
+test("comparar un T | undefined con un valor, y elegir sobrecarga por los campos de un literal", () => {
+  const file = write(`function find(n: number): string | undefined { return n > 0 ? "x" : undefined; }
+interface A { deep?: boolean } interface B { typed: boolean; deep?: boolean } interface C { env: Record<string, string>; text: string }
+function open(o: A): string; function open(o: B): string; function open(o: C): string; function open(o: A | B | C): string { return "o"; }
+console.log(find(1) === "x", find(0) === "x", find(1) !== "x", find(0) !== "x", "x" === find(1)); if (find(1) === "x") console.log("sí"); console.log(open({ typed: true, deep: true }), open({ deep: true }), open({ env: { a: "1" }, text: "t" }));`);
+  same(file, build(file));
+});
+test("un callback que guarda un método de un objeto compartido no usa memoria de una función terminada", () => {
+  const ran = spawnSync(build(write(`class Bus { list: ((text: string) => void)[] = []; ends: (() => void)[] = []; on(event: "data", go: (text: string) => void): void { this.list.push(go); } on(event: "end", go: () => void): void { this.ends.push(go); } relay(go: () => void): void { this.on("end", go); }
+  fire(): void { for (const go of this.list) go("un trozo largo que va al heap;"); for (const go of this.ends) go(); } }
+function register(bus: rc<Bus>): void { let all = ""; let ends = 0; bus.on("data", (text) => { all += text; }); bus.on("data", (text) => { all += text; }); bus.on("end", () => { console.log(all.length); }); bus.relay(() => { ends++; console.log(ends); }); }
+const bus: rc<Bus> = new Bus(); register(bus); bus.fire(); bus.fire();`), ...sanitize), [], options);
+  assert.equal(ran.stdout, "60\n1\n120\n2\n", ran.stderr); assert.equal(ran.status, 0, ran.stderr);
+});
+test("nodeImports en estatic.config.json: cada librería con su modo", () => {
+  const base = join(directory, "proyecto"); const put = (file: string, text: string): void => { mkdirSync(dirname(join(base, file)), { recursive: true }); writeFileSync(join(base, file), text); };
+  put("estatic.config.json", JSON.stringify({ aliases: { lib: "lib/src" } }));
+  mkdirSync(join(base, "lib/src"), { recursive: true }); put("lib/src/estatic.config.json", JSON.stringify({ compiler: { nodeImports: true, exceptions: true } }));
+  put("lib/src/leer.ts", 'import { readFileSync } from "node:fs"; export function read(path: string): string { return readFileSync(path, "utf8"); }');
+  put("main.ts", 'import { read } from "lib/leer"; const r = read("/no/existe"); if (!r.isOk()) print(r.error().message);');
+  const built = run(["build", "main.ts", "--config", "estatic.config.json", "--binary", "main.bin", "--no-progress"], base); assert.equal(built.status, 0, built.stderr + built.stdout);
+  assert.equal(spawnSync(join(base, "main.bin"), [], options).stdout, "ENOENT: no such file or directory, open '/no/existe'\n");
+  put("main.ts", 'import { read } from "lib/leer"; import fs from "node:fs"; print(1);'); assert.match(run(["main.ts", "--config", "estatic.config.json", "--check", "--no-progress"], base).stderr, /E2101[^]*--node-imports/);
+  put("estatic.config.json", JSON.stringify({ aliases: { lib: "lib/src" }, compiler: { nodeImports: true, exceptions: true } })); assert.equal(run(["main.ts", "--config", "estatic.config.json", "--check", "--no-progress"], base).status, 0);
+});
