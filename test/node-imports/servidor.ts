@@ -26,5 +26,5 @@ server.listen(0, "127.0.0.1", () => {
       console.log(clean(await ask("HEAD /json HTTP/1.0\\r\\nHost: h\\r\\n\\r\\n")));
       console.log(clean(await ask("GET /fin HTTP/1.1\\r\\nHost: h\\r\\n\\r\\n")));
     })();`;
-  const client = spawn("node", ["-e", script]); client.stdout.on("data", (data) => { process.stdout.write(data); });
+  const client = spawn("node", ["-e", script]); let said = ""; client.stdout.on("data", (data) => { said += data; }); client.on("close", (code) => { console.log(code); console.log(said); });
 });

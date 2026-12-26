@@ -42,6 +42,7 @@
 
   "E2101/node": { "mensaje": "cannot find module '{modulo}'", "ayuda": "it is a Node module: compile with --node-imports (or set \"compiler\": { \"nodeImports\": true } in estatic.config.json)" },
   "E2112": { "mensaje": "Estatic does not have the Node module '{modulo}'", "explicacion": "With --node-imports, the Node modules that have an equivalent are imported by name: fs, fs/promises, path, process, child_process, os, http, url, buffer, timers/promises, dns/promises and worker_threads. The ones that throw also need --exceptions to behave as in Node." },
+  "E2112/alternativa": { "mensaje": "Estatic does not have the Node module '{modulo}'", "ayuda": "{nota}" },
   "E3001": { "mensaje": "mismatched types: expected '{esperado}', found '{encontrado}'", "explicacion": "The value does not have the type required here (a typed variable, a parameter, a return...). Convert the value or change the declared type." },
   "E3001/concatenacion": {
     "mensaje": "Cannot concatenate a value of type '{tipo}' with a string",

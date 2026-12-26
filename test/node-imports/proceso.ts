@@ -8,6 +8,7 @@ const command = process.argv[2]; if (!command) console.log("sin orden");
 process.env.ETS_UNO = "1"; process.env["ETS_DOS"] = "dos"; const name = "ETS_DOS";
 console.log(process.env.ETS_UNO, process.env[name], env.ETS_UNO, process.env.ETS_NADA === undefined, process.env.ETS_NADA ?? "falta", process.env.ETS_NADA || "vacía", process.env.ETS_UNO === "1", process.env.ETS_NADA !== "1");
 if (process.env.ETS_UNO) console.log("está"); if (!process.env.ETS_NADA) console.log("no está"); delete process.env["ETS_UNO"]; console.log(process.env.ETS_UNO === undefined);
+const { HOME, ETS_FALTA = "defecto", ETS_DOS: two } = process.env; console.log(HOME !== undefined, ETS_FALTA, two);
 process.stdout.write("sin salto\n"); console.info("info");
 console.log(execSync("echo hola", { encoding: "utf8" }).trim(), execSync("printf abc").toString(), execSync("cat", { input: "entrada", encoding: "utf8" }), execSync("pwd", { cwd: "/", encoding: "utf8" }).trim(), execSync("echo $QUE", { env: { QUE: "algo" }, encoding: "utf8" }).trim());
 console.log(execFileSync("printf", ["%s-%s", "a", "b"], { encoding: "utf8" }));

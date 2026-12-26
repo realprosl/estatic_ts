@@ -75,12 +75,12 @@ console.log(find(1) === "x", find(0) === "x", find(1) !== "x", find(0) !== "x", 
 });
 test("nodeImports en estatic.config.json: cada librería con su modo", () => {
   const base = join(directory, "proyecto"); const put = (file: string, text: string): void => { mkdirSync(dirname(join(base, file)), { recursive: true }); writeFileSync(join(base, file), text); };
-  put("estatic.config.json", JSON.stringify({ aliases: { lib: "lib/src" } })); put("lib/estatic.config.json", JSON.stringify({ compiler: { nodeImports: true, exceptions: true } }));
+  put("estatic.config.json", JSON.stringify({ aliases: { lib: "lib/src" } }));
   mkdirSync(join(base, "lib/src"), { recursive: true }); put("lib/src/estatic.config.json", JSON.stringify({ compiler: { nodeImports: true, exceptions: true } }));
   put("lib/src/leer.ts", 'import { readFileSync } from "node:fs"; export function read(path: string): string { return readFileSync(path, "utf8"); }');
   put("main.ts", 'import { read } from "lib/leer"; const r = read("/no/existe"); if (!r.isOk()) print(r.error().message);');
-  const built = run(["build", "main.ts", "--binary", "main.bin", "--no-progress"], base); assert.equal(built.status, 0, built.stderr + built.stdout);
+  const built = run(["build", "main.ts", "--config", "estatic.config.json", "--binary", "main.bin", "--no-progress"], base); assert.equal(built.status, 0, built.stderr + built.stdout);
   assert.equal(spawnSync(join(base, "main.bin"), [], options).stdout, "ENOENT: no such file or directory, open '/no/existe'\n");
-  put("main.ts", 'import { read } from "lib/leer"; import fs from "node:fs"; print(1);'); assert.match(run(["build", "main.ts", "--check", "--no-progress"], base).stderr, /E2101[^]*--node-imports/);
-  put("estatic.config.json", JSON.stringify({ aliases: { lib: "lib/src" }, compiler: { nodeImports: true, exceptions: true } })); assert.equal(run(["build", "main.ts", "--check", "--no-progress"], base).status, 0);
+  put("main.ts", 'import { read } from "lib/leer"; import fs from "node:fs"; print(1);'); assert.match(run(["main.ts", "--config", "estatic.config.json", "--check", "--no-progress"], base).stderr, /E2101[^]*--node-imports/);
+  put("estatic.config.json", JSON.stringify({ aliases: { lib: "lib/src" }, compiler: { nodeImports: true, exceptions: true } })); assert.equal(run(["main.ts", "--config", "estatic.config.json", "--check", "--no-progress"], base).status, 0);
 });

@@ -178,8 +178,11 @@ class NodeAdapter {
       const literal: number = this.add(NodeKind.LiteralExpression, token); this.node(literal).attr(AttributeKind.LiteralType, "string"); this.node(literal).attr(AttributeKind.Value, binding.get(AttributeKind.Property));
       let value: number = this.add(NodeKind.CallExpression, token); becomeCall(this.node(value), this.helper("env"), [literal]);
       if (fallback >= 0) { const either: number = this.add(NodeKind.BinaryExpression, token); this.node(either).attr(AttributeKind.Operator, "??"); this.node(either).edges = [new AstEdge(EdgeRole.Left, value), new AstEdge(EdgeRole.Right, fallback)]; value = either; }
-      const variable: number = this.add(NodeKind.VariableDeclaration, token); this.node(variable).attributes = declaration.attributes; setAttribute(this.node(variable), AttributeKind.Name, binding.get(AttributeKind.Name)); this.node(variable).edges = [new AstEdge(EdgeRole.Initializer, value)]; made.push(variable);
+      const variable: number = this.add(NodeKind.VariableDeclaration, token); for (const attribute of declaration.attributes) if (attribute.name == AttributeKind.Mutable || attribute.name == AttributeKind.Exported) this.node(variable).attr(attribute.name, attribute.value); this.node(variable).attr(AttributeKind.Name, binding.get(AttributeKind.Name)); this.node(variable).edges = [new AstEdge(EdgeRole.Initializer, value)]; made.push(variable);
     }
+    // La primera ocupa el nodo de la declaración: así no queda una declaración suelta fuera del árbol.
+    if (made.length == 0) return; for (const edge of declaration.edges) if (edge.role == EdgeRole.ObjectBindings) { const binding: rc<AstNode> = this.node(edge.node); binding.kind = NodeKind.LiteralExpression; binding.attributes = []; binding.edges = []; }
+    const first: rc<AstNode> = this.node(made[0]); declaration.attributes = first.attributes; declaration.edges = first.edges; first.kind = NodeKind.LiteralExpression; first.attributes = []; first.edges = []; made[0] = id;
     for (let owner: number = 0; owner < this.count; owner = owner + 1) {
       let edges: AstEdge[] = []; let found: boolean = false; for (const edge of this.node(owner).edges) if (edge.node == id) { found = true; for (const variable of made) edges.push(new AstEdge(edge.role, variable)); } else edges.push(edge);
       if (found) this.node(owner).edges = edges;

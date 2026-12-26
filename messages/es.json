@@ -84,6 +84,7 @@
     "mensaje": "Estatic no tiene el módulo de Node '{modulo}'",
     "explicacion": "Con --node-imports, los módulos de Node que tienen equivalente se importan con su nombre: fs, fs/promises, path, process, child_process, os, http, url, buffer, timers/promises, dns/promises y worker_threads. Los que lanzan errores necesitan además --exceptions para comportarse como en Node."
   },
+  "E2112/alternativa": { "mensaje": "Estatic no tiene el módulo de Node '{modulo}'", "ayuda": "{nota}" },
   "E3001": {
     "mensaje": "Tipos incompatibles: se esperaba '{esperado}' y se encontró '{encontrado}'",
     "explicacion": "El valor no es del tipo que se pide en esta posición (una variable con tipo, un parámetro, un retorno...). Convierte el valor o cambia el tipo declarado."

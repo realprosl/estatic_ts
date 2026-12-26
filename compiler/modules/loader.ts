@@ -356,7 +356,7 @@ export class ModuleLoader {
         const token: rc<ParserToken> = discovered[index].cached.result.ast.nodes[request.node].start;
         if (dependency == "" && nodeMode) {
           const note: string = nodeNote(request.specifier);
-          graph.diagnostics.push(new SourceDiagnostic("resolver", "E2112: Estatic no tiene el módulo de Node '" + request.specifier + "'" + (note == "" ? "" : "\nayuda: " + note) + catalogArg("modulo", request.specifier), discovered[index].file, token));
+          graph.diagnostics.push(new SourceDiagnostic("resolver", "E2112: Estatic no tiene el módulo de Node '" + request.specifier + "'" + (note == "" ? "" : "\nayuda: " + note + catalogVariant("alternativa") + catalogArg("nota", note)) + catalogArg("modulo", request.specifier), discovered[index].file, token));
         } else if (dependency == "") {
           graph.diagnostics.push(new SourceDiagnostic("resolver", "E2101: No se encuentra el módulo '" + request.specifier + "'" + (request.specifier.startsWith(".") ? "\nayuda: la ruta es relativa a este fichero; comprueba el nombre (si no lleva extensión, se prueban .ts y .ets)" : (fromNode ? "\nayuda: es un módulo de Node: compila con --node-imports (o pon \"compiler\": { \"nodeImports\": true } en estatic.config.json)" + catalogVariant("node") : "\nayuda: los imports sin './' se buscan en las raíces y alias de estatic.config.json" + catalogVariant("raiz"))) + catalogArg("modulo", request.specifier), discovered[index].file, token));
         } else {
