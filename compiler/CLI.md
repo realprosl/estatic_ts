@@ -38,6 +38,13 @@ Cada dependencia conserva el modo de su propio `estatic.config.json`.
 `--node-imports` entiende los imports de Node (`node:fs`, `path`…) y sus globales; también con
 `"compiler": { "nodeImports": true }` ([`docs/node-imports.md`](../docs/node-imports.md)).
 
+`--infer-returns` deduce el tipo de retorno que falta en funciones y métodos; también con
+`"compiler": { "inferReturns": true }` ([Tipos de retorno deducidos](../README.md#tipos-de-retorno-deducidos---infer-returns)).
+Cada dependencia conserva el modo de su propio `estatic.config.json`.
+
+`etsc migrate entrada.ts [-o salida.ts]` escribe esos tipos en el código y cambia los imports de
+Node por los de `estatic:` (antes, `etsc convert`: sigue funcionando y avisa del cambio de nombre).
+
 `--unchecked` quita la comprobación de rango de `a[i]` (fuera de rango = comportamiento indefinido) y, con `--release`, añade `-O3`.
 
 `etsc --help` enumera las opciones. El driver reutiliza la configuración de

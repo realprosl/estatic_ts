@@ -108,6 +108,8 @@ function resolvedMessage(code:string,message:string):string[]{
  }
  let resolved:string[]=[headline];for(const note of notes)resolved.push(note);return resolved;
 }
+// El mensaje de un diagnóstico en texto, con sus datos ya puestos y una línea por anotación.
+export function plainDiagnostic(code:string,message:string):string{return resolvedMessage(code,message).join("\n");}
 // Los códigos W son avisos: no impiden compilar.
 function warningCode(code:string):boolean{return code.startsWith("W");}
 export function renderDiagnostic(code:string,message:string,file:string,start:number,end:number):string{

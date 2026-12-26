@@ -1,7 +1,7 @@
 import { catalogArg, catalogVariant, SourceDiagnostic, SourceResult, quoteSource, formatSource, formatDiagnostic } from "../diag/index";
 import { normalizePath, pathDirectory } from "estatic:path";
 import { progressDetail, canonicalFile, readSnapshot, environment } from "../platform/index";
-import { AttributeKind, NodeKind, EdgeRole, nodeKindName, ParserToken, AstNode, AstEdge, ParseResult, copyNode } from "../parser/index";
+import { AttributeKind, NodeKind, EdgeRole, nodeKindName, ParserToken, AstNode, AstEdge, ParseResult, copyNode, setDeduceReturnTypes } from "../parser/index";
 import { SyntaxCache, CachedSource, FileRecord } from "./syntax-cache";
 import { adaptNode, isNodeModule, nodeTarget, nodeNote } from "./node-imports";
 
@@ -24,7 +24,10 @@ export class LoaderOptions {
   refObjects: boolean; dependencyRefObjects: boolean[];
   // --node-imports: los imports de Node ("node:fs") van a su librería (node-imports.ts). También por proyecto o librería.
   nodeImports: boolean; dependencyNodeImports: boolean[];
-  constructor() { this.refObjects = false; this.dependencyRefObjects = []; this.nodeImports = false; this.dependencyNodeImports = []; this.exceptions = false; this.dependencies = []; this.dependencyExceptions = []; this.verbose = false; this.roots = []; this.aliases = []; this.cacheDirectory = ""; this.syntaxKey = ""; this.prelude = []; this.library = ""; }
+  // --infer-returns: el tipo de retorno que falta se deduce. Igual que el de excepciones: el del
+  // proyecto y, por carpeta, el de cada dependencia.
+  inferReturns: boolean; dependencyInferReturns: boolean[];
+  constructor() { this.refObjects = false; this.dependencyRefObjects = []; this.nodeImports = false; this.dependencyNodeImports = []; this.inferReturns = false; this.dependencyInferReturns = []; this.exceptions = false; this.dependencies = []; this.dependencyExceptions = []; this.verbose = false; this.roots = []; this.aliases = []; this.cacheDirectory = ""; this.syntaxKey = ""; this.prelude = []; this.library = ""; }
 }
 export class ModuleRequest {
   specifier: string; node: number; kind: string; typeOnly: boolean; dependency: string;
@@ -304,7 +307,7 @@ function moduleNodeImports(file: string, options: constRef<LoaderOptions>): bool
 }
 // Lee un módulo y, con --node-imports, ajusta su árbol (la caché guarda el original).
 function readAdapted(file: string, graph: ref<ModuleGraph>, cache: ref<SyntaxCache>, options: constRef<LoaderOptions>): LoadedFile {
-  const loaded: LoadedFile = readModule(file, graph, cache); if (file.endsWith(".json") || graph.prelude.includes(file) || !moduleNodeImports(file, options)) return loaded;
+  const loaded: LoadedFile = readWithMode(file, graph, cache, options); if (file.endsWith(".json") || graph.prelude.includes(file) || !moduleNodeImports(file, options)) return loaded;
   adaptNode(loaded.cached, moduleExceptions(file, options, graph.prelude)); return new LoadedFile(file, loaded.cached);
 }
 // El modo forma parte de lo que se analiza; sin excepciones ni --ref-objects, la clave es la de siempre.
@@ -313,12 +316,29 @@ function exceptionsKey(options: constRef<LoaderOptions>): string {
   if (options.refObjects) key = key + "|ref-objects"; for (let at: number = 0; at < options.dependencyRefObjects.length; at = at + 1) if (options.dependencyRefObjects[at]) key = key + "|ref-objects " + options.dependencies[at];
   if (options.nodeImports) key = key + "|node-imports"; for (let at: number = 0; at < options.dependencyNodeImports.length; at = at + 1) if (options.dependencyNodeImports[at]) key = key + "|node-imports " + options.dependencies[at]; return key;
 }
+// ¿Se deducen los tipos de retorno que faltan en este fichero? En estatic:* y en el preludio, nunca.
+function moduleInferReturns(file: string, options: constRef<LoaderOptions>): boolean {
+  if (options.library != "" && (file.startsWith(options.library+"/") || file.startsWith(pathDirectory(options.library)+"/prelude/") || file.startsWith(pathDirectory(options.library)+"/bindings/"))) return false;
+  let mode: boolean = options.inferReturns; let length: number = 0;
+  for (let at: number = 0; at < options.dependencies.length; at = at + 1) if (options.dependencies[at].length > length && file.startsWith(options.dependencies[at]+"/")) { mode = options.dependencyInferReturns[at]; length = options.dependencies[at].length; }
+  return mode;
+}
+function inferReturnsKey(options: constRef<LoaderOptions>): string {
+  let key: string = options.inferReturns ? "|infer-returns" : ""; for (let at: number = 0; at < options.dependencies.length; at = at + 1) if (options.dependencyInferReturns[at]) key = key + "|infer-returns " + options.dependencies[at]; return key;
+}
+// Lee un módulo con el modo que le toca. El modo cambia lo que analiza el parser: forma parte de
+// la clave de la caché de sintaxis.
+function readWithMode(file: string, graph: ref<ModuleGraph>, cache: ref<SyntaxCache>, options: constRef<LoaderOptions>): LoadedFile {
+  const infer: boolean = file != "" && moduleInferReturns(file, options); if (!infer) return readModule(file, graph, cache);
+  cache.mode = ":infer-returns"; setDeduceReturnTypes(true);
+  const loaded: LoadedFile = readModule(file, graph, cache); setDeduceReturnTypes(false); cache.mode = ""; return loaded;
+}
 export function workerPrefix(): string { return "estatic:worker:"; }
 export class ModuleLoader {
   options: LoaderOptions; cache: SyntaxCache;
   constructor(options: LoaderOptions) { this.options = options; this.cache = new SyntaxCache(options.cacheDirectory, options.syntaxKey); }
   load(entry: string): ModuleGraph {
-    let cache: SyntaxCache = this.cache; cache.resetStats(); const canonical: string = resolveSourceFile(normalizePath(entry)); let graph: ModuleGraph = new ModuleGraph(canonical); graph.analysisCache = environment("ESTATIC_NO_ANALYSIS_CACHE") == "1" ? "" : this.options.cacheDirectory; graph.analysisKey = this.options.syntaxKey + exceptionsKey(this.options);
+    let cache: SyntaxCache = this.cache; cache.resetStats(); const canonical: string = resolveSourceFile(normalizePath(entry)); let graph: ModuleGraph = new ModuleGraph(canonical); graph.analysisCache = environment("ESTATIC_NO_ANALYSIS_CACHE") == "1" ? "" : this.options.cacheDirectory; graph.analysisKey = this.options.syntaxKey + exceptionsKey(this.options) + inferReturnsKey(this.options);
     if (canonical == "") {
       graph.diagnostics.push(new SourceDiagnostic("loader", "No se puede resolver el módulo '" + entry + "' (se probaron .ts y .ets)", normalizePath(entry), originToken()));
       graph.success = false; this.cache = cache; return graph;

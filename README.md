@@ -1045,6 +1045,37 @@ catch (e) { console.error((e as NodeJS.ErrnoException).code); }
 Sin `--exceptions`, las funciones que fallan devuelven `Result<T, Error>`. Qué hay de cada módulo y las
 diferencias con Node, en [`docs/node-imports.md`](./docs/node-imports.md).
 
+## Tipos de retorno deducidos: `--infer-returns`
+
+Una función que devuelve un valor lleva su tipo escrito (`E1002`). Con
+`etsc build --infer-returns`, o en `estatic.config.json`:
+
+```json
+"compiler": { "inferReturns": true }
+```
+
+se puede omitir en funciones y métodos, también `async`, generadores y exportados, y sale de
+sus `return`, como en TypeScript:
+
+```ts
+function crear(id: number, title: string) { return { id, title, done: false }; }
+function buscar(xs: number[], n: number) { for (const x of xs) if (x == n) return x; }  // number | undefined
+function* cuenta(n: number) { for (let i = 0; i < n; i++) yield i; }                    // Generator<number>
+```
+
+- Varios `return` dan la unión de sus tipos, y `return 1` es `number`. Si algún camino no
+  devuelve nada, se añade `undefined`.
+- En una función recursiva manda el `return` que no depende de la recursión. Si no lo hay, o si
+  solo hay `return []`, es `E3013` y se escribe el tipo.
+- Las firmas sin cuerpo (interfaces, sobrecargas, `@cpp_native`) lo llevan siempre.
+
+Cada librería conserva el modo de su propio `estatic.config.json`.
+
+Para dejar los tipos escritos en el código en vez de deducirlos cada vez, `etsc migrate
+entrada.ts [-o salida.ts]` los añade, y cambia los imports de Node (`"node:fs"`) por los de
+`estatic:`. Lo que no puede convertir lo lista en stderr y sale con 1. (Antes se llamaba
+`etsc convert`, que sigue funcionando.)
+
 ## Prelude: código disponible sin import
 
 Los módulos del prelude se ven en todos los demás sin `import`, como los
