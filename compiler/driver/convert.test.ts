@@ -30,7 +30,7 @@ test("etsc migrate: imports de Node a estatic:* y -o escribe el fichero (#161)",
   assert.equal(r.status, 1, "./local no existe: queda pendiente");assert.match(r.stderr, /pendiente: /);
 });
 test("etsc migrate: lo que no se puede convertir queda en el informe y sale con 1 (#161)", { skip: compiler === "" }, () => {
-  const r = convert("class P {\n  items = [0];\n}\nprint(new P().items.length);\n");
+  const r = convert("class P {\n  items = [];\n}\nprint(new P().items.length);\n");
   assert.equal(r.status, 1);assert.match(r.stderr, /pendiente: línea 2: .*'items' necesita tipo/);
   assert.equal(convert("class P {\n  count = 0;\n}\nprint(new P().count);\n").status, 0);
 });

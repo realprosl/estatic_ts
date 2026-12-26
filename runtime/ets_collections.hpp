@@ -648,6 +648,8 @@ inline void ets_array_source(const S& source, F&& visit) {
         for (const char c : source) visit(std::string(1, c), index++);
     } else if constexpr (ets_is_vector<S>::value) {
         for (const auto& item : source) visit(item, index++);
+    } else if constexpr (requires(S& running) { running.advance(); }) {
+        for (S running = source; running.advance();) visit(running.value(), index++); // un generador
     } else if constexpr (requires { source.data().begin()->second; }) {
         for (const auto& pair : source.data()) visit(std::make_tuple(pair.first, pair.second), index++);
     } else {
@@ -674,7 +676,7 @@ template <typename T>
 inline void ets_join_item(std::string& out, const T& item) {
     if constexpr (std::is_same_v<T, std::string>) out += item;
     else if constexpr (ets_boxed_bool<T>::value) out += item.value ? "true" : "false";
-    else if constexpr (std::is_arithmetic_v<T>) { std::ostringstream text; ets::display(text, item); out += text.str(); }
+    else if constexpr (std::is_arithmetic_v<T>) { std::ostringstream text; ets::display(text, item == 0 ? T{} : item); out += text.str(); }
     else if constexpr (requires { item.isPresent(); item.value(); }) { if (item.isPresent()) ets_join_item(out, item.value()); }
     else if constexpr (requires { std::declval<std::ostream&>() << item; }) { std::ostringstream text; text << item; out += text.str(); }
     else out += "[object Object]";

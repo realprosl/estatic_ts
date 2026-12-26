@@ -32,6 +32,8 @@ inline const std::regex& compiled(const std::string& source, const std::string& 
         else if (flag == 'm') options |= std::regex::multiline;
         else if (flag != 'g' && flag != 'y') syntaxError(std::string("Invalid regular expression flags: el flag '") + flag + "' no está soportado (std::regex)");
     }
+    // Lo que std::regex no tiene, con su nombre: (?<=…), (?<!…), (?<nombre>…).
+    if (source.find("(?<") != std::string::npos) syntaxError("Invalid regular expression: /" + source + "/: ni lookbehind (?<=…) ni grupos con nombre (?<x>…) están soportados (std::regex)");
     // El runtime se compila sin excepciones: un patrón que std::regex no acepta
     // termina el programa (abort de la biblioteca estándar).
     return cache.emplace(key, std::regex(source, options)).first->second;
@@ -69,6 +71,52 @@ template<class R> std::pair<std::string, std::string> parts(const R& regexp) {
     });
     return {source, flags};
 }
+// Sin match: null en JavaScript.
+inline ets::Optional<std::vector<std::string>> missing() { return ets::Optional<std::vector<std::string>>::missing(); }
+
+// El texto de sustitución de replace: $&, $1…$99, $`, $' y $$; un $ con otra cosa detrás se queda como está.
+inline void expand(std::string& out, const std::string& text, const std::smatch& match, const std::string& replacement) {
+    for (std::size_t at = 0; at < replacement.size(); ++at) {
+        const char next = replacement[at] == '$' && at + 1 < replacement.size() ? replacement[at + 1] : '\0';
+        if (next == '$') { out += '$'; ++at; }
+        else if (next == '&') { out += match[0].str(); ++at; }
+        else if (next == '`') { out.append(text, 0, static_cast<std::size_t>(match[0].first - text.begin())); ++at; }
+        else if (next == '\'') { out.append(match[0].second, text.end()); ++at; }
+        else if (next >= '0' && next <= '9') {
+            std::size_t group = static_cast<std::size_t>(next - '0'), size = 1;
+            if (at + 2 < replacement.size() && replacement[at + 2] >= '0' && replacement[at + 2] <= '9') { const std::size_t two = group * 10 + static_cast<std::size_t>(replacement[at + 2] - '0'); if (two >= 1 && two < match.size()) { group = two; size = 2; } }
+            if (group >= 1 && group < match.size()) { out += match[group].str(); at += size; } else out += '$';
+        }
+        else out += replacement[at];
+    }
+}
+
+// Un argumento de la función de replace: el match y los grupos son texto; la posición, un número.
+struct Part {
+    std::string text; double number;
+    operator std::string() const { return text; }
+    operator double() const { return number; }
+};
+template<class F, std::size_t... I> std::string callWith(const F& fn, const std::vector<Part>& parts, std::index_sequence<I...>) { return fn(parts[I]...); }
+template<class F, std::size_t N, class... P> std::string callReplacer(const F& fn, const std::vector<Part>& parts) {
+    if constexpr (std::is_invocable_v<const F&, P...>) return callWith(fn, parts, std::make_index_sequence<N>());
+    else return callReplacer<F, N + 1, P..., Part>(fn, parts);
+}
+
+// Recorre los matches (todos con g, el primero sin él) y sustituye cada uno.
+template<class F> std::string replaceMatches(const std::string& value, const std::string& source, const std::string& flags, F&& put) {
+    const auto& regex = compiled(source, flags);
+    std::string out;
+    auto last = value.begin();
+    for (auto it = std::sregex_iterator(value.begin(), value.end(), regex); it != std::sregex_iterator(); ++it) {
+        out.append(last, (*it)[0].first);
+        put(out, *it);
+        last = (*it)[0].second;
+        if (!has(flags, 'g')) break;
+    }
+    return out.append(last, value.end());
+}
+
 template<class R> concept Pattern = requires(const R& value) { value.ets_fields([](const char*, const auto&) {}); };
 
 }  // namespace ets_regexp
@@ -76,17 +124,25 @@ template<class R> concept Pattern = requires(const R& value) { value.ets_fields(
 namespace ets {
 
 // "texto".replace(/re/g, "x"): $&, $1, $$... como en JavaScript.
-template<ets_regexp::Pattern R>
-std::string string_replace(const std::string& value, const R& regexp, const std::string& replacement) {
+template<ets_regexp::Pattern R, typename With>
+std::string string_replace(const std::string& value, const R& regexp, const With& replacement) {
     auto [source, flags] = ets_regexp::parts(regexp);
-    auto options = ets_regexp::has(flags, 'g') ? std::regex_constants::format_default : std::regex_constants::format_first_only;
-    return std::regex_replace(value, ets_regexp::compiled(source, flags), replacement, options);
+    return ets_regexp::replaceMatches(value, source, flags, [&](std::string& out, const std::smatch& match) {
+        if constexpr (std::is_convertible_v<const With&, std::string>) ets_regexp::expand(out, value, match, replacement);
+        else {
+            std::vector<ets_regexp::Part> parts;
+            for (std::size_t group = 0; group < match.size(); ++group) parts.push_back({match[group].str(), 0});
+            parts.push_back({"", static_cast<double>(match[0].first - value.begin())});
+            parts.push_back({value, 0});
+            out += ets_regexp::callReplacer<With, 0>(replacement, parts);
+        }
+    });
 }
-template<ets_regexp::Pattern R>
-std::string string_replaceAll(const std::string& value, const R& regexp, const std::string& replacement) {
+template<ets_regexp::Pattern R, typename With>
+std::string string_replaceAll(const std::string& value, const R& regexp, const With& replacement) {
     auto [source, flags] = ets_regexp::parts(regexp);
     if (!ets_regexp::has(flags, 'g')) { std::fputs("TypeError: replaceAll must be called with a global RegExp\n", stderr); std::exit(1); }
-    return std::regex_replace(value, ets_regexp::compiled(source, flags), replacement);
+    return string_replace(value, regexp, replacement);
 }
 // match: sin g, el match y sus grupos ("" si un grupo no participa); con g,
 // todos los matches. Vacío (undefined) si no hay ninguno.
@@ -101,7 +157,7 @@ ets::Optional<std::vector<std::string>> string_match(const std::string& value, c
         std::smatch match;
         if (std::regex_search(value, match, regex)) for (std::size_t group = 0; group < match.size(); ++group) result.push_back(match[group].matched ? match[group].str() : std::string());
     }
-    if (result.empty()) return ets::Optional<std::vector<std::string>>();
+    if (result.empty()) return ets_regexp::missing();
     return ets::Optional<std::vector<std::string>>(std::move(result));
 }
 template<ets_regexp::Pattern R>
@@ -137,6 +193,7 @@ std::vector<std::string> string_split(const std::string& value, const R& regexp)
         const std::size_t at = static_cast<std::size_t>(it->position(0)), size = static_cast<std::size_t>(it->length(0));
         if (size == 0 && (at == 0 || at >= value.size())) continue;
         result.push_back(value.substr(last, at - last)); last = at + size;
+        for (std::size_t group = 1; group < it->size(); ++group) result.push_back((*it)[group].str()); // los grupos también salen
     }
     result.push_back(value.substr(last));
     return result;

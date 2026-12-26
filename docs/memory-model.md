@@ -85,3 +85,12 @@ vivir más que la función que lo creó se devuelve o se mueve a su nuevo dueño
 
 `etsc --explain <código>` amplía cada uno. `Rc<T>`, `Unq<T>` y `Mut<T>` ya no
 existen.
+
+## Métodos generadores
+
+Un método `*walk()` guarda `this` prestado, así que el generador no puede vivir más que su
+objeto: se recorre en la misma expresión (`for (const x of o.walk())`, `[...o.walk()]`,
+`yield* o.walk()`) o desde una variable local que solo se recorre. Guardarlo en otro sitio o
+devolverlo es `E4204`, y modificar el objeto mientras tanto, `E4207`, como al recorrer una lista
+suya. Si el objeto está tras un `rc<T>`, el recorrido lo mantiene vivo; si es un elemento de un
+array por valor, guárdalo como `rc<T>`. Un generador `static` no presta nada y no tiene este límite.

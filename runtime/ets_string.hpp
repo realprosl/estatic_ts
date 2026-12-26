@@ -296,7 +296,7 @@ std::string inspect_value(InspectContext& ctx, const T& value, int depth) {
     else if constexpr (inspect_boxed_bool<T>::value) return value.value ? "true" : "false";
     else if constexpr (std::is_floating_point_v<T>) return js_number(static_cast<double>(value));
     else if constexpr (std::is_integral_v<T>) return std::to_string(value);
-    else if constexpr (inspect_optional<T>::value) return value.isPresent() ? inspect_value(ctx, value.value(), depth) : std::string("undefined");
+    else if constexpr (inspect_optional<T>::value) return value.isPresent() ? inspect_value(ctx, value.value(), depth) : std::string(value.isNull() ? "null" : "undefined");
     else if constexpr (inspect_container<T>) {
         const std::string kind = inspect_keyed<T>::value ? "Map" : inspect_set<T>::value ? "Set" : "Array";
         std::string base;
@@ -344,7 +344,7 @@ inline void display(std::ostream& out, const T& value) {
     if constexpr (std::is_same_v<T, bool>) out << (value ? "true" : "false");
     else if constexpr (std::is_floating_point_v<T>) out << js_number(static_cast<double>(value));
     else if constexpr (inspect_custom<T>::value || inspect_container<T> || inspect_boxed_bool<T>::value) { InspectContext ctx; out << inspect_value(ctx, value, 0); }
-    else if constexpr (inspect_optional<T>::value) { if (value.isPresent()) display(out, value.value()); else out << "undefined"; }
+    else if constexpr (inspect_optional<T>::value) { if (value.isPresent()) display(out, value.value()); else out << (value.isNull() ? "null" : "undefined"); }
     else out << value;
 }
 template <typename T>

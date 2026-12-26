@@ -123,7 +123,7 @@ template<class T> bool write(std::string& out, const T& value, Layout& layout) {
     }
     else if constexpr (std::is_same_v<V, std::string>) { quote(out, value); return true; }
     else if constexpr (std::is_same_v<V, ets_json_value>) { writeValue(out, value, layout); return true; }
-    else if constexpr (is_optional<V>::value) { if (value.isEmpty()) return false; return write(out, value.value(), layout); }
+    else if constexpr (is_optional<V>::value) { if (value.isNull()) { out += "null"; return true; } if (value.isEmpty()) return false; return write(out, value.value(), layout); }
     else if constexpr (is_std_optional<V>::value) { if (!value) return false; return write(out, *value, layout); }
     else if constexpr (is_unique<V>::value) { if (!value) { out += "null"; return true; } return write(out, *value, layout); }
     else if constexpr (is_vector<V>::value || is_array<V>::value) {
@@ -212,7 +212,7 @@ template<class T> bool read(const ets_json_value& value, T& target, const std::s
     else if constexpr (std::is_same_v<V, std::string>) { if (!value.isString()) return fail(error, path, "string", value); target = std::get<std::string>(value.storage); return true; }
     else if constexpr (std::is_same_v<V, ets_json_value>) { target = value; return true; }
     else if constexpr (is_optional<V>::value) {
-        if (value.isNull()) { target = V(); return true; }
+        if (value.isNull()) { target = V::missing(); return true; }
         typename std::remove_cvref_t<decltype(target.value())> inner{};
         if (!read(value, inner, path, error)) return false; target = V(std::move(inner)); return true;
     }

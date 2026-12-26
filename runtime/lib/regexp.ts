@@ -1,6 +1,6 @@
 // RegExp de TypeScript como librería del runtime (no es un builtin):
 //
-//   import RegExp from "estatic:regexp";
+//   import RegExp from "estatic:regexp";   // sin el import se carga solo al usar RegExp o un /literal/
 //   const re = new RegExp("(\\d+)-(\\d+)", "g");   // o el literal /(\d+)-(\d+)/g
 //   re.test("10-20"); re.exec("10-20");
 //   "a1b22".replace(/\d+/g, "#"); "a,b;c".split(/[,;]/); "x9".match(/\d/);
@@ -12,6 +12,7 @@
 @include("runtime/lib/regexp.hpp")
 @cpp_native("ets_regexp::execAt") function execAt(source: string, flags: string, text: string, from: number): number[];
 @cpp_native("ets_regexp::compiled") function compile(source: string, flags: string): void;
+@cpp_native("ets_regexp::missing") function missing(): string[] | undefined;
 
 export default class RegExp {
   source: string;
@@ -35,7 +36,7 @@ export default class RegExp {
   exec(text: string): string[] | undefined {
     const from: number = this.global || this.sticky ? this.lastIndex : 0;
     const offsets: number[] = execAt(this.source, this.flags, text, from);
-    if (offsets.length == 0) { if (this.global || this.sticky) this.lastIndex = 0; this.lastMatchIndex = -1; return undefined; }
+    if (offsets.length == 0) { if (this.global || this.sticky) this.lastIndex = 0; this.lastMatchIndex = -1; return missing(); }
     let groups: string[] = [];
     for (let at: number = 0; at < offsets.length; at = at + 2) groups.push(offsets[at] < 0 ? "" : text.slice(offsets[at], offsets[at + 1]));
     this.lastMatchIndex = offsets[0];
