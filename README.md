@@ -1189,6 +1189,9 @@ const car: Car = new Car(new Motor(120), "Coupe");
 print(car.power());
 ```
 
+`get` y `set` funcionan como en TypeScript: `c.valor` llama a `get valor()` y `c.valor = v` a `set valor(v)`.
+`c.valor += 1` se escribe entero, `c.valor = c.valor + 1`; una interfaz con el campo `valor` no la cumple un `get`.
+
 ## Operadores en clases
 
 Un operador es un método con el nombre entre comillas: `"+"`, `"-"`, `"*"`,

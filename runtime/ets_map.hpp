@@ -242,7 +242,8 @@ public:
     void forEach(F&& fn) const {
         this->visit([&](const std::pair<K, V>& entry) {
             if constexpr (std::is_invocable_v<F&, const V&, const K&>) fn(entry.second, entry.first);
-            else fn(entry.second);
+            else if constexpr (std::is_invocable_v<F&, const V&>) fn(entry.second);
+            else fn();
         });
     }
 };
@@ -265,7 +266,8 @@ public:
     void forEach(F&& fn) const {
         this->visit([&](const T& entry) {
             if constexpr (std::is_invocable_v<F&, const T&, const T&>) fn(entry, entry);
-            else fn(entry);
+            else if constexpr (std::is_invocable_v<F&, const T&>) fn(entry);
+            else fn();
         });
     }
 };

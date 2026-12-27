@@ -466,6 +466,7 @@ declare module "estatic:number" {
   static parseFloat(text: string): number;
   static parseInt(text: string, radix?: number): number;
   }
+  export function __filled<T>(count: number, value: T): T[];
 }
 
 declare module "estatic:path" {
