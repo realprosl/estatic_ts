@@ -99,7 +99,7 @@ inline Outcome readDirectory(const std::string& path, bool recursive, bool typed
         for (const auto& entry : entries) {
             const std::string inner = joinPath(relative, entry.name);
             if (typed) { result.push_back(entry.name); result.push_back(folder); result.push_back(entry.kind); } else result.push_back(inner);
-            struct stat info{}; if (recursive && (entry.kind == "dir" || (!typed && entry.kind == "link" && ::stat(joinPath(path, inner).c_str(), &info) == 0 && S_ISDIR(info.st_mode)))) pending.push_back(inner);
+            if (recursive && entry.kind == "dir") pending.push_back(inner);
         }
     }
     return Outcome::success(std::move(result));

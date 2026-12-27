@@ -1104,6 +1104,7 @@ reader.space(); return reader.at == text.size(); }
 // La misma vista que usan node:events, node:assert y node:util (runtime/lib/node/value.hpp).
 template<class Value> Value any_node_value(const Any& input) {
     Value out; const Any* view = seen_as(input); const Any value = view && view->type->members ? *view : real(input); out.held = input; out.dynamic = [input] { return std::any(input); };
+    if (value.heap()) out.identity = any_identity(value);
     switch (value.tag()) {
         case Tag::Undefined: return out; case Tag::Null: out.kind = Value::Null; return out; case Tag::Boolean: out.kind = Value::Boolean; out.boolean = value.flag; return out; case Tag::Number: out.kind = Value::Number; out.number = value.number; return out; case Tag::String: out.kind = Value::String; out.text = value.text(); return out;
         case Tag::Object: out.kind = Value::Object; if (value.type->members) out.name = value.type->members().name;

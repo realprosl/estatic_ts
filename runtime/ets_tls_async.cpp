@@ -14,23 +14,23 @@ ETS_API Task<Result<TlsConnection>> acceptTls(TcpListener listener, TlsContext c
     const auto accepted = co_await acceptTcpUntil(listener, timeoutMilliseconds, token);
     if (!accepted.isOk()) co_return Result<TlsConnection>::failure(accepted.error());
     TcpConnection connection = accepted.value();
-    SSL* ssl = ::SSL_new(context.native());
+    std::unique_ptr<SSL, decltype(&::SSL_free)> ssl(::SSL_new(context.native()), &::SSL_free);
     if (!ssl) co_return Result<TlsConnection>::failure(tlsError("No se puede crear la sesión TLS"));
-    ::SSL_set_fd(ssl, connection.fd());
-    ::SSL_set_accept_state(ssl);
+    ::SSL_set_fd(ssl.get(), connection.fd());
+    ::SSL_set_accept_state(ssl.get());
     const auto deadline = networkDeadline(timeoutMilliseconds);
     for (;;) {
         ::ERR_clear_error();
-        const int status = ::SSL_accept(ssl);
-        if (status == 1) co_return Result<TlsConnection>::success(TlsConnection{ssl, std::move(connection)});
-        const int error = ::SSL_get_error(ssl, status);
+        const int status = ::SSL_accept(ssl.get());
+        if (status == 1) co_return Result<TlsConnection>::success(TlsConnection{ssl.release(), std::move(connection)});
+        const int error = ::SSL_get_error(ssl.get(), status);
         if (error != SSL_ERROR_WANT_READ && error != SSL_ERROR_WANT_WRITE) {
-            const auto message = tlsError("Handshake TLS fallido"); ::SSL_free(ssl); co_return Result<TlsConnection>::failure(message);
+            co_return Result<TlsConnection>::failure(tlsError("Handshake TLS fallido"));
         }
         const short events = error == SSL_ERROR_WANT_READ ? POLLIN : POLLOUT;
         const auto waited = co_await NetCancellableFdAwaiter{connection.fd(), events, deadline, token};
         if (waited != WaitResult::ready) {
-            const auto message = waitError(waited, "Handshake TLS"); ::SSL_free(ssl); co_return Result<TlsConnection>::failure(message);
+            co_return Result<TlsConnection>::failure(waitError(waited, "Handshake TLS"));
         }
     }
 }
@@ -38,33 +38,33 @@ ETS_API Task<Result<TlsConnection>> acceptTls(TcpListener listener, TlsContext c
 ETS_API Task<Result<TlsConnection>> connectTls(TcpConnection connection, TlsContext context, std::string serverName, double timeoutMilliseconds, CancellationToken token) {
     if (!connection.valid() || !context.valid()) co_return Result<TlsConnection>::failure("Conexión TCP cerrada");
     ::ERR_clear_error();
-    SSL* ssl = ::SSL_new(context.native());
+    std::unique_ptr<SSL, decltype(&::SSL_free)> ssl(::SSL_new(context.native()), &::SSL_free);
     if (!ssl) co_return Result<TlsConnection>::failure(tlsError("No se puede crear la sesión TLS"));
-    ::SSL_set_fd(ssl, connection.fd());
-    ::SSL_set_connect_state(ssl);
+    ::SSL_set_fd(ssl.get(), connection.fd());
+    ::SSL_set_connect_state(ssl.get());
     // SNI no admite direcciones IP; el certificado se comprueba en los dos casos.
     unsigned char address[16];
     const bool ip = ::inet_pton(AF_INET, serverName.c_str(), address) == 1 || ::inet_pton(AF_INET6, serverName.c_str(), address) == 1;
-    X509_VERIFY_PARAM* const parameters = ::SSL_get0_param(ssl);
+    X509_VERIFY_PARAM* const parameters = ::SSL_get0_param(ssl.get());
     ::X509_VERIFY_PARAM_set_hostflags(parameters, X509_CHECK_FLAG_NO_PARTIAL_WILDCARDS);
     const bool named = !serverName.empty() && (ip ? ::X509_VERIFY_PARAM_set1_ip_asc(parameters, serverName.c_str()) == 1
-        : ::SSL_set_tlsext_host_name(ssl, serverName.c_str()) == 1 && ::X509_VERIFY_PARAM_set1_host(parameters, serverName.c_str(), serverName.size()) == 1);
-    if (!named) { const auto message = tlsError("Nombre de servidor TLS no válido"); ::SSL_free(ssl); co_return Result<TlsConnection>::failure(message); }
+        : ::SSL_set_tlsext_host_name(ssl.get(), serverName.c_str()) == 1 && ::X509_VERIFY_PARAM_set1_host(parameters, serverName.c_str(), serverName.size()) == 1);
+    if (!named) co_return Result<TlsConnection>::failure(tlsError("Nombre de servidor TLS no válido"));
     const auto deadline = networkDeadline(timeoutMilliseconds);
     for (;;) {
         ::ERR_clear_error();
-        const int status = ::SSL_connect(ssl);
-        if (status == 1) co_return Result<TlsConnection>::success(TlsConnection{ssl, std::move(connection)});
-        const int error = ::SSL_get_error(ssl, status);
+        const int status = ::SSL_connect(ssl.get());
+        if (status == 1) co_return Result<TlsConnection>::success(TlsConnection{ssl.release(), std::move(connection)});
+        const int error = ::SSL_get_error(ssl.get(), status);
         if (error != SSL_ERROR_WANT_READ && error != SSL_ERROR_WANT_WRITE) {
-            const long verified = ::SSL_get_verify_result(ssl);
+            const long verified = ::SSL_get_verify_result(ssl.get());
             const auto message = verified != X509_V_OK ? std::string("Certificado TLS no válido: ") + ::X509_verify_cert_error_string(verified) : tlsError("Handshake TLS fallido");
-            ::SSL_free(ssl); co_return Result<TlsConnection>::failure(message);
+            co_return Result<TlsConnection>::failure(message);
         }
         const short events = error == SSL_ERROR_WANT_READ ? POLLIN : POLLOUT;
         const auto waited = co_await NetCancellableFdAwaiter{connection.fd(), events, deadline, token};
         if (waited != WaitResult::ready) {
-            const auto message = waitError(waited, "Handshake TLS"); ::SSL_free(ssl); co_return Result<TlsConnection>::failure(message);
+            co_return Result<TlsConnection>::failure(waitError(waited, "Handshake TLS"));
         }
     }
 }

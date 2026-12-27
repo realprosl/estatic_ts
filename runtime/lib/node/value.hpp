@@ -23,6 +23,7 @@ namespace ets_node {
 struct Value {
     enum Kind { Undefined, Null, Boolean, Number, String, Object, Array, Map, Set, Other };
     Kind kind = Undefined; std::any held; std::string name;  // la clase, si es un objeto de una
+    const void* identity = nullptr;
     bool boolean = false; double number = 0; std::string text;
     // Lo de dentro, solo si hace falta: los campos con su nombre, los elementos, o clave y valor seguidos.
     std::function<std::any()> dynamic;  // el mismo valor como un any (docs/any.md), si el programa los usa
@@ -46,14 +47,14 @@ template <typename T> Value value_parts(const T& input) {
     if constexpr (std::is_same_v<T, std::nullptr_t>) return out;
     else if constexpr (requires { requires T::dynamic_value; }) return any_node_value<Value>(input);
     else if constexpr (ets::inspect_optional<T>::value) { if (input.isPresent()) return value_of(input.value()); if (input.isNull()) out.kind = Value::Null; return out; }
-    else if constexpr (ets::InspectInterface<T>) return std::visit([](const auto& box) -> Value { if constexpr (std::is_same_v<std::remove_cvref_t<decltype(box)>, std::monostate>) return Value{}; else return value_of(box.get()); }, input.data);
+    else if constexpr (ets::InspectInterface<T>) return std::visit([](const auto& box) -> Value { if constexpr (std::is_same_v<std::remove_cvref_t<decltype(box)>, std::monostate>) return Value{}; else { Value v = value_of(box.get()); if constexpr (requires { box.ref(); }) v.identity = box.ref().get(); return v; } }, input.data);
     else if constexpr (ValueSum<T>) return std::visit([](const auto& part) { return value_of(part); }, input.data);
     else {
         // --ref-objects: el objeto mismo, con la forma de lo que hay dentro. visit_object lo da el código generado.
         if constexpr (requires { T::shared_object; }) {
             if (!input) return out;
-            visit_object(input, [&](const auto& object) { using O = std::remove_cvref_t<decltype(object)>; out = value_of(object); out.name = ets::ir::ObjectClass<O>::name; }); out.held = input; return out;
-        } else if constexpr (requires { T::shared_body; }) { if (!input) return out; out = value_of(*input); out.held = input; return out; }
+            visit_object(input, [&](const auto& object) { using O = std::remove_cvref_t<decltype(object)>; out = value_of(object); out.name = ets::ir::ObjectClass<O>::name; }); out.held = input; out.identity = input.get(); return out;
+        } else if constexpr (requires { T::shared_body; }) { if (!input) return out; out = value_of(*input); out.held = input; out.identity = input.get(); return out; }
         if constexpr (std::is_copy_constructible_v<T>) out.held = input;
         if constexpr (std::is_same_v<T, bool>) { out.kind = Value::Boolean; out.boolean = input; }
         else if constexpr (std::is_arithmetic_v<T>) { out.kind = Value::Number; out.number = static_cast<double>(input); }
@@ -61,6 +62,7 @@ template <typename T> Value value_parts(const T& input) {
         else if constexpr (ets::InspectShared<T>) {
             if (!input) return Value{};
             out = value_of(*input); if constexpr (std::is_copy_constructible_v<T>) out.held = input;
+            out.identity = input.get();
         } else if constexpr (ets::InspectRecord<T>) {
             out.kind = Value::Object; if constexpr (requires { T::ets_class; }) out.name = T::ets_class;
             auto kept = std::make_shared<T>(input);
@@ -133,7 +135,7 @@ inline bool same_primitive(const Value& a, const Value& b) {
         default: return false;
     }
 }
-inline bool same_deep(const Value& a, const Value& b, bool strict) {
+inline bool same_deep_walk(const Value& a, const Value& b, bool strict, std::vector<std::pair<const void*, const void*>>& seen) {
     if (a.kind <= Value::String || b.kind <= Value::String) {
         if (!strict && a.kind != b.kind) {
             if (a.kind <= Value::Null && b.kind <= Value::Null) return true;
@@ -143,21 +145,37 @@ inline bool same_deep(const Value& a, const Value& b, bool strict) {
         return same_primitive(a, b) || (!strict && a.kind == Value::Number && b.kind == Value::Number && a.number == b.number);
     }
     if (a.kind != b.kind || (strict && a.name != b.name)) return false;
+    if (a.identity && b.identity) {
+        if (a.identity == b.identity) return true;
+        for (const auto& [leftId, rightId] : seen) {
+            if (leftId == a.identity && rightId == b.identity) return true;
+        }
+        seen.emplace_back(a.identity, b.identity);
+    }
+    struct SeenGuard {
+        std::vector<std::pair<const void*, const void*>>& items;
+        bool active;
+        ~SeenGuard() { if (active) items.pop_back(); }
+    } guard{seen, a.identity && b.identity};
     if (a.kind == Value::Object) {
         const auto left = a.fields(), right = b.fields(); if (left.size() != right.size()) return false;
-        for (const auto& item : left) { const Value* found = nullptr; for (const auto& other : right) if (other.first == item.first) found = &other.second; if (!found || !same_deep(item.second, *found, strict)) return false; }
+        for (const auto& item : left) { const Value* found = nullptr; for (const auto& other : right) if (other.first == item.first) found = &other.second; if (!found || !same_deep_walk(item.second, *found, strict, seen)) return false; }
         return true;
     }
     if (a.kind == Value::Other) return false;
     const auto left = a.items(), right = b.items(); if (left.size() != right.size()) return false; const std::size_t step = a.kind == Value::Map ? 2 : 1;
-    if (a.kind == Value::Array) { for (std::size_t at = 0; at < left.size(); ++at) if (!same_deep(left[at], right[at], strict)) return false; return true; }
+    if (a.kind == Value::Array) { for (std::size_t at = 0; at < left.size(); ++at) if (!same_deep_walk(left[at], right[at], strict, seen)) return false; return true; }
     std::vector<bool> used(right.size());
     for (std::size_t at = 0; at < left.size(); at += step) {
         bool found = false;
-        for (std::size_t to = 0; to < right.size() && !found; to += step) if (!used[to] && same_deep(left[at], right[to], strict) && (step == 1 || same_deep(left[at + 1], right[to + 1], strict))) used[to] = found = true;
+        for (std::size_t to = 0; to < right.size() && !found; to += step) if (!used[to] && same_deep_walk(left[at], right[to], strict, seen) && (step == 1 || same_deep_walk(left[at + 1], right[to + 1], strict, seen))) used[to] = found = true;
         if (!found) return false;
     }
     return true;
+}
+inline bool same_deep(const Value& a, const Value& b, bool strict) {
+    std::vector<std::pair<const void*, const void*>> seen;
+    return same_deep_walk(a, b, strict, seen);
 }
 template <typename T> std::string inspect_text(const T& value) { ets::InspectContext context; return ets::inspect_value(context, value, 0); }
 

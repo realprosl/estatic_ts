@@ -9,11 +9,10 @@ template <typename T> bool assertTruthy(const T& value) {
     switch (seen.kind) { case Value::Undefined: case Value::Null: return false; case Value::Boolean: return seen.boolean; case Value::Number: return seen.number != 0 && !std::isnan(seen.number); case Value::String: return !seen.text.empty(); default: return true; }
 }
 // "" si son iguales; si no, qué ha pasado. Dos objetos solo son el mismo si comparten su rc.
-template <typename T> const void* shared_address(const T& value) { if constexpr (ets::InspectShared<T>) return static_cast<const void*>(value.get()); else return nullptr; }
 template <typename A, typename B> bool assertSame(const A& a, const B& b) {
     const Value left = value_of(a), right = value_of(b);
     if (left.kind <= Value::String || right.kind <= Value::String) return same_primitive(left, right);
-    const void* one = shared_address(a); return one != nullptr && one == shared_address(b);
+    return left.identity != nullptr && left.identity == right.identity;
 }
 template <typename A> bool assertObject(const A& value) { return value_of(value).kind > Value::String; }
 template <typename A, typename B> bool assertDeep(const A& a, const B& b, bool strict) { return same_deep(value_of(a), value_of(b), strict); }

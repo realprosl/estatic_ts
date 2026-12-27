@@ -108,5 +108,13 @@ inline std::string randomBytes(double count) {
     for (std::size_t at = 0; at < out.size(); at += 256) if (::getentropy(out.data() + at, std::min<std::size_t>(256, out.size() - at)) != 0) std::abort();
     return out;
 }
+inline bool timingSafeEqual(const std::string& a, const std::string& b) {
+    if (a.size() != b.size()) return false;
+    volatile unsigned char diff = 0;
+    for (std::size_t at = 0; at < a.size(); ++at) {
+        diff = static_cast<unsigned char>(diff | (static_cast<unsigned char>(a[at]) ^ static_cast<unsigned char>(b[at])));
+    }
+    return diff == 0;
+}
 
 }  // namespace ets_node
