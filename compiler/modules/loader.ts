@@ -22,12 +22,14 @@ export class LoaderOptions {
   exceptions: boolean; dependencies: string[]; dependencyExceptions: boolean[];
   // Objetos por referencia (#534): igual, por proyecto y por dependencia.
   refObjects: boolean; dependencyRefObjects: boolean[];
+  // --inheritance (#535): herencia entre clases. Igual, por proyecto y por dependencia.
+  inheritance: boolean; dependencyInheritance: boolean[];
   // --node-imports: los imports de Node ("node:fs") van a su librería (node-imports.ts). También por proyecto o librería.
   nodeImports: boolean; dependencyNodeImports: boolean[];
   // --infer-returns: el tipo de retorno que falta se deduce. Igual que el de excepciones: el del
   // proyecto y, por carpeta, el de cada dependencia.
   inferReturns: boolean; dependencyInferReturns: boolean[];
-  constructor() { this.refObjects = false; this.dependencyRefObjects = []; this.nodeImports = false; this.dependencyNodeImports = []; this.inferReturns = false; this.dependencyInferReturns = []; this.exceptions = false; this.dependencies = []; this.dependencyExceptions = []; this.verbose = false; this.roots = []; this.aliases = []; this.cacheDirectory = ""; this.syntaxKey = ""; this.prelude = []; this.library = ""; }
+  constructor() { this.inheritance = false; this.dependencyInheritance = []; this.refObjects = false; this.dependencyRefObjects = []; this.nodeImports = false; this.dependencyNodeImports = []; this.inferReturns = false; this.dependencyInferReturns = []; this.exceptions = false; this.dependencies = []; this.dependencyExceptions = []; this.verbose = false; this.roots = []; this.aliases = []; this.cacheDirectory = ""; this.syntaxKey = ""; this.prelude = []; this.library = ""; }
 }
 export class ModuleRequest {
   specifier: string; node: number; kind: string; typeOnly: boolean; dependency: string;
@@ -38,9 +40,9 @@ export class ModuleRequest {
 }
 export class LoadedFile {
   // El árbol se comparte entre las copias del grafo (rc): para modificarlo, ownModule.
-  file: string; cached: rc<CachedSource>; requests: ModuleRequest[]; dependencies: string[]; state: number; cursor: number; owner: number; exceptions: boolean; refObjects: boolean;
+  file: string; cached: rc<CachedSource>; requests: ModuleRequest[]; dependencies: string[]; state: number; cursor: number; owner: number; exceptions: boolean; refObjects: boolean; inheritance: boolean;
   constructor(file: string, cached: rc<CachedSource>) {
-    this.refObjects = false; this.exceptions = false; this.file = file; this.cached = cached; this.requests = []; this.dependencies = []; this.state = 1; this.cursor = 0; this.owner = 0;
+    this.inheritance = false; this.refObjects = false; this.exceptions = false; this.file = file; this.cached = cached; this.requests = []; this.dependencies = []; this.state = 1; this.cursor = 0; this.owner = 0;
     if (cached.result.success) {
       // Only direct program declarations create graph edges. Symbol aliases stay
       // in the syntax arena for the later binder; type-only edges still load.
@@ -300,6 +302,12 @@ function moduleRefObjects(file: string, options: constRef<LoaderOptions>, prelud
   for (let at: number = 0; at < options.dependencies.length; at = at + 1) if (options.dependencies[at].length > length && file.startsWith(options.dependencies[at]+"/")) { mode = at < options.dependencyRefObjects.length && options.dependencyRefObjects[at]; length = options.dependencies[at].length; }
   return mode;
 }
+function moduleInheritance(file: string, options: constRef<LoaderOptions>, prelude: string[]): boolean {
+  if (prelude.includes(file) || (options.library != "" && file.startsWith(options.library+"/"))) return false;
+  let mode: boolean = options.inheritance; let length: number = 0;
+  for (let at: number = 0; at < options.dependencies.length; at = at + 1) if (options.dependencies[at].length > length && file.startsWith(options.dependencies[at]+"/")) { mode = at < options.dependencyInheritance.length && options.dependencyInheritance[at]; length = options.dependencies[at].length; }
+  return mode;
+}
 function moduleNodeImports(file: string, options: constRef<LoaderOptions>): boolean {
   if (options.library != "" && file.startsWith(options.library+"/")) return false; let mode: boolean = options.nodeImports; let length: number = 0;
   for (let at: number = 0; at < options.dependencies.length && at < options.dependencyNodeImports.length; at = at + 1) if (options.dependencies[at].length > length && file.startsWith(options.dependencies[at]+"/")) { mode = options.dependencyNodeImports[at]; length = options.dependencies[at].length; }
@@ -314,6 +322,7 @@ function readAdapted(file: string, graph: ref<ModuleGraph>, cache: ref<SyntaxCac
 function exceptionsKey(options: constRef<LoaderOptions>): string {
   let key: string = options.exceptions ? "|exceptions" : ""; for (let at: number = 0; at < options.dependencies.length; at = at + 1) if (options.dependencyExceptions[at]) key = key + "|exceptions " + options.dependencies[at];
   if (options.refObjects) key = key + "|ref-objects"; for (let at: number = 0; at < options.dependencyRefObjects.length; at = at + 1) if (options.dependencyRefObjects[at]) key = key + "|ref-objects " + options.dependencies[at];
+  if (options.inheritance) key = key + "|inheritance"; for (let at: number = 0; at < options.dependencyInheritance.length; at = at + 1) if (options.dependencyInheritance[at]) key = key + "|inheritance " + options.dependencies[at];
   if (options.nodeImports) key = key + "|node-imports"; for (let at: number = 0; at < options.dependencyNodeImports.length; at = at + 1) if (options.dependencyNodeImports[at]) key = key + "|node-imports " + options.dependencies[at]; return key;
 }
 // ¿Se deducen los tipos de retorno que faltan en este fichero? En estatic:* y en el preludio, nunca.
@@ -374,6 +383,7 @@ export class ModuleLoader {
           discovered[index].cached.record.dependencies = discovered[index].dependencies; cache.save(discovered[index].cached.record);
         }
         if (this.options.refObjects || this.options.dependencies.length > 0) discovered[index].refObjects = moduleRefObjects(discovered[index].file, this.options, graph.prelude);
+        if (this.options.inheritance || this.options.dependencies.length > 0) discovered[index].inheritance = moduleInheritance(discovered[index].file, this.options, graph.prelude);
         if (this.options.exceptions || this.options.dependencies.length > 0) discovered[index].exceptions = moduleExceptions(discovered[index].file, this.options, graph.prelude);
         graph.modules.push(discovered[index]); stack.pop();
       } else {

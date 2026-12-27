@@ -51,6 +51,8 @@ struct Count {
 
 // Identidad de cada clase: el código generado la especializa con id y nombre.
 template<class T> struct ObjectClass { static constexpr std::uint32_t id = 0; static constexpr const char* name = ""; };
+// ¿Un objeto con ese id es un T? El generador añade covers() a las clases con hijas (--inheritance).
+template<class T> constexpr bool class_covers(std::uint32_t id) { if constexpr (requires { ObjectClass<T>::covers(id); }) return ObjectClass<T>::covers(id); else return false; }
 // Lo comprobado con !== undefined puede haber cambiado desde otra referencia.
 template<class O> auto& present(O& value) { if (!value.isPresent()) [[unlikely]] required(false, "TypeError: se usa un valor que ahora es undefined"); return value.value(); }
 [[noreturn]] inline void wrong_class() { required(false, "Se usa un objeto como si fuera de otra clase"); std::abort(); }
@@ -103,7 +105,9 @@ public:
     static Ref adopt(Head* head) { return Ref(head); }
     template<class T> static Ref make(T value) { return Ref(new Block<T>(std::move(value))); }
     std::uint32_t id() const { return head->id; }
-    template<class T> T& as() const { if (head->id != ObjectClass<T>::id) [[unlikely]] wrong_class(); return static_cast<Block<T>*>(head)->value; }
+    template<class T> T& as() const { if (head->id != ObjectClass<T>::id && !class_covers<T>(head->id)) [[unlikely]] wrong_class();
+        // En una hija, la parte de T va al principio (herencia simple): está en el mismo sitio.
+        static_assert(alignof(T) <= alignof(Head)); return static_cast<Block<T>*>(head)->value; }
     // ¿Es de alguna de estas clases?
     template<class... T> bool is() const { return ((head->id == ObjectClass<T>::id) || ...); }
     bool operator==(const Ref& other) const { return head == other.head; }

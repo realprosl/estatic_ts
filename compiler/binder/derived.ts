@@ -4,7 +4,7 @@
 // campo es una consulta ($fieldof$campo$X) que resuelve el checker en ese módulo,
 // así sirve también con imports y genéricos (Box<number>).
 import { diagnosticAt } from "../diag/index";
-import { AttributeKind, EdgeRole, NodeKind, AstNode, AstAttribute, AstEdge, ParserToken } from "../parser/index";
+import { AttributeKind, EdgeRole, NodeKind, AstNode, AstAttribute, AstEdge, ParserToken, isCallableNodeKind } from "../parser/index";
 import { ModuleGraph, claimGraph, ownModule, ownNode } from "../modules/index";
 
 export class DerivedExpander {
@@ -19,6 +19,8 @@ export class DerivedExpander {
     for (const edge of this.graph.modules[module].cached.result.ast.nodes[root].edges) {
       const node: rc<AstNode> = this.graph.modules[module].cached.result.ast.nodes[edge.node];
       if ((node.kind == NodeKind.InterfaceDeclaration || node.kind == NodeKind.ClassDeclaration || node.kind == NodeKind.TypeAliasDeclaration) && node.get(AttributeKind.Name) == name) { this.foundModule = module; this.foundNode = edge.node; return true; }
+      // export default class X.
+      if (node.kind == NodeKind.ExportDefaultDeclaration) for (const inner of node.edges) if (inner.role == EdgeRole.Declaration && this.nodeAt(module, inner.node).kind == NodeKind.ClassDeclaration && (name == "default" || this.nodeAt(module, inner.node).get(AttributeKind.Name) == name)) { this.foundModule = module; this.foundNode = inner.node; return true; }
     }
     for (const request of this.graph.modules[module].requests) {
       const node: rc<AstNode> = this.graph.modules[module].cached.result.ast.nodes[request.node]; if (node.kind != NodeKind.ImportDeclaration) continue;
@@ -102,7 +104,7 @@ export class DerivedExpander {
     const key: string = numberToString(module) + ":" + numberToString(id);
     if (this.active.has(key)) { this.report(module, id, "'" + node.get(AttributeKind.Name) + "' se extiende a sí misma"); return; }
     if (this.visited.has(key)) return; this.active.add(key);
-    if (node.kind == NodeKind.ClassDeclaration) this.errorClass(module, id);
+    if (node.kind == NodeKind.ClassDeclaration) { if (!this.childClass(module, id)) this.errorClass(module, id); }
     else {
       let known: string[] = []; for (const edge of node.edges) if (edge.role == EdgeRole.Fields || edge.role == EdgeRole.Methods) known.push(this.nodeAt(module, edge.node).get(AttributeKind.Name));
       let added: AstEdge[] = []; let last: AstEdge[] = [];
@@ -153,12 +155,124 @@ export class DerivedExpander {
     }
     for (const name of inherited) known.push(name);
   }
+  // class B extends A con --inheritance (#535). B recibe una copia de la declaración de cada campo
+  // heredado ($fieldof$…), en el orden del padre, para todo lo que recorre campos (spread, keyof,
+  // JSON…); los métodos no se copian: el checker los busca en el padre. false: es extends Error.
+  childClass(module: number, id: number): boolean {
+    if (!this.graph.modules[module].inheritance) return false;
+    const node: rc<AstNode> = this.nodeAt(module, id); const source: string = node.get(AttributeKind.Extends); const label: string = node.get(AttributeKind.Name);
+    if (source == "Error" && this.findGlobal(module, "Error") && this.graph.prelude.includes(this.graph.modules[this.foundModule].file)) return false;
+    if (!this.graph.modules[module].refObjects) { this.report(module, id, "E4505: '" + label + " extends " + source + "' necesita también --ref-objects\nayuda: compila con --inheritance --ref-objects, o añade \"refObjects\": true junto a \"inheritance\": true; con objetos que se copian, un " + label + " guardado como " + source + " perdería sus campos"); this.dropSuper(module, id); return true; }
+    if (!this.shape(module, source) || this.nodeAt(this.foundModule, this.foundNode).kind != NodeKind.ClassDeclaration) { this.report(module, id, "E4506: '" + source + "' tiene que ser una clase declarada en el nivel superior de un módulo"); this.dropSuper(module, id); return true; }
+    const where: number = this.foundModule; const at: number = this.foundNode; const base: rc<AstNode> = this.nodeAt(where, at);
+    if (!this.graph.modules[where].refObjects) { this.report(module, id, "E4505: '" + source + "' es de un módulo sin --ref-objects y no se puede extender: sus objetos se copian (" + this.graph.modules[where].file + ")\nayuda: activa \"refObjects\": true en el estatic.config.json de esa librería, o guarda un '" + source + "' en un campo"); this.dropSuper(module, id); return true; }
+    let own: string[] = []; let ownNodes: number[] = []; let methods: string[] = [];
+    for (const edge of node.edges) { const name: string = this.nodeAt(module, edge.node).get(AttributeKind.Name); if (edge.role == EdgeRole.Methods) methods.push(name); if (edge.role == EdgeRole.Fields && this.nodeAt(module, edge.node).get(AttributeKind.IsStatic) != "true") { own.push(name); ownNodes.push(edge.node); } }
+    const properties: string[] = this.propertyNames(module, id); let edges: AstEdge[] = []; let placed: number[] = [];
+    for (const edge of node.edges) if (edge.role == EdgeRole.TypeParameters || edge.role == EdgeRole.Decorators) edges.push(edge);
+    let inherited: number[] = [];
+    for (const edge of base.edges) {
+      if (edge.role == EdgeRole.Fields && this.nodeAt(where, edge.node).get(AttributeKind.IsStatic) != "true") inherited.push(edge.node);
+      if (edge.role == EdgeRole.Methods && this.nodeAt(where, edge.node).get(AttributeKind.Name) == "constructor") for (const part of this.nodeAt(where, edge.node).edges) if (part.role == EdgeRole.Params && this.nodeAt(where, part.node).get(AttributeKind.ParameterProperty) == "true") inherited.push(part.node);
+    }
+    for (const from of inherited) {
+      const field: rc<AstNode> = this.nodeAt(where, from); const name: string = field.get(AttributeKind.Name); const mine: number = own.indexOf(name);
+      if (mine >= 0) { edges.push(new AstEdge(EdgeRole.Fields, ownNodes[mine])); placed.push(ownNodes[mine]); continue; }
+      if (properties.includes(name)) continue;
+      if (methods.includes(name)) { this.report(module, id, "E4506: '" + name + "' es un campo en '" + source + "' y un método en '" + label + "'"); continue; }
+      let item: rc<AstNode> = this.make(module, id, NodeKind.ClassField); item.attr(AttributeKind.Name, name); item.attr(AttributeKind.Type, "$fieldof$" + name + "$" + source);
+      for (const kept of [AttributeKind.Optional, AttributeKind.Readonly, AttributeKind.Access]) if (field.get(kept) != "") item.attr(kept, field.get(kept));
+      edges.push(new AstEdge(EdgeRole.Fields, this.push(module, item)));
+    }
+    for (const edge of node.edges) if (edge.role != EdgeRole.TypeParameters && edge.role != EdgeRole.Decorators && !(edge.role == EdgeRole.Fields && placed.includes(edge.node))) edges.push(edge);
+    ownNode(this.graph, module, id); this.graph.modules[module].cached.result.ast.nodes[id].edges = edges;
+    // Los métodos que se redefinen, en toda la cadena.
+    for (const edge of edges) if (edge.role == EdgeRole.Methods) this.returnsThis(module, edge.node);
+    let m: number = where; let n: number = at; let steps: number = 0;
+    while (steps < 64) {
+      const parent: rc<AstNode> = this.nodeAt(m, n);
+      for (const edge of parent.edges) if (edge.role == EdgeRole.Methods) {
+        this.returnsThis(m, edge.node); const name: string = this.nodeAt(m, edge.node).get(AttributeKind.Name); if (name == "constructor" || !methods.includes(name)) continue;
+        this.softenDefaults(m, edge.node); for (const mine of edges) if (mine.role == EdgeRole.Methods && this.nodeAt(module, mine.node).get(AttributeKind.Name) == name) this.softenDefaults(module, mine.node);
+      }
+      const next: string = parent.get(AttributeKind.Extends); if (next == "" || !this.graph.modules[m].inheritance || !this.shape(m, next) || this.nodeAt(this.foundModule, this.foundNode).kind != NodeKind.ClassDeclaration) break;
+      m = this.foundModule; n = this.foundNode; steps = steps + 1;
+    }
+    for (const edge of edges) if (edge.role == EdgeRole.Methods) {
+      const method: rc<AstNode> = this.nodeAt(module, edge.node); let call: number = -1; if (method.get(AttributeKind.Name) == "constructor" && method.get(AttributeKind.IsStatic) != "true") call = this.constructorSuper(module, edge.node, label);
+      this.replaceSuper(module, edge.node, call, method.get(AttributeKind.IsStatic) == "true" ? source : "");
+    }
+    for (const edge of edges) if (edge.role == EdgeRole.Fields) this.replaceSuper(module, edge.node, -1, "");
+    return true;
+  }
+  propertyNames(module: number, id: number): string[] {
+    let names: string[] = [];
+    for (const edge of this.nodeAt(module, id).edges) if (edge.role == EdgeRole.Methods && this.nodeAt(module, edge.node).get(AttributeKind.Name) == "constructor") for (const part of this.nodeAt(module, edge.node).edges) if (part.role == EdgeRole.Params && this.nodeAt(module, part.node).get(AttributeKind.ParameterProperty) == "true") names.push(this.nodeAt(module, part.node).get(AttributeKind.Name));
+    return names;
+  }
+  // La llamada a super(…) del constructor: una, como instrucción suya, y antes de usar this.
+  constructorSuper(module: number, id: number, label: string): number {
+    let body: number = -1; for (const edge of this.nodeAt(module, id).edges) if (edge.role == EdgeRole.Body) body = edge.node; if (body < 0) return -1; let found: number = -1;
+    for (const edge of this.nodeAt(module, body).edges) {
+      const statement: rc<AstNode> = this.nodeAt(module, edge.node); let call: number = -1; for (const part of statement.edges) if (statement.kind == NodeKind.ExpressionStatement && part.role == EdgeRole.Expression) call = part.node;
+      if (call >= 0 && this.nodeAt(module, call).kind == NodeKind.CallExpression && this.nodeAt(module, call).get(AttributeKind.Callee) == "super") {
+        if (found >= 0) this.report(module, edge.node, "E4506: super(…) solo se llama una vez"); if (found < 0 && this.usesThis(module, call)) this.report(module, edge.node, "E4506: no se puede usar 'this' antes de que termine super(…)"); found = call; continue;
+      }
+      if (found < 0 && this.usesThis(module, edge.node)) { this.report(module, edge.node, "E4506: el constructor de '" + label + "' tiene que llamar a super(…) antes de usar 'this'"); return -1; }
+    }
+    if (found < 0) this.report(module, id, "E4506: el constructor de '" + label + "' tiene que llamar a super(…): es una clase hija\nayuda: escríbelo como instrucción del constructor, no dentro de un if ni de una expresión");
+    return found;
+  }
+  // super(…) y super.m(…) pasan a ser llamadas sobre this con el nombre "$super." y "$super.m",
+  // que nadie puede escribir; en un método static, super.m() es Padre.m().
+  replaceSuper(module: number, id: number, constructorCall: number, statics: string): void {
+    const node: rc<AstNode> = this.nodeAt(module, id); if (node.kind == NodeKind.ClassDeclaration) return;
+    if (node.kind == NodeKind.CallExpression && node.get(AttributeKind.Callee) == "super") {
+      if (id != constructorCall) this.report(module, id, "E4506: super(…) solo se llama como instrucción del constructor de una clase hija");
+      let call: rc<AstNode> = this.make(module, id, NodeKind.MemberCallExpression); call.attr(AttributeKind.Optional, "false"); call.attr(AttributeKind.Method, "$super."); call.edge(EdgeRole.Object, this.identifier(module, id, "this"));
+      for (const edge of node.edges) call.edge(edge.role, edge.node); ownModule(this.graph, module); this.graph.modules[module].cached.result.ast.nodes[id] = call;
+    } else for (const edge of node.edges) {
+      const inner: rc<AstNode> = this.nodeAt(module, edge.node); if (inner.kind != NodeKind.IdentifierExpression || inner.get(AttributeKind.Name) != "super") continue;
+      if (edge.role != EdgeRole.Object || node.kind != NodeKind.MemberCallExpression) { this.report(module, id, "E4506: 'super' solo sirve para super(…) y super.metodo(…)\nayuda: los campos heredados se leen con this"); }
+      const open: number = statics.indexOf("<", 0); let word: rc<AstNode> = new AstNode(NodeKind.IdentifierExpression, inner.start, inner.end); word.attr(AttributeKind.Name, statics == "" ? "this" : open > 0 ? statics.slice(0, open) : statics);
+      ownModule(this.graph, module); this.graph.modules[module].cached.result.ast.nodes[edge.node] = word;
+      if (statics == "" && node.kind == NodeKind.MemberCallExpression) { ownNode(this.graph, module, id); for (let k: number = 0; k < node.attributes.length; k = k + 1) if (this.graph.modules[module].cached.result.ast.nodes[id].attributes[k].name == AttributeKind.Method) this.graph.modules[module].cached.result.ast.nodes[id].attributes[k].value = "$super." + node.get(AttributeKind.Method); }
+    }
+    for (const edge of this.nodeAt(module, id).edges) this.replaceSuper(module, edge.node, constructorCall, statics);
+  }
+  // Un método sin tipo de retorno que solo hace `return this` devuelve this: en un hijo, el hijo.
+  returnsThis(module: number, id: number): void {
+    const method: rc<AstNode> = this.nodeAt(module, id); if (method.get(AttributeKind.ReturnType) != "" || method.get(AttributeKind.IsStatic) == "true" || method.get(AttributeKind.Async) == "true") return;
+    let pending: number[] = []; for (const edge of method.edges) if (edge.role == EdgeRole.Body) pending.push(edge.node); let count: number = 0;
+    for (let at: number = 0; at < pending.length; at = at + 1) {
+      const node: rc<AstNode> = this.nodeAt(module, pending[at]); if (isCallableNodeKind(node.kind) || node.kind == NodeKind.ClassDeclaration) continue;
+      if (node.kind == NodeKind.ReturnStatement) { if (node.edges.length != 1 || this.nodeAt(module, node.edges[0].node).kind != NodeKind.IdentifierExpression || this.nodeAt(module, node.edges[0].node).get(AttributeKind.Name) != "this") return; count = count + 1; }
+      for (const edge of node.edges) pending.push(edge.node);
+    }
+    if (count == 0) return; ownNode(this.graph, module, id);
+    for (let k: number = 0; k < method.attributes.length; k = k + 1) if (this.graph.modules[module].cached.result.ast.nodes[id].attributes[k].name == AttributeKind.ReturnType) this.graph.modules[module].cached.result.ast.nodes[id].attributes[k].value = "this";
+  }
+  // m(x: T = v) redefinido: en JavaScript el valor por defecto lo pone el método que se ejecuta, no
+  // el que ve quien llama. Pasa a ser m($x?: T) { let x: T = $x ?? v; … }.
+  softenDefaults(module: number, id: number): void {
+    const method: rc<AstNode> = this.nodeAt(module, id); let body: number = -1; for (const edge of method.edges) if (edge.role == EdgeRole.Body) body = edge.node; if (body < 0) return; let added: AstEdge[] = [];
+    for (const edge of method.edges) if (edge.role == EdgeRole.Params) {
+      const old: rc<AstNode> = this.nodeAt(module, edge.node); let value: number = -1; for (const part of old.edges) if (part.role == EdgeRole.DefaultValue) value = part.node; if (value < 0) continue;
+      const name: string = old.get(AttributeKind.Name); let text: string = old.get(AttributeKind.Type); if (text.startsWith("$valueof$")) { text = this.nodeAt(module, value).kind == NodeKind.LiteralExpression ? this.nodeAt(module, value).get(AttributeKind.LiteralType) : ""; if (!["string", "number", "boolean"].includes(text)) { this.report(module, edge.node, "E4506: el parámetro '" + name + "' de un método que se redefine necesita tipo\nayuda: escribe " + name + ": Tipo = …"); continue; } }
+      let parameter: rc<AstNode> = new AstNode(NodeKind.Parameter, old.start, old.end); parameter.attr(AttributeKind.Name, "$" + name); parameter.attr(AttributeKind.Type, text); parameter.attr(AttributeKind.Variadic, "false"); parameter.attr(AttributeKind.Optional, "true");
+      let choice: rc<AstNode> = new AstNode(NodeKind.BinaryExpression, old.start, old.end); choice.attr(AttributeKind.Operator, "??"); choice.edge(EdgeRole.Left, this.identifier(module, edge.node, "$" + name)); choice.edge(EdgeRole.Right, value);
+      let variable: rc<AstNode> = new AstNode(NodeKind.VariableDeclaration, old.start, old.end); variable.attr(AttributeKind.Name, name); variable.attr(AttributeKind.Mutable, "true"); variable.attr(AttributeKind.DeclaredType, text); variable.edge(EdgeRole.Initializer, this.push(module, choice));
+      added.push(new AstEdge(EdgeRole.Statements, this.push(module, variable))); ownModule(this.graph, module); this.graph.modules[module].cached.result.ast.nodes[edge.node] = parameter;
+    }
+    if (added.length == 0) return; for (const edge of this.nodeAt(module, body).edges) added.push(edge);
+    ownNode(this.graph, module, body); this.graph.modules[module].cached.result.ast.nodes[body].edges = added;
+  }
   // class E extends Error: name, message, cause y toString(), y super(mensaje, { cause }) los rellena.
   // No hay clase base: E es una clase como las demás que tiene lo que pide la interfaz Error.
   errorClass(module: number, id: number): void {
     const node: rc<AstNode> = this.nodeAt(module, id); const base: string = node.get(AttributeKind.Extends);
     if (base != "Error" || !this.findGlobal(module, "Error") || !this.graph.prelude.includes(this.graph.modules[this.foundModule].file)) {
-      this.report(module, id, "E4504: Una clase solo puede extender Error, no '" + base + "'\nayuda: para compartir un contrato usa una interfaz (la clase la cumple con tener sus miembros); para compartir código, guarda un '" + base + "' en un campo"); this.dropSuper(module, id); return;
+      this.report(module, id, "E4504: Una clase solo puede extender Error, no '" + base + "'\nayuda: para compartir un contrato usa una interfaz (la clase la cumple con tener sus miembros); para compartir código, guarda un '" + base + "' en un campo" + (this.graph.modules[module].inheritance ? "" : "; o activa la herencia entre clases con --inheritance --ref-objects (\"compiler\": { \"inheritance\": true, \"refObjects\": true })")); this.dropSuper(module, id); return;
     }
     this.constructorNode = -1; let names: string[] = []; for (const edge of node.edges) if (edge.role == EdgeRole.Fields || edge.role == EdgeRole.Methods) names.push(this.nodeAt(module, edge.node).get(AttributeKind.Name));
     let edges: AstEdge[] = []; for (const edge of node.edges) if (edge.role == EdgeRole.TypeParameters || edge.role == EdgeRole.Decorators) edges.push(edge);
@@ -333,6 +447,11 @@ export class DerivedExpander {
       ownNode(this.graph, module, id); this.graph.modules[module].cached.result.ast.nodes[id].edges.push(new AstEdge(EdgeRole.Properties, this.graph.modules[module].cached.result.ast.nodes.length - 1));
     }
   }
+  abstractParts(module: number, id: number): void {
+    const node: rc<AstNode> = this.nodeAt(module, id); const allowed: boolean = this.graph.modules[module].inheritance;
+    if (node.get(AttributeKind.Abstract) == "true") { if (!allowed) this.report(module, id, "E4507: 'abstract class' necesita --inheritance\nayuda: compila con --inheritance --ref-objects, o usa una interfaz: la clase la cumple con tener sus miembros"); return; }
+    for (const edge of node.edges) if (this.nodeAt(module, edge.node).get(AttributeKind.Abstract) == "true") this.report(module, edge.node, "E4507: '" + this.nodeAt(module, edge.node).get(AttributeKind.Name) + "' es abstract y su clase no\nayuda: escribe abstract class " + node.get(AttributeKind.Name));
+  }
   run(): void {
     // #226: primero los usos de alias con mapped types (crean interfaces "Mapped").
     for (let m: number = 0; m < this.graph.modules.length; m = m + 1) {
@@ -358,6 +477,7 @@ export class DerivedExpander {
         if (node.kind == NodeKind.InterfaceDeclaration && node.get(AttributeKind.Underlying) != "") this.expand(m, at);
         else if ((node.kind == NodeKind.InterfaceDeclaration || node.kind == NodeKind.ClassDeclaration) && node.get(AttributeKind.Extends) != "") this.inherit(m, at);
         else if (node.kind == NodeKind.ObjectLiteralExpression && node.get(AttributeKind.Underlying) != "") this.rest(m, at);
+        if (node.kind == NodeKind.ClassDeclaration) this.abstractParts(m, at);
       }
     }
   }
