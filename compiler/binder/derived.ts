@@ -18,7 +18,7 @@ export class DerivedExpander {
     const root: number = this.graph.modules[module].cached.result.ast.root;
     for (const edge of this.graph.modules[module].cached.result.ast.nodes[root].edges) {
       const node: rc<AstNode> = this.graph.modules[module].cached.result.ast.nodes[edge.node];
-      if ((node.kind == NodeKind.InterfaceDeclaration || node.kind == NodeKind.ClassDeclaration || node.kind == NodeKind.TypeAliasDeclaration) && node.get(AttributeKind.Name) == name) { this.foundModule = module; this.foundNode = edge.node; return true; }
+      if ((node.kind == NodeKind.InterfaceDeclaration || node.kind == NodeKind.ClassDeclaration || node.kind == NodeKind.EnumDeclaration || node.kind == NodeKind.TypeAliasDeclaration) && node.get(AttributeKind.Name) == name) { this.foundModule = module; this.foundNode = edge.node; return true; }
       // export default class X.
       if (node.kind == NodeKind.ExportDefaultDeclaration) for (const inner of node.edges) if (inner.role == EdgeRole.Declaration && this.nodeAt(module, inner.node).kind == NodeKind.ClassDeclaration && (name == "default" || this.nodeAt(module, inner.node).get(AttributeKind.Name) == name)) { this.foundModule = module; this.foundNode = inner.node; return true; }
     }
@@ -54,6 +54,7 @@ export class DerivedExpander {
     let name: string = text; const open: number = name.indexOf("<", 0); if (open > 0) name = name.slice(0, open);
     if (!this.findGlobal(module, name)) return false;
     const where: number = this.foundModule; const at: number = this.foundNode; const node: rc<AstNode> = this.graph.modules[where].cached.result.ast.nodes[at];
+    if (node.kind == NodeKind.EnumDeclaration) return false;
     if (node.kind == NodeKind.TypeAliasDeclaration) return this.shape(where, node.get(AttributeKind.Type));
     if (node.get(AttributeKind.Underlying) != "") this.expand(where, at);
     this.inherit(where, at); this.foundModule = where; this.foundNode = at; return true;
@@ -368,6 +369,14 @@ export class DerivedExpander {
   // #226: { [K in claves]: valor } con la especificación claves~modificadores~valor.
   // Con keyof X (homomórfico) cada campo hereda opcional y readonly de X salvo que
   // los modificadores digan otra cosa (dígitos: 0 igual, 1 añade, 2 quita).
+  // Las claves de un enum o de un alias de literales ([K in Estado]); [] si no lo es.
+  keyNames(module: number, name: string): string[] {
+    let keys: string[] = [];
+    if (name.startsWith("$lit:string=")) { for (const part of name.split("|")) if (part.trim().startsWith("$lit:string=")) keys.push(part.trim().slice(12, part.trim().length)); return keys; }
+    if (!this.find(module, name)) return []; const where: number = this.foundModule; const node: rc<AstNode> = this.nodeAt(where, this.foundNode);
+    if (node.kind == NodeKind.TypeAliasDeclaration) return this.keyNames(where, node.get(AttributeKind.Type).trim()); if (node.kind != NodeKind.EnumDeclaration) return [];
+    for (const edge of node.edges) if (edge.role == EdgeRole.Members) for (const inner of this.nodeAt(where, edge.node).edges) if (inner.role == EdgeRole.Value) keys.push(this.nodeAt(where, inner.node).get(AttributeKind.Value)); return keys;
+  }
   mapped(module: number, id: number, spec: string): void {
     const pieces: string[] = spec.split("~"); if (pieces.length < 3) return;
     const keysText: string = pieces[0].trim(); const mods: string = pieces[1]; let value: string = pieces[2];
@@ -381,7 +390,8 @@ export class DerivedExpander {
         const field: rc<AstNode> = this.graph.modules[where].cached.result.ast.nodes[edge.node]; if (field.get(AttributeKind.IsStatic) == "true") continue;
         names.push(field.get(AttributeKind.Name)); optionals.push(field.get(AttributeKind.Optional) == "true"); readonlys.push(field.get(AttributeKind.Readonly) == "true");
       }
-    } else {
+    } else if (this.keyNames(module, keysText).length > 0) { for (const name of this.keyNames(module, keysText)) { names.push(name); optionals.push(false); readonlys.push(false); } }
+    else {
       for (const part of keysText.split("|")) {
         const key: string = part.trim();
         if (!key.startsWith("$lit:string=")) { this.report(module, id, "Las claves de un mapped type tienen que ser keyof T o literales de string (\"a\" | \"b\")"); return; }

@@ -145,7 +145,7 @@ export function UTC(year: number, month?: number, date?: number, hours?: number,
 export function now(): number { return clockNow(); }
 
 export default class Date {
-  time: number;
+  __date: number;
   // new Date(), new Date(ms), new Date("2024-01-15T10:30:00Z") y
   // new Date(año, mes, día?, horas?, minutos?, segundos?, ms?) en hora local.
   constructor(value?: number | string, month?: number, date?: number, hours?: number, minutes?: number, seconds?: number, ms?: number) {
@@ -153,78 +153,78 @@ export default class Date {
       let year: number = nan();
       if (value !== undefined && typeof value == "number") year = integer(value);
       if (finite(year) && year >= 0 && year <= 99) year = 1900 + year;
-      this.time = timeClip(utcFromLocal(makeDate(makeDay(year, month ?? 0, date ?? 1), makeTime(hours ?? 0, minutes ?? 0, seconds ?? 0, ms ?? 0))));
-    } else if (value === undefined) this.time = clockNow();
-    else if (typeof value == "number") this.time = timeClip(value);
-    else this.time = parse(value);
+      this.__date = timeClip(utcFromLocal(makeDate(makeDay(year, month ?? 0, date ?? 1), makeTime(hours ?? 0, minutes ?? 0, seconds ?? 0, ms ?? 0))));
+    } else if (value === undefined) this.__date = clockNow();
+    else if (typeof value == "number") this.__date = timeClip(value);
+    else this.__date = parse(value);
   }
   static now(): number { return clockNow(); }
   static parse(text: string): number { return parse(text); }
   static UTC(year: number, month?: number, date?: number, hours?: number, minutes?: number, seconds?: number, ms?: number): number { return UTC(year, month, date, hours, minutes, seconds, ms); }
 
-  getTime(): number { return this.time; }
-  valueOf(): number { return this.time; }
-  getTimezoneOffset(): number { return finite(this.time) ? zoneOffset(this.time) : nan(); }
+  getTime(): number { return this.__date; }
+  valueOf(): number { return this.__date; }
+  getTimezoneOffset(): number { return finite(this.__date) ? zoneOffset(this.__date) : nan(); }
 
-  getUTCFullYear(): number { return finite(this.time) ? civilYear(floor(this.time / msPerDay)) : nan(); }
-  getUTCMonth(): number { return finite(this.time) ? civilMonth(floor(this.time / msPerDay)) : nan(); }
-  getUTCDate(): number { return finite(this.time) ? civilDay(floor(this.time / msPerDay)) : nan(); }
-  getUTCDay(): number { return finite(this.time) ? modulo(floor(this.time / msPerDay) + 4, 7) : nan(); }
-  getUTCHours(): number { return finite(this.time) ? floor(modulo(this.time, msPerDay) / 3600000) : nan(); }
-  getUTCMinutes(): number { return finite(this.time) ? floor(modulo(this.time, 3600000) / 60000) : nan(); }
-  getUTCSeconds(): number { return finite(this.time) ? floor(modulo(this.time, 60000) / 1000) : nan(); }
-  getUTCMilliseconds(): number { return finite(this.time) ? modulo(this.time, 1000) : nan(); }
+  getUTCFullYear(): number { return finite(this.__date) ? civilYear(floor(this.__date / msPerDay)) : nan(); }
+  getUTCMonth(): number { return finite(this.__date) ? civilMonth(floor(this.__date / msPerDay)) : nan(); }
+  getUTCDate(): number { return finite(this.__date) ? civilDay(floor(this.__date / msPerDay)) : nan(); }
+  getUTCDay(): number { return finite(this.__date) ? modulo(floor(this.__date / msPerDay) + 4, 7) : nan(); }
+  getUTCHours(): number { return finite(this.__date) ? floor(modulo(this.__date, msPerDay) / 3600000) : nan(); }
+  getUTCMinutes(): number { return finite(this.__date) ? floor(modulo(this.__date, 3600000) / 60000) : nan(); }
+  getUTCSeconds(): number { return finite(this.__date) ? floor(modulo(this.__date, 60000) / 1000) : nan(); }
+  getUTCMilliseconds(): number { return finite(this.__date) ? modulo(this.__date, 1000) : nan(); }
 
-  getFullYear(): number { return finite(this.time) ? civilYear(floor(localTime(this.time) / msPerDay)) : nan(); }
-  getMonth(): number { return finite(this.time) ? civilMonth(floor(localTime(this.time) / msPerDay)) : nan(); }
-  getDate(): number { return finite(this.time) ? civilDay(floor(localTime(this.time) / msPerDay)) : nan(); }
-  getDay(): number { return finite(this.time) ? modulo(floor(localTime(this.time) / msPerDay) + 4, 7) : nan(); }
-  getHours(): number { return finite(this.time) ? floor(modulo(localTime(this.time), msPerDay) / 3600000) : nan(); }
-  getMinutes(): number { return finite(this.time) ? floor(modulo(localTime(this.time), 3600000) / 60000) : nan(); }
-  getSeconds(): number { return finite(this.time) ? floor(modulo(localTime(this.time), 60000) / 1000) : nan(); }
-  getMilliseconds(): number { return finite(this.time) ? modulo(localTime(this.time), 1000) : nan(); }
+  getFullYear(): number { return finite(this.__date) ? civilYear(floor(localTime(this.__date) / msPerDay)) : nan(); }
+  getMonth(): number { return finite(this.__date) ? civilMonth(floor(localTime(this.__date) / msPerDay)) : nan(); }
+  getDate(): number { return finite(this.__date) ? civilDay(floor(localTime(this.__date) / msPerDay)) : nan(); }
+  getDay(): number { return finite(this.__date) ? modulo(floor(localTime(this.__date) / msPerDay) + 4, 7) : nan(); }
+  getHours(): number { return finite(this.__date) ? floor(modulo(localTime(this.__date), msPerDay) / 3600000) : nan(); }
+  getMinutes(): number { return finite(this.__date) ? floor(modulo(localTime(this.__date), 3600000) / 60000) : nan(); }
+  getSeconds(): number { return finite(this.__date) ? floor(modulo(localTime(this.__date), 60000) / 1000) : nan(); }
+  getMilliseconds(): number { return finite(this.__date) ? modulo(localTime(this.__date), 1000) : nan(); }
 
   // Los setters devuelven el nuevo valor de tiempo, como en JavaScript.
-  setTime(time: number): number { this.time = timeClip(time); return this.time; }
+  setTime(time: number): number { this.__date = timeClip(time); return this.__date; }
   setUTCFullYear(year: number, month?: number, date?: number): number {
-    const t: number = finite(this.time) ? this.time : 0;
-    this.time = timeClip(makeDate(makeDay(year, month ?? this.partUTC(1, t), date ?? this.partUTC(2, t)), modulo(t, msPerDay))); return this.time;
+    const t: number = finite(this.__date) ? this.__date : 0;
+    this.__date = timeClip(makeDate(makeDay(year, month ?? this.partUTC(1, t), date ?? this.partUTC(2, t)), modulo(t, msPerDay))); return this.__date;
   }
   setUTCMonth(month: number, date?: number): number {
-    if (!finite(this.time)) return this.time;
-    this.time = timeClip(makeDate(makeDay(this.partUTC(0, this.time), month, date ?? this.partUTC(2, this.time)), modulo(this.time, msPerDay))); return this.time;
+    if (!finite(this.__date)) return this.__date;
+    this.__date = timeClip(makeDate(makeDay(this.partUTC(0, this.__date), month, date ?? this.partUTC(2, this.__date)), modulo(this.__date, msPerDay))); return this.__date;
   }
   setUTCDate(date: number): number {
-    if (!finite(this.time)) return this.time;
-    this.time = timeClip(makeDate(makeDay(this.partUTC(0, this.time), this.partUTC(1, this.time), date), modulo(this.time, msPerDay))); return this.time;
+    if (!finite(this.__date)) return this.__date;
+    this.__date = timeClip(makeDate(makeDay(this.partUTC(0, this.__date), this.partUTC(1, this.__date), date), modulo(this.__date, msPerDay))); return this.__date;
   }
   setUTCHours(hours: number, minutes?: number, seconds?: number, ms?: number): number {
-    if (!finite(this.time)) return this.time;
-    const t: number = this.time;
-    this.time = timeClip(makeDate(floor(t / msPerDay), makeTime(hours, minutes ?? floor(modulo(t, 3600000) / 60000), seconds ?? floor(modulo(t, 60000) / 1000), ms ?? modulo(t, 1000)))); return this.time;
+    if (!finite(this.__date)) return this.__date;
+    const t: number = this.__date;
+    this.__date = timeClip(makeDate(floor(t / msPerDay), makeTime(hours, minutes ?? floor(modulo(t, 3600000) / 60000), seconds ?? floor(modulo(t, 60000) / 1000), ms ?? modulo(t, 1000)))); return this.__date;
   }
   setUTCMinutes(minutes: number, seconds?: number, ms?: number): number { return this.setUTCHours(this.getUTCHours(), minutes, seconds, ms); }
   setUTCSeconds(seconds: number, ms?: number): number { return this.setUTCHours(this.getUTCHours(), this.getUTCMinutes(), seconds, ms); }
   setUTCMilliseconds(ms: number): number { return this.setUTCHours(this.getUTCHours(), this.getUTCMinutes(), this.getUTCSeconds(), ms); }
 
   setFullYear(year: number, month?: number, date?: number): number {
-    const t: number = finite(this.time) ? localTime(this.time) : 0;
-    this.time = timeClip(utcFromLocal(makeDate(makeDay(year, month ?? this.partUTC(1, t), date ?? this.partUTC(2, t)), modulo(t, msPerDay)))); return this.time;
+    const t: number = finite(this.__date) ? localTime(this.__date) : 0;
+    this.__date = timeClip(utcFromLocal(makeDate(makeDay(year, month ?? this.partUTC(1, t), date ?? this.partUTC(2, t)), modulo(t, msPerDay)))); return this.__date;
   }
   setMonth(month: number, date?: number): number {
-    if (!finite(this.time)) return this.time;
-    const t: number = localTime(this.time);
-    this.time = timeClip(utcFromLocal(makeDate(makeDay(this.partUTC(0, t), month, date ?? this.partUTC(2, t)), modulo(t, msPerDay)))); return this.time;
+    if (!finite(this.__date)) return this.__date;
+    const t: number = localTime(this.__date);
+    this.__date = timeClip(utcFromLocal(makeDate(makeDay(this.partUTC(0, t), month, date ?? this.partUTC(2, t)), modulo(t, msPerDay)))); return this.__date;
   }
   setDate(date: number): number {
-    if (!finite(this.time)) return this.time;
-    const t: number = localTime(this.time);
-    this.time = timeClip(utcFromLocal(makeDate(makeDay(this.partUTC(0, t), this.partUTC(1, t), date), modulo(t, msPerDay)))); return this.time;
+    if (!finite(this.__date)) return this.__date;
+    const t: number = localTime(this.__date);
+    this.__date = timeClip(utcFromLocal(makeDate(makeDay(this.partUTC(0, t), this.partUTC(1, t), date), modulo(t, msPerDay)))); return this.__date;
   }
   setHours(hours: number, minutes?: number, seconds?: number, ms?: number): number {
-    if (!finite(this.time)) return this.time;
-    const t: number = localTime(this.time);
-    this.time = timeClip(utcFromLocal(makeDate(floor(t / msPerDay), makeTime(hours, minutes ?? floor(modulo(t, 3600000) / 60000), seconds ?? floor(modulo(t, 60000) / 1000), ms ?? modulo(t, 1000))))); return this.time;
+    if (!finite(this.__date)) return this.__date;
+    const t: number = localTime(this.__date);
+    this.__date = timeClip(utcFromLocal(makeDate(floor(t / msPerDay), makeTime(hours, minutes ?? floor(modulo(t, 3600000) / 60000), seconds ?? floor(modulo(t, 60000) / 1000), ms ?? modulo(t, 1000))))); return this.__date;
   }
   setMinutes(minutes: number, seconds?: number, ms?: number): number { return this.setHours(this.getHours(), minutes, seconds, ms); }
   setSeconds(seconds: number, ms?: number): number { return this.setHours(this.getHours(), this.getMinutes(), seconds, ms); }
@@ -234,26 +234,26 @@ export default class Date {
   partUTC(part: number, t: number): number { return civil(floor(t / msPerDay), part); }
 
   toISOString(): string {
-    if (!finite(this.time)) rangeError("Invalid time value");
+    if (!finite(this.__date)) rangeError("Invalid time value");
     return yearText(this.getUTCFullYear()) + "-" + pad(this.getUTCMonth() + 1, 2) + "-" + pad(this.getUTCDate(), 2) + "T" + pad(this.getUTCHours(), 2) + ":" + pad(this.getUTCMinutes(), 2) + ":" + pad(this.getUTCSeconds(), 2) + "." + pad(this.getUTCMilliseconds(), 3) + "Z";
   }
-  toJSON(): string { return finite(this.time) ? this.toISOString() : "null"; }
+  toJSON(): string { return finite(this.__date) ? this.toISOString() : "null"; }
   toDateString(): string {
-    if (!finite(this.time)) return "Invalid Date";
+    if (!finite(this.__date)) return "Invalid Date";
     return dayNames[this.getDay()] + " " + monthNames[this.getMonth()] + " " + pad(this.getDate(), 2) + " " + displayYear(this.getFullYear());
   }
   toTimeString(): string {
-    if (!finite(this.time)) return "Invalid Date";
+    if (!finite(this.__date)) return "Invalid Date";
     const offset: number = -this.getTimezoneOffset(); const size: number = offset < 0 ? -offset : offset;
     const zone: string = (offset < 0 ? "-" : "+") + pad(floor(size / 60), 2) + pad(modulo(size, 60), 2);
-    const name: string = zoneName(this.time);
+    const name: string = zoneName(this.__date);
     return pad(this.getHours(), 2) + ":" + pad(this.getMinutes(), 2) + ":" + pad(this.getSeconds(), 2) + " GMT" + zone + (name == "" ? "" : " (" + name + ")");
   }
   // Como en JavaScript, salvo el nombre de la zona entre paréntesis: aquí es la
   // abreviatura del sistema ("CET") y no el nombre largo de Node.
-  toString(): string { return finite(this.time) ? this.toDateString() + " " + this.toTimeString() : "Invalid Date"; }
+  toString(): string { return finite(this.__date) ? this.toDateString() + " " + this.toTimeString() : "Invalid Date"; }
   toUTCString(): string {
-    if (!finite(this.time)) return "Invalid Date";
+    if (!finite(this.__date)) return "Invalid Date";
     return dayNames[this.getUTCDay()] + ", " + pad(this.getUTCDate(), 2) + " " + monthNames[this.getUTCMonth()] + " " + displayYear(this.getUTCFullYear()) + " " + pad(this.getUTCHours(), 2) + ":" + pad(this.getUTCMinutes(), 2) + ":" + pad(this.getUTCSeconds(), 2) + " GMT";
   }
 }

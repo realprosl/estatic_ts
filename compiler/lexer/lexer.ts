@@ -341,6 +341,8 @@ export class Lexer {
         const offset: number = this.offset; const line: number = this.line; const column: number = this.column;
         const c: string = this.peek(0);
         if (this.identifierStart(c)) this.identifier(offset, line, column);
+        // #nombre, privado de una clase: el parser le pone el nombre de la clase (privateNames).
+        else if (c == "#" && this.identifierStart(this.peek(1))) { this.advance(); const from: number = this.byteOffset; while (this.identifierPart(this.peek(0))) this.advance(); this.emit("identifier", "#" + this.source.slice(from, this.byteOffset), offset, line, column); }
         else if (this.digit(c)) this.scanNumber(offset, line, column);
         else if (c == "\"" || c == "'") this.scanString(offset, line, column);
         else if (c == "`") this.scanTemplate(offset, line, column);

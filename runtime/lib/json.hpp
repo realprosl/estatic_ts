@@ -139,6 +139,7 @@ template<class T> bool write(std::string& out, const T& value, Layout& layout) {
     // Como en JavaScript, un Map o un Set sin toJSON se escribe como {}.
     else if constexpr (is_map<V>::value || is_set<V>::value) { out += "{}"; return true; }
     else if constexpr (Record<V>) {
+        if (double time = 0; ets::date_value(value, time)) { if (time != time) out += "null"; else quote(out, ets::date_text(time)); return true; }
         std::string saved; bool first = true; open(out, layout, '{', saved);
         value.ets_fields([&](const char* name, const auto& field) {
             std::string piece; Layout inner = layout;

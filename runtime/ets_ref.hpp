@@ -257,6 +257,7 @@ template<class Show> std::string inspect_shared(const void* object, Show&& show)
     return text;
 }
 template<class T> std::string inspect_record(InspectContext& ctx, const T& value, int depth, const void* object = nullptr) {
+    if (double time = 0; date_value(value, time)) return date_text(time);
     std::string name = ir::ObjectClass<T>::name;
     if (depth > 2) return "[" + (name.empty() ? std::string("Object") : name) + "]";
     ctx.currentDepth = depth; std::vector<std::string> output;

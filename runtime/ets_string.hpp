@@ -354,6 +354,19 @@ std::string inspect_value(InspectContext& ctx, const T& value, int depth) {
 
 // console.log de un objeto: `Dog { name: 'Toby' }` y `{ a: 1 }`, como Node. El código generado da los
 // campos (ets_fields), el nombre de la clase (ets_class) y qué campos son opcionales (ets_optional).
+// Un Date de estatic:date guarda sus milisegundos en __date: se ve (y se escribe en JSON) como en Node.
+inline std::string date_text(double time) {
+    if (time != time) return "Invalid Date";
+    const double days = std::floor(time / 86400000.0); long long rest = static_cast<long long>(time - days * 86400000.0); const long long z = static_cast<long long>(days) + 719468;
+    const long long era = (z >= 0 ? z : z - 146096) / 146097; const long long doe = z - era * 146097; const long long yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    const long long doy = doe - (365 * yoe + yoe / 4 - yoe / 100); const long long mp = (5 * doy + 2) / 153; const long long day = doy - (153 * mp + 2) / 5 + 1; const long long month = mp < 10 ? mp + 3 : mp - 9; const long long year = yoe + era * 400 + (month <= 2 ? 1 : 0);
+    char out[64]; std::snprintf(out, sizeof out, year < 0 || year > 9999 ? "%+07lld-%02lld-%02lldT%02lld:%02lld:%02lld.%03lldZ" : "%04lld-%02lld-%02lldT%02lld:%02lld:%02lld.%03lldZ", year, month, day, rest / 3600000, rest / 60000 % 60, rest / 1000 % 60, rest % 1000);
+    return out;
+}
+template <typename T> bool date_value(const T& value, double& time) {
+    bool found = false; value.ets_fields([&](const char* key, const auto& field) { if constexpr (requires { field.get(); }) if constexpr (std::is_same_v<std::remove_cvref_t<decltype(field.get())>, double>) if (std::string_view(key) == "__date") { time = field.get(); found = true; } });
+    return found;
+}
 struct InspectField { template <typename F> void operator()(const char*, const F&) const {} };
 template <typename T> concept InspectRecord = requires(const T& value) { value.ets_fields(InspectField{}); };
 // Una interfaz con métodos guarda una caja por cada clase que la cumple.
@@ -366,6 +379,7 @@ template <typename T> concept InspectShared = requires(const T& value) { *value;
 struct InspectOpen { std::vector<const void*> open; std::vector<const void*> circular; const void* current = nullptr; };
 inline thread_local InspectOpen inspect_open;
 template <typename T> std::string inspect_object(InspectContext& ctx, const T& value, int depth) {
+    if (double time = 0; date_value(value, time)) return date_text(time);
     const void* self = std::exchange(inspect_open.current, nullptr);
     std::string name; if constexpr (requires { T::ets_class; }) name = T::ets_class;
     constexpr bool failure = requires { T::ets_error; };
