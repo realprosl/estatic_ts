@@ -16,6 +16,8 @@
 #include "runtime/ets_any.hpp"
 #endif
 
+namespace ets::ir { template<class T> struct ObjectClass; }  // ets_ref.hpp, solo con --ref-objects
+
 namespace ets_node {
 
 struct Value {
@@ -57,7 +59,8 @@ template <typename T> Value value_parts(const T& input) {
         else if constexpr (std::is_arithmetic_v<T>) { out.kind = Value::Number; out.number = static_cast<double>(input); }
         else if constexpr (std::is_same_v<T, std::string>) { out.kind = Value::String; out.text = input; }
         else if constexpr (ets::InspectShared<T>) {
-            if (!input) return Value{}; out = value_of(*input); if constexpr (std::is_copy_constructible_v<T>) out.held = input;
+            if (!input) return Value{};
+            out = value_of(*input); if constexpr (std::is_copy_constructible_v<T>) out.held = input;
         } else if constexpr (ets::InspectRecord<T>) {
             out.kind = Value::Object; if constexpr (requires { T::ets_class; }) out.name = T::ets_class;
             auto kept = std::make_shared<T>(input);
@@ -104,14 +107,17 @@ template <typename P> bool value_as(const Value& value, P& out) {
         else if constexpr (std::is_arithmetic_v<P>) { if (value.kind != Value::Number) return false; out = static_cast<P>(value.number); return true; }
         else if constexpr (requires { out.data; } && !ets::InspectRecord<P>) return value_alternative(value, out, static_cast<const decltype(out.data)*>(nullptr));
         else if constexpr (ets::InspectRecord<P>) {
-            if (value.kind != Value::Object) return false; const auto fields = value.fields(); bool fits = true; P made{};
+            if (value.kind != Value::Object) return false;
+            const auto fields = value.fields(); bool fits = true; P made{};
             made.ets_fields([&](const char* key, auto& field) {
                 using T = std::remove_cvref_t<decltype(field.get())>; T part{}; const Value* found = nullptr; for (const auto& item : fields) if (item.first == key) found = &item.second;
                 static const Value missing; if (value_as(found ? *found : missing, part)) field.set(std::move(part)); else fits = false;
             });
-            if (fits) out = std::move(made); return fits;
+            if (fits) out = std::move(made);
+            return fits;
         } else if constexpr (ets::inspect_vector<P>::value) {
-            if (value.kind != Value::Array) return false; P made; for (const Value& item : value.items()) { typename P::value_type part{}; if (!value_as(item, part)) return false; made.push_back(std::move(part)); }
+            if (value.kind != Value::Array) return false;
+            P made; for (const Value& item : value.items()) { typename P::value_type part{}; if (!value_as(item, part)) return false; made.push_back(std::move(part)); }
             out = std::move(made); return true;
         } else return false;
     }

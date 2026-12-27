@@ -16,6 +16,7 @@
 #pragma once
 
 #include "runtime/ets_clock.hpp"
+#include <deque>
 #include <coroutine>
 #include <cstdint>
 #include <functional>
@@ -104,7 +105,8 @@ public:
     // sí mismo: si no queda nada más, el programa ha terminado, como en Node.
     void promiseWait(int change) noexcept { promiseWaits_ += change; }
     // Reanuda en esta vuelta del bucle, después del callback en curso. Solo desde su hilo.
-    void resumeLater(std::coroutine_handle<> handle) { ready_.push_back(handle); }
+    // Los pasos de una promesa (resolve, .then): van todos antes del siguiente temporizador o E/S, como en JavaScript.
+    void resumeLater(std::coroutine_handle<> handle) { turns_.push_back(handle); }
     // Trabajo en otro hilo que acabará con post().
     void externalJob(int change) noexcept { externalJobs_.fetch_add(change); }
     bool stalled();
@@ -182,6 +184,8 @@ private:
     std::mutex postedMutex_;
     std::vector<std::coroutine_handle<>> posted_;
     std::vector<std::coroutine_handle<>> ready_;
+    std::deque<std::coroutine_handle<>> turns_;
+    bool drainTurns();
     std::vector<std::coroutine_handle<>> detached_to_reap_;
     // V26: stop() solicita al run() terminar.
     std::atomic<bool> stop_{false};

@@ -409,14 +409,17 @@ template <InspectInterface T> struct inspect_custom<T> : std::true_type {
 };
 template <InspectShared T> struct inspect_custom<T> : std::true_type {
     static std::string show(InspectContext& ctx, const T& value, int depth) {
-        if (!value) return "undefined"; const void* object = static_cast<const void*>(value.get()); auto& seen = inspect_open;
+        if (!value) return "undefined";
+        const void* object = static_cast<const void*>(value.get()); auto& seen = inspect_open;
         for (const void* open : seen.open) if (open == object) {
             std::size_t at = 0; while (at < seen.circular.size() && seen.circular[at] != object) ++at;
-            if (at == seen.circular.size()) seen.circular.push_back(object); return "[Circular *" + std::to_string(at + 1) + "]";
+            if (at == seen.circular.size()) seen.circular.push_back(object);
+            return "[Circular *" + std::to_string(at + 1) + "]";
         }
         seen.open.push_back(object); seen.current = object; std::string text = inspect_value(ctx, *value, depth); seen.current = nullptr; seen.open.pop_back();
         for (std::size_t at = 0; at < seen.circular.size(); ++at) if (seen.circular[at] == object && !text.starts_with("<ref *" + std::to_string(at + 1) + ">")) text = "<ref *" + std::to_string(at + 1) + "> " + text;
-        if (seen.open.empty()) seen.circular.clear(); return text;
+        if (seen.open.empty()) seen.circular.clear();
+        return text;
     }
 };
 

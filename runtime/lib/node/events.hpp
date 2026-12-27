@@ -17,7 +17,8 @@ inline thread_local const EventCall* eventCall = nullptr;
 }
 template <typename P> P eventArgument(std::size_t position) {
     static const Value missing; const std::vector<Value>& all = *eventCall->arguments; P out{};
-    if (!value_as(position < all.size() ? all[position] : missing, out)) eventMismatch(position); return out;
+    if (!value_as(position < all.size() ? all[position] : missing, out)) eventMismatch(position);
+    return out;
 }
 template <typename Call> struct ListenerShape { static_assert(sizeof(Call) == 0, "on y once necesitan una función: e.on(\"evento\", (x: number) => …)"); };
 // H es std::function o, con --ref-objects, ets::ir::Fn.
