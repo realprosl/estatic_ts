@@ -112,3 +112,11 @@ test("runtime leaks: ChildProcess, readline, node:http y ~LibuvEventLoop rompen 
   const dtor = uv.slice(uv.indexOf("LibuvEventLoop::~LibuvEventLoop()"), uv.indexOf("LibuvEventLoop::TimerEntry*"));
   assert.ok(dtor.indexOf("detached_") < dtor.indexOf("uv_run(&loop_, UV_RUN_DEFAULT)"));
 });
+
+test("WeakMap/WeakSet: tabla hash O(1), soporte ets::ir::Weak y purga incremental en lecturas", () => {
+  const weak = readFileSync("runtime/ets_weak.hpp", "utf8");
+  assert.match(weak, /std::unordered_map<const void\*,\s*Entry>/);
+  assert.match(weak, /ets::ir::Weak<K>/);
+  const getFn = weak.slice(weak.indexOf("R get("), weak.indexOf("R has("));
+  assert.match(getFn, /map\.sweepStep\(\)/);
+});
