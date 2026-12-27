@@ -494,7 +494,7 @@ export function expandDerivedTypes(graph: ModuleGraph): ModuleGraph {
   let expander: DerivedExpander = new DerivedExpander(graph); expander.run(); return expander.graph;
 }
 
-function wordChar(code: number): boolean { return (code >= 48 && code <= 57) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code == 95 || code == 36; }
+function wordChar(code: number): boolean { return (code >= 48 && code <= 57) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code == 95 || code == 36 || code >= 128; }
 // `word` como identificador completo → `replacement`.
 function replaceWord(text: string, word: string, replacement: string): string {
   // Tramos entre apariciones, sin copiar carácter a carácter.

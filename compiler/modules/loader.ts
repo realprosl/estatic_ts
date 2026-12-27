@@ -98,10 +98,20 @@ function hasExtension(file: string): boolean {
   }
   return dot > base;
 }
+function matchOverride(requested: string): string {
+  if (overrideFile == "") return "";
+  return normalizePath(requested) == overrideFile ? overrideFile : "";
+}
 export function resolveSourceFile(requested: string): string {
-  if (hasExtension(requested)) { const direct: string = canonicalFile(requested); if (direct != "") return direct; }
+  if (hasExtension(requested)) {
+    const direct: string = canonicalFile(requested); if (direct != "") return direct;
+    if (matchOverride(requested) != "") return overrideFile;
+  }
   const ts: string = canonicalFile(requested + ".ts"); if (ts != "") return ts;
-  return canonicalFile(requested + ".ets");
+  if (matchOverride(requested + ".ts") != "") return overrideFile;
+  const ets: string = canonicalFile(requested + ".ets"); if (ets != "") return ets;
+  if (matchOverride(requested + ".ets") != "") return overrideFile;
+  return "";
 }
 function requestedPath(base: string, specifier: string): string {
   if (specifier == "") return normalizePath(base);
@@ -137,7 +147,7 @@ export function resolveRequest(file: string, specifier: string, options: LoaderO
 }
 // #155: --stdin-file: el contenido del editor sustituye al fichero del disco.
 let overrideFile: string = ""; let overrideText: string = "";
-export function setSourceOverride(file: string, text: string): void { overrideFile = file; overrideText = text; }
+export function setSourceOverride(file: string, text: string): void { overrideFile = file == "" ? "" : normalizePath(file); overrideText = text; }
 // import v from "./datos.json": un módulo cuyo export default es el JSON, con el tipo de su contenido.
 function readData(file: string, text: string, snapshot: string[], graph: ref<ModuleGraph>, cache: ref<SyntaxCache>): LoadedFile {
   let quoted: string = "";

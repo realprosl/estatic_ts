@@ -91,7 +91,7 @@ function mentions(text: string, word: string): boolean {
   }
   return false;
 }
-function wordCode(code: number): boolean { return (code >= 48 && code <= 57) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code == 95 || code == 36; }
+function wordCode(code: number): boolean { return (code >= 48 && code <= 57) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code == 95 || code == 36 || code >= 128; }
 
 // class Bus extends EventEmitter: no hay herencia; la clase guarda su EventEmitter y tiene sus métodos.
 const emitterMembers: string = [
