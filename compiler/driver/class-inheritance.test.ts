@@ -22,7 +22,7 @@ function run(file: string, flags: string[]): string {
 }
 const mode = ["--ref-objects", "--inheritance"]; const all = [...mode, "--exceptions", "--node-imports", "--infer-returns"]; const sanitize = ["--cxx-flag", "-fsanitize=address,undefined"];
 function rejects(source: string, pattern: RegExp, flags: string[] = mode) { const checked = etscRun([write(source), "--check", "--no-progress", ...flags]); assert.notEqual(checked.status, 0, source); assert.match(checked.stderr + checked.stdout, pattern); }
-const programs = ["abstracta", "asincrona", "basica", "cierres", "coleccion", "cuentas", "errores", "estado", "genericos", "impresion", "interfaces", "juego", "lista", "modulos/main", "progreso", "uniones", "valores"];
+const programs = ["abstracta", "asincrona", "basica", "cierres", "coleccion", "cuentas", "errores", "estado", "genericos", "impresion", "interfaces", "juego", "lista", "mezcla", "modulos/main", "progreso", "tareas", "uniones", "valores"];
 const release = ["--release", "--tree", "--auto-ref"];
 for (const [name, flags] of [...programs.map((name) => [name, sanitize]), ["basica", release], ["errores", release], ["coleccion", release]] as [string, string[]][]) test(`${name} hace lo mismo que Node (${flags[0]})`, () => {
   const file = join(root, `test/class-inheritance/${name}.ts`);

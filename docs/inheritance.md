@@ -66,12 +66,12 @@ con lo suyo y lo heredado, sin `implements`.
 - `super(…)` va como instrucción del constructor, no dentro de un `if` ni de una expresión.
 - `E4508` es un error: en JavaScript el campo se leería como `undefined`. Un método que se ejecuta
   más tarde (`setTimeout(() => this.tick())`) no cuenta.
-- No se puede redefinir un método con parámetros de tipo propios (`map<U>(…)`), aunque sí heredarlo.
+- No se puede redefinir un método con parámetros de tipo propios (`accept<R>(v)`), aunque sí heredarlo.
 - Asignar un campo `static` del padre a través de la hija es un error: usa el nombre del padre.
 - No se pueden extender las clases de `estatic:*` y del runtime (sus objetos se copian), ni una clase
   declarada dentro de una función. De los errores, solo `Error`: no `TypeError`.
 - Si por un `Animal[]` se guarda un `Cat` en un `Dog[]`, leerlo como `Dog` termina el programa con un
-  mensaje. `x as Dog` se comprueba al usar el objeto.
+  mensaje. `x as Dog` también: se comprueba al usar el objeto.
 
 ## Coste
 
