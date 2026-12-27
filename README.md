@@ -990,7 +990,7 @@ escritas en ETS en `runtime/prelude/error.ts`.
 ## Código de Node: `--node`
 
 `etsc run app.ts --node` compila TypeScript escrito para Node sin cambiarlo. Activa `--exceptions`,
-`--ref-objects`, `--infer-returns`, `--node-imports` e `--inheritance`; en `estatic.config.json` es
+`--ref-objects`, `--infer-returns`, `--node-imports`, `--inheritance`, `--any` y `--unknown`; en `estatic.config.json` es
 `"compiler": { "node": true }`, y `etsc init --node` crea el proyecto así. Qué compila y qué no, en
 [`docs/node.md`](./docs/node.md).
 
@@ -1135,6 +1135,19 @@ for (const a of animals) console.log(a.speak());    // Toby: guau · Pez: ...
 
 Las interfaces siguen siendo estructurales: `implements` es opcional. Detalles y diferencias con
 TypeScript: [`docs/inheritance.md`](./docs/inheritance.md).
+
+## Valores sin tipo conocido: `--any` y `--unknown`
+
+`--any` permite usar un valor sin saber su tipo: se comprueba al ejecutar, y al pasarlo a un tipo. `--unknown` permite
+guardarlo, y obliga a comprobar qué es antes de usarlo.
+
+```typescript
+const cfg = JSON.parse(text);              // any, con --node
+const port: number = cfg.server.port;      // TypeError si no es un number
+function size(v: unknown): number { return typeof v === "string" ? v.length : 0; }
+```
+
+También con `"compiler": { "any": true, "unknown": true }`. Qué hace cada una y su coste: [`docs/any.md`](./docs/any.md).
 
 ## Prelude: código disponible sin import
 

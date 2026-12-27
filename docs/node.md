@@ -20,6 +20,8 @@ No hace nada por sí misma: activa estos modos, y cada uno se puede usar por sep
 | [`--infer-returns`](../README.md#tipos-de-retorno-deducidos---infer-returns) | `inferReturns` | Deduce el tipo de retorno que no está escrito |
 | [`--node-imports`](./node-imports.md) | `nodeImports` | `node:fs`, `path`, `process`, `http`… |
 | [`--inheritance`](./inheritance.md) | `inheritance` | `class B extends A` |
+| [`--any`](./any.md) | `any` | Valores que se comprueban al ejecutar |
+| [`--unknown`](./any.md) | `unknown` | Valores que hay que comprobar antes de usarlos |
 
 Para quitar uno en un proyecto con `node`, ponlo a `false`:
 
@@ -33,8 +35,8 @@ Cada librería usa los modos de su propio `estatic.config.json`.
 
 - **Paquetes de npm.** `node_modules` no se busca. Una dependencia pequeña en TypeScript se puede
   copiar al proyecto; para otras hay [librerías de Estatic](./repositories.md).
-- **Código sin tipos o que cambia de forma al ejecutar:** `any` (salvo en `catch`), `eval`, `Proxy`,
-  añadir campos que el tipo no declara, `require` con una ruta calculada.
+- **Código que cambia de forma al ejecutar:** `eval`, `Proxy`, añadir a un objeto de una clase campos que no
+  declara, `require` con una ruta calculada.
 - **Los módulos de Node que faltan** en [la tabla](./node-imports.md#módulos): dan `E2112`.
 - Lo demás está en [LIMITATIONS.md](../LIMITATIONS.md).
 

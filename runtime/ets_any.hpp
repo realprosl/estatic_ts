@@ -30,6 +30,10 @@
 namespace ets { template<class T> class Task; }
 namespace ets::ir {
 
+#ifdef ETS_PLAIN_OBJECTS
+// Sin --ref-objects no hay ningún Ref que recorrer.
+template<class F> void visit_object(const Ref&, F&&) {}
+#endif
 enum class Tag : std::uint8_t { Undefined, Null, Boolean, Number, BigInt, Symbol, String, Array, Map, Set, Object, Function, Promise, Iterator, Other };
 class Any;
 struct AnyClass;
@@ -608,6 +612,7 @@ inline Any any_get(const Any& object, const std::string& key) {
             const AnyClass& own = it.type->members(); if (const AnyMember* member = own.member(key)) return member->load(static_cast<char*>(it.body()) + member->offset);
             if (const AnyMethod* method = own.method(key)) { if (!method->call) any_error("el método '" + key + "' de " + own.name + " no se puede usar así: escríbelo por su nombre (x." + key + ")");
             return any_bind(it, method, key); }
+            if (const AnyMethod* getter = own.method("get " + key)) { const Any alive(it); return getter->call(alive, nullptr, 0); }
             if (key == "constructor") { const Any made = any_dict(); as_dict(made).entries.set("name", Any(std::string(*own.name ? own.name : "Object"))); return made; }
             if (own.error && key == "stack") return Any(any_text(it) + "\n    at <anonymous>");
             break;
@@ -643,7 +648,9 @@ inline void any_set(const Any& object, const std::string& key, const Any& value)
     return; }
     const Any& it = real(object); std::size_t at = 0;
     switch (it.tag()) {
-        case Tag::Object: { if (it.type->record) { it.type->store(it.body(), Any(key), value); return; } const AnyMember* member = it.type->members().member(key); if (!member) any_no_field(it, key);
+        case Tag::Object: { if (it.type->record) { it.type->store(it.body(), Any(key), value); return; } const AnyMember* member = it.type->members().member(key);
+            if (const AnyMethod* setter = member ? nullptr : it.type->members().method("set " + key)) { const Any alive(it); setter->call(alive, &value, 1); return; }
+            if (!member) any_no_field(it, key);
         member->store(static_cast<char*>(it.body()) + member->offset, value, key); return; }
         case Tag::Array: if (key == "length") { const std::size_t size = it.type->size(it.body()); const double wanted = any_number(value); if (wanted <= static_cast<double>(size) && it.type->splice) it.type->splice(it.body(), static_cast<std::size_t>(wanted), size - static_cast<std::size_t>(wanted), nullptr, 0); else { if (it.type != &list_type) any_error("un array con tipo no puede tener huecos");
         as_list(it).items.resize(static_cast<std::size_t>(wanted)); } return; }
@@ -707,7 +714,7 @@ return it.tag() == Tag::Array && key == "length"; }
 inline bool any_has(const Any& key, const Any& object) {
     if (object.tag() < Tag::Array) any_error("Cannot use 'in' operator to search for '" + any_text(key) + "' in " + any_text(object));
     const std::string name = any_key(key); if (any_owns(object, name)) return true;
-    const Any* view = seen_as(object); const Any& it = view ? *view : real(object); if (it.type->members) { const AnyClass& own = it.type->members(); if (own.method(name)) return true;
+    const Any* view = seen_as(object); const Any& it = view ? *view : real(object); if (it.type->members) { const AnyClass& own = it.type->members(); if (own.method(name) || own.method("get " + name) || own.method("set " + name)) return true;
     if (const AnyMember* member = own.member(name)) return !member->optional; } return any_has_method(it, name);
 }
 inline bool any_delete(const Any& object, const Any& key) {
@@ -873,7 +880,9 @@ inline Any any_list_method(const Any& self, const std::string& name, const Any* 
     }
     return Any();
 }
-inline Any any_split(const std::string& text, const Any& gap, const Any& limit) { std::vector<Any> out; if (gap.tag() == Tag::Undefined) { out.emplace_back(text); return any_list(std::move(out)); } for (std::string& part : string_split(text, any_text(gap))) out.emplace_back(std::move(part));
+inline Any any_split(const std::string& text, const Any& gap, const Any& limit) {
+    if (gap.tag() >= Tag::Array) any_error("split sobre un any solo admite un texto: convierte antes el valor a string");
+    std::vector<Any> out; if (gap.tag() == Tag::Undefined) { out.emplace_back(text); return any_list(std::move(out)); } for (std::string& part : string_split(text, any_text(gap))) out.emplace_back(std::move(part));
 if (limit.tag() != Tag::Undefined && out.size() > static_cast<std::size_t>(any_number(limit))) out.resize(static_cast<std::size_t>(any_number(limit)));
 return any_list(std::move(out)); }
 inline Any any_replace(const std::string& text, const Any& from, const Any& to, bool all) {
