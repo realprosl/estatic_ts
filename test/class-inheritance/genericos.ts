@@ -21,4 +21,4 @@ const c = new Caja<number>(1, "n"); c.add(2).add(3); console.log(c.last(), c.siz
 const w = new Palabras("hola"); w.add("que").add("tal"); console.log(w.join(), w);
 const bases: Base<string>[] = [w, new Base<string>("x"), new Caja("y", "z")]; for (const b of bases) { b.add("fin"); console.log(b.size(), b.get(b.size() - 1)); }
 const pares = new Pares<string, number>(["a", 1], "p"); pares.add(["b", 2]); console.log(pares.keys(), pares.last());
-const n = new Node2<number>(1); const l = new Leaf<number>(2); n.next = l; l.next = new Leaf<number>(3); console.log(l.next.value + n.next.extra, n);
+const n = new Node2<number>(1); const l = new Leaf<number>(2); n.next = l; l.next = new Leaf<number>(3); console.log(l.next.value + l.extra, n);
