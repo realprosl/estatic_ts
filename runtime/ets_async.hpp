@@ -452,6 +452,16 @@ Task<R> task_settle(Task<T> task) {
 }
 #endif
 
+#if defined(ETS_EXCEPTIONS)
+// Promise.reject(error): una Task que falla al esperarla. El co_return no se alcanza; la hace corrutina.
+template <typename T, typename E>
+Task<T> task_reject(E error) {
+    throw error;
+    if constexpr (std::is_void_v<T>) co_return;
+    else co_return std::move(*static_cast<T*>(nullptr));
+}
+#endif
+
 // Promise.resolve(valor): una Task ya resuelta.
 template <typename T>
 Task<std::decay_t<T>> task_resolve(T value) {
