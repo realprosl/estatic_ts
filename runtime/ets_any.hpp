@@ -189,13 +189,15 @@ template<class T> concept OwnedPointer = requires(const T& value) { *value; valu
 template<class D> Any any_from(const plain_t<D>& value);
 template<class D> bool any_into(const Any& value, plain_t<D>& out, Miss& miss);
 template<class T> Any any_promise(ets::Task<T> task);  // ets_any_async.hpp
+template<class D> plain_t<D> any_task(Any value);
 template<class D> std::string any_label();
 
 [[noreturn]] inline void any_mismatch(const Miss& miss, const std::string& where) {
     any_error("se esperaba " + miss.wanted + (miss.path.empty() ? "" : " en " + (miss.path[0] == '.' ? miss.path.substr(1) : miss.path)) + " y hay " + miss.found + (where.empty() ? "" : " (" + where + ")"));
 }
 template<class D> plain_t<D> any_to(const Any& value, const char* where = "") {
-    plain_t<D> out{}; Miss miss; if (!any_into<D>(value, out, miss)) [[unlikely]] any_mismatch(miss, where); return out;
+    if constexpr (is_task<plain_t<D>>::value) { if (value.tag() != Tag::Promise) { Miss miss; miss.fail("Promise", value); any_mismatch(miss, where); } return any_task<D>(value); }
+    else { plain_t<D> out{}; Miss miss; if (!any_into<D>(value, out, miss)) [[unlikely]] any_mismatch(miss, where); return out; }
 }
 template<> inline double any_to<double>(const Any& value, const char* where) { if (value.tag() == Tag::Number) [[likely]] return value.number; Miss miss; miss.fail("number", value); any_mismatch(miss, where); }
 
@@ -265,6 +267,7 @@ template<class R, class... A> struct FnTable<Fn<R(A...)>> {
     using T = plain_t<Fn<R(A...)>>;
     template<class P> static plain_t<P> argument(const Any* args, std::size_t count, std::size_t at) {
         if constexpr (is_rest<P>::value) { using Q = typename is_rest<P>::type; std::vector<Any> rest; for (std::size_t k = at; k < count; ++k) rest.push_back(args[k]); return RestOf<plain_t<Q>>(any_to<Q>(any_list(std::move(rest)), ("argumento " + std::to_string(at + 1)).c_str())); }
+        else if constexpr (is_task<plain_t<P>>::value) return any_to<P>(at < count ? args[at] : Any(), "argumento");
         else { plain_t<P> out{}; Miss miss; static const Any missing; if (!any_into<P>(at < count ? args[at] : missing, out, miss)) any_mismatch(miss, "argumento " + std::to_string(at + 1)); return out; }
     }
     static Any call(Head* head, const Any* args, std::size_t count) {
@@ -369,7 +372,6 @@ template<class R, class... A> void any_function_into(const Any& value, Fn<plain_
         Any result = any_invoke(value, given.data(), given.size()); if constexpr (!std::is_void_v<R>) return any_to<R>(result, "lo que devuelve la función");
     }, any_identity(value));
 }
-template<class D> bool any_task_into(const Any& value, plain_t<D>& out, Miss& miss);
 template<class D> bool any_into(const Any& value, plain_t<D>& out, Miss& miss) {
     using T = plain_t<D>;
     if constexpr (std::is_same_v<T, Any>) { out = value; return true; }
@@ -397,7 +399,6 @@ template<class D> bool any_into(const Any& value, plain_t<D>& out, Miss& miss) {
     }
     else if constexpr (is_fn<T>::value) { if (value.tag() != Tag::Function) return miss.fail("una función", value); if (value.type->plain == &plain_id<T>) { value.head->strong.up(); out = T(); out.head = value.head; return true; } any_function_into(value, out, std::type_identity<D>{}); return true; }
     else if constexpr (is_std_function<T>::value) { using F = typename is_std_function<T>::fn; F made; if (!any_into<F>(value, made, miss)) return false; out = made; return true; }
-    else if constexpr (is_task<T>::value) return any_task_into<D>(value, out, miss);
     else if constexpr (BodyValue<T>) return any_body_into<D>(value, out, miss);
     else if constexpr (InspectRecord<T>) { if (value.heap() && value.type->plain == &plain_id<T>) { out = static_cast<Block<T>*>(value.head)->value; return true; } if (value.tag() != Tag::Object) return miss.fail(any_label<T>(), value); return any_fill(value, out, miss); }
     else if constexpr (SumValue<T>) {
@@ -771,6 +772,9 @@ inline std::string any_inspect(InspectContext& ctx, const Any& input, int depth)
     if (value.type->show) return value.type->show(ctx, value.head, depth);
     return value.tag() == Tag::Promise ? "Promise { <pending> }" : "[Object]";
 }
+// console.log(...lista): cada elemento como si se hubiera escrito suelto.
+inline std::string any_shown(const Any& value);
+inline std::string any_line(const Any& list) { std::string out; bool first = true; for (const Any& item : any_items(list)) { if (!first) out += ' '; first = false; out += any_shown(item); } return out; }
 // Lo que escribe console.log: un texto, tal cual; lo demás, como en Node.
 inline std::string any_shown(const Any& value) { if (value.tag() == Tag::String) return value.text(); InspectContext ctx; return any_inspect(ctx, value, 0); }
 template<class T> std::string any_table_show(InspectContext& ctx, Head* head, int depth) { head->strong.up(); return inspect_custom<Rc<T>>::show(ctx, Rc<T>::adopt(head), depth); }
