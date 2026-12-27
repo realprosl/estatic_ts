@@ -459,6 +459,13 @@ inline ets::Optional<ets_element_t<T>> ets_at_vec(const std::vector<T>& vec, dou
     return ets_some_element<T>(vec[static_cast<std::size_t>(index)]);
 }
 
+// xs?.[i]: el elemento en i, o undefined si no hay.
+template <typename T>
+inline ets::Optional<ets_element_t<T>> ets_item_vec(const std::vector<T>& vec, double index) {
+    if (!(index >= 0) || index >= static_cast<double>(vec.size()) || index != std::trunc(index)) return ets::Optional<ets_element_t<T>>::none();
+    return ets_some_element<T>(vec[static_cast<std::size_t>(index)]);
+}
+
 // indexOf(x, from?) / lastIndexOf(x, from?) / includes(x, from?).
 template <typename T>
 inline double ets_index_of_vec(const std::vector<T>& vec, const T& value, double from = 0) {

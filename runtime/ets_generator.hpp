@@ -13,6 +13,7 @@
 #include <optional>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 #include "ets_optional.hpp"
 
@@ -90,6 +91,8 @@ public:
         if (state && state->handle && !state->handle.done()) state->handle.promise().sent = Optional<N>::some(std::forward<V>(sent));
         return step();
     }
+    // Salir de un for…of con break: no da más valores.
+    void close() { if (state && state->handle) { state->handle.destroy(); state->handle = {}; } }
     bool operator==(const Generator& other) const { return state == other.state; }
 
 private:
@@ -102,6 +105,19 @@ private:
     };
     std::shared_ptr<State> state;
 };
+
+template <typename G>
+void generator_close(const G& generator) { const_cast<G&>(generator).close(); }
+
+// m.keys() usado como iterador (it.next()): recorre los valores que había al pedirlo.
+template <typename T>
+Generator<T> cursor_of(std::vector<T> values) { for (auto& value : values) co_yield std::move(value); }
+// m.keys().next(): solo hace falta el primero.
+template <typename T, typename C, typename F>
+Generator<T> first_of(const C& table, F read) {
+    std::vector<T> values; if (const auto* entry = table.firstEntry()) values.push_back(read(*entry));
+    return cursor_of<T>(std::move(values));
+}
 
 template <typename T, typename N>
 IteratorResult<T> generator_next(const Generator<T, N>& generator) { return const_cast<Generator<T, N>&>(generator).step(); }

@@ -197,6 +197,8 @@ public:
     void unpin() const { --visiting_.count; }
     bool seek(std::size_t& at) const { while (at < entries_.size() && !entries_[at]) ++at; return at < entries_.size(); }
     const Entry& slot(std::size_t at) const { return *entries_[at]; }
+    // La primera entrada viva, o nullptr. No compacta: m.keys().next() y borrarla sigue siendo barato.
+    const Entry* firstEntry() const { for (const auto& entry : entries_) if (entry) return &*entry; return nullptr; }
     // Entrada viva número `position` (para for...of por posición).
     const Entry& entryAt(std::size_t position) const {
         const_cast<OrderedTable*>(this)->compact();

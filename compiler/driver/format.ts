@@ -35,7 +35,7 @@ function regexAllowed(previous: string, kind: string): boolean {
   return kind == "punct" && previous != ")" && previous != "]" && previous != "}";
 }
 
-const operators: string[] = [">>>=", "...", "===", "!==", "**=", "<<=", ">>=", "&&=", "||=", "=>", "==", "!=", "<=", ">=", "&&", "||", "??", "?.", "++", "--", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "**"];
+const operators: string[] = [">>>=", "...", "===", "!==", "**=", "<<=", ">>=", "&&=", "||=", "??=", "=>", "==", "!=", "<=", ">=", "&&", "||", "??", "?.", "++", "--", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "**"];
 
 class Scanner {
   source: string; at: number; line: number; pieces: Piece[]; ok: boolean;
@@ -161,7 +161,7 @@ function closes(piece: constRef<Piece>): boolean { return piece.kind == "punct" 
 // Operadores binarios sin otra lectura posible: siempre con espacios alrededor.
 // Fuera quedan los que también son tipos o prefijos (< > * & ^ ~ ? | - + !).
 function spacedOperator(text: string): boolean {
-  return ["=", "=>", "==", "!=", "===", "!==", "<=", "&&", "||", "??", "+=", "-=", "*=", "/=", "%=", "|=", "^=", "**=", "&&=", "||="].includes(text);
+  return ["=", "=>", "==", "!=", "===", "!==", "<=", "&&", "||", "??", "+=", "-=", "*=", "/=", "%=", "|=", "^=", "**=", "&&=", "||=", "??="].includes(text);
 }
 function spacedKeyword(text: string): boolean {
   return ["if", "for", "while", "switch", "return", "case", "else", "do", "of", "in", "as", "satisfies", "instanceof", "await", "const", "let", "import", "export", "from"].includes(text);
