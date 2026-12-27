@@ -34,6 +34,9 @@ quién más toca el valor antes de declarar `constRef` a mano.
 `--ref-objects` comparte los objetos al asignarlos, como TypeScript; también con
 `"compiler": { "refObjects": true }` ([`docs/ref-objects.md`](../docs/ref-objects.md)).
 
+`--inheritance` permite `class B extends A`; necesita `--ref-objects`. También con
+`"compiler": { "inheritance": true }` ([`docs/inheritance.md`](../docs/inheritance.md)).
+
 `--exceptions` admite `throw`, `try`, `catch` y `finally`; también con
 `"compiler": { "exceptions": true }` ([Excepciones](../README.md#excepciones---exceptions)).
 Cada dependencia conserva el modo de su propio `estatic.config.json`.

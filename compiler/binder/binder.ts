@@ -103,6 +103,7 @@ export class Binder {
   }
   // "No existe 'x'" con una sugerencia del nombre visible más parecido.
   undeclared(scope: number, name: string): string {
+    if (name == "super") return "E4506: 'super' solo se usa en los métodos y el constructor de una clase que extiende a otra";
     let visible: string[] = []; let current: number = scope;
     while (current >= 0) {
       for (const symbol of this.result.scopes[current].symbols) if (!isBindingMember(this.result.symbols[symbol].kind)) visible.push(this.result.symbols[symbol].name);

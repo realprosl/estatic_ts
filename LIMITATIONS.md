@@ -69,7 +69,8 @@ del dialecto (RAII puro, sin vtable, sin tipado dinámico).
 
 | Feature rechazada | Razón |
 |---|---|
-| Herencia entre clases (`class A extends B`) | Polimorfismo dinámico requiere vtable. Sí hay `interface A extends B`, `implements` (opcional) y `class A extends Error` |
+| Herencia entre clases sin [`--inheritance`](./docs/inheritance.md) | Necesita objetos compartidos. Sin la opción hay `interface A extends B`, `implements` (opcional) y `class A extends Error` |
+| Extender clases de `estatic:*` o `TypeError`, y redefinir métodos con parámetros de tipo propios | También con `--inheritance` |
 | `Object`, `any` y `unknown` como tipos dinámicos generales | Sin tipado dinámico abierto; para datos externos se usa `JsonValue` o tipos explícitos |
 | `eval` | Seguridad + rendimiento |
 | **Lifetimes**: parámetros de lifetime (`<'a>`), análisis de lifetimes entre funciones y préstamos (`ref<T>`/`constRef<T>`) devueltos o guardados en campos | La propiedad se transfiere con `move`: lo que tiene que vivir más que la función que lo creó se devuelve o se mueve a su nuevo dueño (p. ej. el padre), que lo libera por RAII al dejar de existir. Los préstamos nunca se devuelven ni se guardan, así que no pueden sobrevivir al objeto y no hace falta modelar duraciones |

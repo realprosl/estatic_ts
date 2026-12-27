@@ -983,7 +983,7 @@ print(http.toString() + " " + http.status);    // HttpError: no está 404
 ```
 
 `super(message, { cause })` va antes de usar `this`. Solo se puede extender `Error`, no
-`TypeError` ni otra clase tuya. `new Error(…)` construye la implementación base. Están
+`TypeError`; para extender otra clase tuya está [`--inheritance`](#herencia-entre-clases---inheritance). `new Error(…)` construye la implementación base. Están
 escritas en ETS en `runtime/prelude/error.ts`.
 
 ## Excepciones: `--exceptions`
@@ -1095,6 +1095,22 @@ console.log(root.children[0].name, first.parent === root);   // b true
 
 Cada librería conserva su propio modo. Detalles, diferencias y coste en
 [`docs/ref-objects.md`](./docs/ref-objects.md).
+
+## Herencia entre clases: `--inheritance`
+
+Con `etsc build --inheritance --ref-objects`, o `"compiler": { "inheritance": true, "refObjects": true }`,
+una clase puede extender a otra: `super`, `abstract`, `override`, `protected`, métodos redefinidos
+que se buscan por la clase del objeto, e `instanceof` con toda la cadena.
+
+```typescript
+class Animal { constructor(public name: string) {} sound(): string { return "..."; } speak(): string { return this.name + ": " + this.sound(); } }
+class Dog extends Animal { override sound(): string { return "guau"; } }
+const animals: Animal[] = [new Dog("Toby"), new Animal("Pez")];
+for (const a of animals) console.log(a.speak());    // Toby: guau · Pez: ...
+```
+
+Las interfaces siguen siendo estructurales: `implements` es opcional. Detalles y diferencias con
+TypeScript: [`docs/inheritance.md`](./docs/inheritance.md).
 
 ## Prelude: código disponible sin import
 

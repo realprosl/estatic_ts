@@ -11,3 +11,6 @@ const s: Shape | undefined = pick(3); console.log(s?.area() ?? -1, pick(0)?.area
 const [a, b] = [new Sq(4), new Tall(1, 1)]; console.log(a.side, b.h); const mixed = [new Sq(1), new Tall(2, 2), new Shape()]; console.log(mixed.length, mixed.map((m) => m.area()), mixed.filter((m) => m instanceof Sq).length, mixed.find((m) => m.area() > 5)?.name);
 const both: (Sq | Other)[] = [new Tall(3, 3), new Other()]; for (const x of both) console.log(x instanceof Shape, x);
 const same: Shape = mixed[0]; console.log(same === mixed[0], mixed.includes(same), new Set<Shape>([same, mixed[0], mixed[1]]).size);
+function maybe(x: Shape | undefined): string { if (x instanceof Tall) return "tall " + x.h; if (x instanceof Sq) return "sq " + x.side; return x === undefined ? "nada" : x.name; }
+console.log(maybe(new Tall(1, 6)), maybe(new Sq(3)), maybe(new Shape()), maybe(undefined));
+class Dual extends Shape { inner: Shape | undefined = new Tall(2, 2); see(): number { const i = this.inner; return i instanceof Tall ? i.h : -1; } } console.log(new Dual().see(), new Dual().inner instanceof Sq);
