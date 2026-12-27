@@ -612,6 +612,13 @@ inline bool any_step(const Any& cursor) {
 }
 inline Any any_current(const Any& cursor) { return static_cast<AnyCursor*>(cursor.body())->value; }
 inline std::vector<Any> any_items(const Any& source) { const Any& it = real(source); if (it.type == &list_type) return as_list(it).items; std::vector<Any> out; const Any cursor = any_iter(source, false); while (any_step(cursor)) out.push_back(any_current(cursor)); return out; }
+// const { a } = x y const [a] = x: x tiene que poder dar lo que se le pide.
+inline Any any_destructure(const Any& value, const char* first, const char* source) {
+    const std::string text = std::strncmp(source, "__", 2) == 0 ? any_text(value.nullish() ? value : Any()) : std::string(source);
+    if (std::strcmp(first, "[]") == 0) { const Tag tag = value.tag(); if (tag != Tag::Array && tag != Tag::String && tag != Tag::Map && tag != Tag::Set && tag != Tag::Iterator) any_error((tag == Tag::Object ? "object" : any_text(value)) + " is not iterable"); if (tag != Tag::Array) return any_list(any_items(value)); }
+    else if (value.nullish()) any_error(*first == 0 ? "Cannot destructure '" + text + "' as it is " + any_text(value) + "." : "Cannot destructure property '" + std::string(first) + "' of '" + text + "' as it is " + any_text(value) + ".");
+    return value;
+}
 // [a, ...b]: el patrón dice qué se expande.
 template<class... T> Any any_array(const char* shape, T&&... parts) { std::vector<Any> out; out.reserve(sizeof...(T)); std::size_t at = 0; ([&] { if (shape[at++] == 's') { for (Any& item : any_items(parts)) out.push_back(std::move(item)); } else out.push_back(std::forward<T>(parts)); }(), ...); return any_list(std::move(out)); }
 inline void any_spread(const Any& target, const Any& source) { if (source.nullish()) return; for (const std::string& key : any_keys(source)) as_dict(target).entries.set(key, any_get(source, key)); }
