@@ -24,12 +24,14 @@ export class LoaderOptions {
   refObjects: boolean; dependencyRefObjects: boolean[];
   // --inheritance (#535): herencia entre clases. Igual, por proyecto y por dependencia.
   inheritance: boolean; dependencyInheritance: boolean[];
+  // --any y --unknown: valores de los que no se sabe el tipo al compilar (docs/any.md). Igual, por proyecto y por dependencia.
+  anyValues: boolean; dependencyAny: boolean[]; unknownValues: boolean; dependencyUnknown: boolean[];
   // --node-imports: los imports de Node ("node:fs") van a su librería (node-imports.ts). También por proyecto o librería.
   nodeImports: boolean; dependencyNodeImports: boolean[];
   // --infer-returns: el tipo de retorno que falta se deduce. Igual que el de excepciones: el del
   // proyecto y, por carpeta, el de cada dependencia.
   inferReturns: boolean; dependencyInferReturns: boolean[];
-  constructor() { this.inheritance = false; this.dependencyInheritance = []; this.refObjects = false; this.dependencyRefObjects = []; this.nodeImports = false; this.dependencyNodeImports = []; this.inferReturns = false; this.dependencyInferReturns = []; this.exceptions = false; this.dependencies = []; this.dependencyExceptions = []; this.verbose = false; this.roots = []; this.aliases = []; this.cacheDirectory = ""; this.syntaxKey = ""; this.prelude = []; this.library = ""; }
+  constructor() { this.anyValues = false; this.dependencyAny = []; this.unknownValues = false; this.dependencyUnknown = []; this.inheritance = false; this.dependencyInheritance = []; this.refObjects = false; this.dependencyRefObjects = []; this.nodeImports = false; this.dependencyNodeImports = []; this.inferReturns = false; this.dependencyInferReturns = []; this.exceptions = false; this.dependencies = []; this.dependencyExceptions = []; this.verbose = false; this.roots = []; this.aliases = []; this.cacheDirectory = ""; this.syntaxKey = ""; this.prelude = []; this.library = ""; }
 }
 export class ModuleRequest {
   specifier: string; node: number; kind: string; typeOnly: boolean; dependency: string;
@@ -40,9 +42,9 @@ export class ModuleRequest {
 }
 export class LoadedFile {
   // El árbol se comparte entre las copias del grafo (rc): para modificarlo, ownModule.
-  file: string; cached: rc<CachedSource>; requests: ModuleRequest[]; dependencies: string[]; state: number; cursor: number; owner: number; exceptions: boolean; refObjects: boolean; inheritance: boolean;
+  file: string; cached: rc<CachedSource>; requests: ModuleRequest[]; dependencies: string[]; state: number; cursor: number; owner: number; exceptions: boolean; refObjects: boolean; inheritance: boolean; anyValues: boolean; unknownValues: boolean;
   constructor(file: string, cached: rc<CachedSource>) {
-    this.inheritance = false; this.refObjects = false; this.exceptions = false; this.file = file; this.cached = cached; this.requests = []; this.dependencies = []; this.state = 1; this.cursor = 0; this.owner = 0;
+    this.anyValues = false; this.unknownValues = false; this.inheritance = false; this.refObjects = false; this.exceptions = false; this.file = file; this.cached = cached; this.requests = []; this.dependencies = []; this.state = 1; this.cursor = 0; this.owner = 0;
     if (cached.result.success) {
       // Only direct program declarations create graph edges. Symbol aliases stay
       // in the syntax arena for the later binder; type-only edges still load.
@@ -98,15 +100,20 @@ function hasExtension(file: string): boolean {
   }
   return dot > base;
 }
-// La ruta de un fichero que quizá no existe todavía: la de su carpeta y su nombre (#491).
-export function placedFile(file: string): string {
-  const direct: string = canonicalFile(file); if (direct != "") return direct;
-  const slash: number = file.lastIndexOf("/"); const folder: string = canonicalFile(slash < 0 ? "." : slash == 0 ? "/" : file.slice(0, slash)); return folder == "" ? "" : (folder == "/" ? "" : folder) + "/" + file.slice(slash + 1, file.length);
+function matchOverride(requested: string): string {
+  if (overrideFile == "") return "";
+  return normalizePath(requested) == overrideFile ? overrideFile : "";
 }
 export function resolveSourceFile(requested: string): string {
-  if (hasExtension(requested)) { const direct: string = canonicalFile(requested); if (direct != "") return direct; if (overrideFile != "" && placedFile(requested) == overrideFile) return overrideFile; }
+  if (hasExtension(requested)) {
+    const direct: string = canonicalFile(requested); if (direct != "") return direct;
+    if (matchOverride(requested) != "") return overrideFile;
+  }
   const ts: string = canonicalFile(requested + ".ts"); if (ts != "") return ts;
-  return canonicalFile(requested + ".ets");
+  if (matchOverride(requested + ".ts") != "") return overrideFile;
+  const ets: string = canonicalFile(requested + ".ets"); if (ets != "") return ets;
+  if (matchOverride(requested + ".ets") != "") return overrideFile;
+  return "";
 }
 function requestedPath(base: string, specifier: string): string {
   if (specifier == "") return normalizePath(base);
@@ -142,7 +149,7 @@ export function resolveRequest(file: string, specifier: string, options: LoaderO
 }
 // #155: --stdin-file: el contenido del editor sustituye al fichero del disco.
 let overrideFile: string = ""; let overrideText: string = "";
-export function setSourceOverride(file: string, text: string): void { overrideFile = file; overrideText = text; }
+export function setSourceOverride(file: string, text: string): void { overrideFile = file == "" ? "" : normalizePath(file); overrideText = text; }
 // import v from "./datos.json": un módulo cuyo export default es el JSON, con el tipo de su contenido.
 function readData(file: string, text: string, snapshot: string[], graph: ref<ModuleGraph>, cache: ref<SyntaxCache>): LoadedFile {
   let quoted: string = "";
@@ -313,6 +320,11 @@ function moduleInheritance(file: string, options: constRef<LoaderOptions>, prelu
   for (let at: number = 0; at < options.dependencies.length; at = at + 1) if (options.dependencies[at].length > length && file.startsWith(options.dependencies[at]+"/")) { mode = at < options.dependencyInheritance.length && options.dependencyInheritance[at]; length = options.dependencies[at].length; }
   return mode;
 }
+function moduleDynamic(file: string, options: constRef<LoaderOptions>, prelude: string[], own: boolean, dependencies: constRef<boolean[]>): boolean {
+  if (prelude.includes(file) || (options.library != "" && file.startsWith(options.library+"/"))) return false; let mode: boolean = own; let length: number = 0;
+  for (let at: number = 0; at < options.dependencies.length; at = at + 1) if (options.dependencies[at].length > length && file.startsWith(options.dependencies[at]+"/")) { mode = at < dependencies.length && dependencies[at]; length = options.dependencies[at].length; }
+  return mode;
+}
 function moduleNodeImports(file: string, options: constRef<LoaderOptions>): boolean {
   if (options.library != "" && file.startsWith(options.library+"/")) return false; let mode: boolean = options.nodeImports; let length: number = 0;
   for (let at: number = 0; at < options.dependencies.length && at < options.dependencyNodeImports.length; at = at + 1) if (options.dependencies[at].length > length && file.startsWith(options.dependencies[at]+"/")) { mode = options.dependencyNodeImports[at]; length = options.dependencies[at].length; }
@@ -328,6 +340,8 @@ function exceptionsKey(options: constRef<LoaderOptions>): string {
   let key: string = options.exceptions ? "|exceptions" : ""; for (let at: number = 0; at < options.dependencies.length; at = at + 1) if (options.dependencyExceptions[at]) key = key + "|exceptions " + options.dependencies[at];
   if (options.refObjects) key = key + "|ref-objects"; for (let at: number = 0; at < options.dependencyRefObjects.length; at = at + 1) if (options.dependencyRefObjects[at]) key = key + "|ref-objects " + options.dependencies[at];
   if (options.inheritance) key = key + "|inheritance"; for (let at: number = 0; at < options.dependencyInheritance.length; at = at + 1) if (options.dependencyInheritance[at]) key = key + "|inheritance " + options.dependencies[at];
+  if (options.anyValues) key = key + "|any"; for (let at: number = 0; at < options.dependencyAny.length; at = at + 1) if (options.dependencyAny[at]) key = key + "|any " + options.dependencies[at];
+  if (options.unknownValues) key = key + "|unknown"; for (let at: number = 0; at < options.dependencyUnknown.length; at = at + 1) if (options.dependencyUnknown[at]) key = key + "|unknown " + options.dependencies[at];
   if (options.nodeImports) key = key + "|node-imports"; for (let at: number = 0; at < options.dependencyNodeImports.length; at = at + 1) if (options.dependencyNodeImports[at]) key = key + "|node-imports " + options.dependencies[at]; return key;
 }
 // ¿Se deducen los tipos de retorno que faltan en este fichero? En estatic:* y en el preludio, nunca.
@@ -389,6 +403,8 @@ export class ModuleLoader {
         }
         if (this.options.refObjects || this.options.dependencies.length > 0) discovered[index].refObjects = moduleRefObjects(discovered[index].file, this.options, graph.prelude);
         if (this.options.inheritance || this.options.dependencies.length > 0) discovered[index].inheritance = moduleInheritance(discovered[index].file, this.options, graph.prelude);
+        if (this.options.anyValues || this.options.dependencies.length > 0) discovered[index].anyValues = moduleDynamic(discovered[index].file, this.options, graph.prelude, this.options.anyValues, this.options.dependencyAny);
+        if (this.options.unknownValues || this.options.dependencies.length > 0) discovered[index].unknownValues = moduleDynamic(discovered[index].file, this.options, graph.prelude, this.options.unknownValues, this.options.dependencyUnknown);
         if (this.options.exceptions || this.options.dependencies.length > 0) discovered[index].exceptions = moduleExceptions(discovered[index].file, this.options, graph.prelude);
         graph.modules.push(discovered[index]); stack.pop();
       } else {

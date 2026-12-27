@@ -62,6 +62,10 @@
     "ayuda": "declárala con 'let' o 'const', o impórtala de otro módulo",
     "explicacion": "El nombre no está declarado en este bloque ni en los que lo contienen, ni importado. Comprueba si está mal escrito, si se declaró dentro de otro bloque o si falta el import."
   },
+  "E2001/dinamico": {
+    "mensaje": "No existe '{nombre}' en este ámbito",
+    "ayuda": "compila con --{nombre}, o pon \"compiler\": { \"{nombre}\": true } en estatic.config.json"
+  },
   "E2001/sugerencia": {
     "mensaje": "No existe '{nombre}' en este ámbito",
     "ayuda": "¿querías decir '{sugerencia}'?"
@@ -170,6 +174,7 @@
     "nota": "E4210 · un closure que sobrevive a la función no puede llevarse 'this' ni un préstamo (ref<T>): apuntaría a algo que puede no existir. Recibe el objeto como argumento, o guarda en una variable lo que necesites",
     "explicacion": "Un closure que sale de la función comparte con ella las variables locales, pero 'this' y los préstamos son de quien llama y pueden desaparecer antes. Si solo necesitas un campo, cópialo antes en una variable: const nombre = this.nombre.\n\nUn closure guardado en un campo del propio objeto apuntaría al objeto con el que se creó, no a sus copias. Declara el campo como (self: ref<C>) => ... y pásale el objeto al llamarlo."
   },
+  "E4213": { "mensaje": "'{tipo}' puede ser cualquier cosa: comprueba qué es antes de usarlo", "ayuda": "usa typeof, instanceof, Array.isArray(x), \"campo\" in x, o x as Tipo", "explicacion": "Un unknown (--unknown) guarda cualquier valor, pero no se sabe cuál. Tras if (typeof x === \"string\") es un string; tras Array.isArray(x), una lista; con x as T se comprueba al ejecutar. Para usarlo sin comprobar está any (--any)." },
   "E4300": { "nota": "E4300 · el valor es de solo lectura (readonly / const T&) y no se puede modificar a través de él" },
   "E4301": { "nota": "E4301 · un cast no puede cambiar si un valor es préstamo, owner o copia" },
   "E4401": { "nota": "E4401 · una función exportada no puede usar en su firma un tipo que el módulo no exporta; expórtalo también" },

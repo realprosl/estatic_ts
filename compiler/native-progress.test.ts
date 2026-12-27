@@ -96,7 +96,7 @@ test("native etsc verbose reports frontend and compiler failures without success
  let p=run([input,"--check","--verbose"]);assert.equal(p.status,1,p.stderr);assert.match(p.stderr,/✗ Analizando/);assert.doesNotMatch(p.stderr,/Compilación completada/);
  p=run(["build",source("bad-compiler",'print("hello");'),"--verbose","--cxx-flag","-this-flag-does-not-exist"]);
  assert.equal(p.status,1,p.stderr);assert.match(p.stderr,/✗ Compilando C\+\+/);assert.doesNotMatch(p.stderr,/Compilación completada/);
- assert.equal(run(["run","--unknown","--verbose"]).status,2);
+ assert.equal(run(["run","--no-existe","--verbose"]).status,2);
 });
 test("native etsc animates during real compiler work in a PTY",()=>{
  const input=source("animated",'print("animated");'),compiler=join(dir,"slow-cxx");

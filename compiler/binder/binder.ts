@@ -104,6 +104,7 @@ export class Binder {
   // "No existe 'x'" con una sugerencia del nombre visible más parecido.
   undeclared(scope: number, name: string): string {
     if (name == "super") return "E4506: 'super' solo se usa en los métodos y el constructor de una clase que extiende a otra";
+    if (name == "any" || name == "unknown") return "E2001: No existe '" + name + "' en este ámbito\nayuda: compila con --" + name + ", o pon \"compiler\": { \"" + name + "\": true } en estatic.config.json" + catalogArg("nombre", name) + catalogVariant("dinamico");
     let visible: string[] = []; let current: number = scope;
     while (current >= 0) {
       for (const symbol of this.result.scopes[current].symbols) if (!isBindingMember(this.result.symbols[symbol].kind)) visible.push(this.result.symbols[symbol].name);
@@ -401,7 +402,7 @@ export class Binder {
         // #223: el tipo del valor de un campo de literal se resuelve en el checker.
         if (name.startsWith("$valueof$")) { previous = ""; continue; }
         // #227/#228: tipos condicionales, infer y never se resuelven en el checker.
-        if (name == "$cond" || name == "$dcond" || name.startsWith("$infer$") || name == "never" || name == "$mapped" || name == "$key$" || name == "$tpl" || name == "$pred" || name == "$assert" || name.startsWith("$param$")) { previous = ""; continue; }
+        if (name == "$cond" || name == "$dcond" || name.startsWith("$infer$") || name == "never" || name == "$mapped" || name == "$key$" || name == "$tpl" || name == "$dict" || name == "$pred" || name == "$assert" || name.startsWith("$param$")) { previous = ""; continue; }
         if (previous == "[" && start >= 2) {
           const before: string = text.charAt(start - 2);
           // T[N] con N una constante es un array fijo; T[number], T[K] con K un tipo y
@@ -409,6 +410,8 @@ export class Binder {
           if (before != "" && before != "(" && before != "," && before != "[" && before != " " && name != "number" && name != "string" && name != "keyof" && this.lookup(this.result.files[module].nodeScopes[node], name, "value") >= 0) space = "value";
         }
         if (name == "readonly" || name == "keyof") { previous = ""; continue; }
+        // --any y --unknown: los resuelve el checker.
+        if (space == "type" && ((name == "any" && this.graph.modules[module].anyValues) || (name == "unknown" && this.graph.modules[module].unknownValues) || (name == "object" && (this.graph.modules[module].anyValues || this.graph.modules[module].unknownValues))) && this.lookup(this.result.files[module].nodeScopes[node], name, "type") < 0) { previous = ""; continue; }
         // `new Error(…)` construye el BaseError del prelude (Error es una interfaz).
         if (name == "Error" && space == "value" && firstName && this.lookup(this.result.files[module].nodeScopes[node], "Error", "value") < 0 && this.lookup(this.result.files[module].nodeScopes[node], "BaseError", "value") >= 0) name = "BaseError";
         // T | undefined (o null) se resuelve en el checker como Optional<T>.

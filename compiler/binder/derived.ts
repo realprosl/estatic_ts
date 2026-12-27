@@ -76,6 +76,8 @@ export class DerivedExpander {
       }
       return;
     }
+    // const { a, ...resto } = x con x dinámico: el resto también lo es.
+    if (kind == "Omit" && this.graph.modules[module].anyValues && (source == "any" || source.startsWith("$dict<"))) { ownNode(this.graph, module, id); this.graph.modules[module].cached.result.ast.nodes[id].kind = NodeKind.TypeAliasDeclaration; this.graph.modules[module].cached.result.ast.nodes[id].attributes.push(new AstAttribute(AttributeKind.Type, source)); return; }
     if (!this.shape(module, source)) { this.report(module, id, kind + "<" + source + ">: '" + source + "' tiene que ser una interfaz, una clase o un tipo objeto con nombre"); return; }
     const where: number = this.foundModule; const at: number = this.foundNode; let names: string[] = [];
     for (const edge of this.graph.modules[where].cached.result.ast.nodes[at].edges) if (edge.role == EdgeRole.Fields) {
@@ -451,6 +453,13 @@ export class DerivedExpander {
     if (!this.find(module, this.graph.modules[module].cached.result.ast.nodes[id].get(AttributeKind.DeclaredType))) return;
     const where: number = this.foundModule; const at: number = this.foundNode; this.expand(where, at);
     const source: string = this.graph.modules[module].cached.result.ast.nodes[id].get(AttributeKind.Underlying);
+    // De un objeto dinámico: una copia sin las claves del patrón (Pattern las guarda).
+    if (this.graph.modules[where].cached.result.ast.nodes[at].kind == NodeKind.TypeAliasDeclaration) {
+      const first: rc<ParserToken> = this.graph.modules[module].cached.result.ast.nodes[id].start; const last: rc<ParserToken> = this.graph.modules[module].cached.result.ast.nodes[id].end; const taken: string[] = this.graph.modules[where].cached.result.ast.nodes[at].get(AttributeKind.Underlying).split("#");
+      let whole: rc<AstNode> = new AstNode(NodeKind.IdentifierExpression, first, last); whole.attributes.push(new AstAttribute(AttributeKind.Name, source)); ownModule(this.graph, module); this.graph.modules[module].cached.result.ast.nodes.push(whole);
+      let spread: rc<AstNode> = new AstNode(NodeKind.SpreadElement, first, last); spread.edges.push(new AstEdge(EdgeRole.Expression, this.graph.modules[module].cached.result.ast.nodes.length - 1)); this.graph.modules[module].cached.result.ast.nodes.push(spread);
+      ownNode(this.graph, module, id); this.graph.modules[module].cached.result.ast.nodes[id].edges.push(new AstEdge(EdgeRole.Properties, this.graph.modules[module].cached.result.ast.nodes.length - 1)); this.graph.modules[module].cached.result.ast.nodes[id].attributes.push(new AstAttribute(AttributeKind.Pattern, taken[2])); return;
+    }
     let fields: string[] = []; for (const edge of this.graph.modules[where].cached.result.ast.nodes[at].edges) if (edge.role == EdgeRole.Fields) fields.push(this.graph.modules[where].cached.result.ast.nodes[edge.node].get(AttributeKind.Name));
     for (const name of fields) {
       const start: rc<ParserToken> = this.graph.modules[module].cached.result.ast.nodes[id].start; const end: rc<ParserToken> = this.graph.modules[module].cached.result.ast.nodes[id].end;

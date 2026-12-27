@@ -63,18 +63,12 @@ export class Lexer {
   }
   atEnd(): boolean { return this.byteOffset >= this.source.length; }
   identifierStart(c: string): boolean {
-    return c != "" && "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_$".includes(c, 0);
-  }
-  // ¿Empieza ahí una letra? Fuera de ASCII, cualquier carácter que no sea un signo o un espacio (año, ñ, 日本).
-  letterAt(ahead: number): boolean {
-    const c: string = this.peek(ahead); if (this.identifierStart(c)) return true; const at: number = this.byteOffset + ahead; if (c == "") return false; const lead: number = this.source.charCodeAt(at); if (lead < 194 || lead > 244) return false;
-    const size: number = lead < 224 ? 2 : lead < 240 ? 3 : 4; if (at + size > this.source.length) return false; let code: number = size == 2 ? lead - 192 : size == 3 ? lead - 224 : lead - 240;
-    for (let k: number = 1; k < size; k = k + 1) code = code * 64 + this.source.charCodeAt(at + k) - 128;
-    if (code < 192) return code == 170 || code == 181 || code == 186; if (code == 215 || code == 247) return false;
-    return !(code >= 8192 && code <= 8303) && !(code >= 8352 && code <= 11263) && !(code >= 12288 && code <= 12292) && !(code >= 12296 && code <= 12320) && !(code >= 65280 && code <= 65312) && !(code >= 57344 && code <= 63743) && code != 65279 && code < 126976;
+    return c != "" && isIdentifierStartCode(utf8CodePoint(c, 0));
   }
   digit(c: string): boolean { return c != "" && "0123456789".includes(c, 0); }
-  identifierPart(c: string): boolean { return this.identifierStart(c) || this.digit(c); }
+  identifierPart(c: string): boolean { return c != "" && isIdentifierPartCode(utf8CodePoint(c, 0)); }
+  atIdentifierStart(at: number): boolean { return at < this.source.length && isIdentifierStartCode(utf8CodePoint(this.source, at)); }
+  atIdentifierPart(at: number): boolean { return at < this.source.length && isIdentifierPartCode(utf8CodePoint(this.source, at)); }
   keywordKind(word: string): string {
     if (word == "number" || word == "string" || word == "boolean" || word == "void" || word == "type") return "type";
     const words: string[] = ["let", "const", "function", "interface", "class", "new", "return", "if", "else",
@@ -146,7 +140,7 @@ export class Lexer {
   }
   identifier(offset: number, line: number, column: number): void {
     const start: number = this.byteOffset;
-    while (this.letterAt(0) || this.digit(this.peek(0))) this.advance();
+    while (this.atIdentifierPart(this.byteOffset)) this.advance();
     const value: string = this.source.slice(start, this.byteOffset);
     this.emit(this.keywordKind(value), value, offset, line, column);
   }
@@ -173,7 +167,7 @@ export class Lexer {
       }
     }
     // #237: 123n es un literal bigint (solo enteros, sin punto ni exponente).
-    if (this.peek(0) == "n" && this.source.slice(start, this.byteOffset).indexOf(".", 0) < 0 && !this.identifierPart(this.peek(1))) {
+    if (this.peek(0) == "n" && this.source.slice(start, this.byteOffset).indexOf(".", 0) < 0 && !this.atIdentifierPart(this.byteOffset + 1)) {
       const text: string = this.source.slice(start, this.byteOffset); let exponent: boolean = false;
       if (!(text.startsWith("0x") || text.startsWith("0X"))) for (let at: number = 0; at < text.length; at = at + 1) if (text.charAt(at) == "e" || text.charAt(at) == "E") exponent = true;
       if (!exponent) this.advance();
@@ -210,7 +204,7 @@ export class Lexer {
     }
     if (this.peek(0) != "/") { this.error("Expresión regular sin cerrar", offset, line, column); return; }
     this.advance();
-    while (this.identifierPart(this.peek(0))) this.advance();
+    while (this.atIdentifierPart(this.byteOffset)) this.advance();
     this.emit("regex", this.source.slice(start, this.byteOffset), offset, line, column);
   }
   scanString(offset: number, line: number, column: number): void {
@@ -349,9 +343,9 @@ export class Lexer {
       if (!this.atEnd()) {
         const offset: number = this.offset; const line: number = this.line; const column: number = this.column;
         const c: string = this.peek(0);
-        if (this.letterAt(0)) this.identifier(offset, line, column);
+        if (this.atIdentifierStart(this.byteOffset)) this.identifier(offset, line, column);
         // #nombre, privado de una clase: el parser le pone el nombre de la clase (privateNames).
-        else if (c == "#" && this.letterAt(1)) { this.advance(); const from: number = this.byteOffset; while (this.letterAt(0) || this.digit(this.peek(0))) this.advance(); this.emit("identifier", "#" + this.source.slice(from, this.byteOffset), offset, line, column); }
+        else if (c == "#" && this.atIdentifierStart(this.byteOffset + 1)) { this.advance(); const from: number = this.byteOffset; while (this.atIdentifierPart(this.byteOffset)) this.advance(); this.emit("identifier", "#" + this.source.slice(from, this.byteOffset), offset, line, column); }
         else if (this.digit(c)) this.scanNumber(offset, line, column);
         else if (c == "\"" || c == "'") this.scanString(offset, line, column);
         else if (c == "`") this.scanTemplate(offset, line, column);
@@ -362,6 +356,52 @@ export class Lexer {
     this.emit("eof", "", this.offset, this.line, this.column);
     return new LexerResult(this.tokens, this.diagnostics);
   }
+}
+
+export function utf8Width(byte: number): number {
+  if (byte >= 240 && byte <= 244) return 4;
+  if (byte >= 224 && byte <= 239) return 3;
+  if (byte >= 194 && byte <= 223) return 2;
+  return 1;
+}
+export function utf8CodePoint(text: string, offset: number): number {
+  if (offset < 0 || offset >= text.length) return -1;
+  const b0: number = text.charCodeAt(offset);
+  if (b0 < 128) return b0;
+  if (b0 >= 194 && b0 <= 223 && offset + 1 < text.length) {
+    return (b0 - 192) * 64 + (text.charCodeAt(offset + 1) - 128);
+  }
+  if (b0 >= 224 && b0 <= 239 && offset + 2 < text.length) {
+    return (b0 - 224) * 4096 + (text.charCodeAt(offset + 1) - 128) * 64 + (text.charCodeAt(offset + 2) - 128);
+  }
+  if (b0 >= 240 && b0 <= 244 && offset + 3 < text.length) {
+    return (b0 - 240) * 262144 + (text.charCodeAt(offset + 1) - 128) * 4096
+      + (text.charCodeAt(offset + 2) - 128) * 64 + (text.charCodeAt(offset + 3) - 128);
+  }
+  return -1;
+}
+// #492: identificadores Unicode (ASCII + letras de los alfabetos habituales, sin símbolos ni emojis).
+export function isIdentifierStartCode(code: number): boolean {
+  if (code < 0) return false;
+  if (code < 128) return (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code == 95 || code == 36;
+  if (code == 170 || code == 181 || code == 186) return true;
+  if ((code >= 192 && code <= 214) || (code >= 216 && code <= 246) || (code >= 248 && code <= 705)) return true;
+  if ((code >= 710 && code <= 721) || (code >= 736 && code <= 740) || code == 748 || code == 750) return true;
+  if ((code >= 880 && code <= 884) || code == 886 || code == 887 || (code >= 891 && code <= 893) || code == 895 || code == 902 || (code >= 904 && code <= 906) || code == 908 || (code >= 910 && code <= 929) || (code >= 931 && code <= 1013) || (code >= 1015 && code <= 1153) || (code >= 1162 && code <= 1327)) return true;
+  if ((code >= 1329 && code <= 1366) || (code >= 1376 && code <= 1416) || (code >= 1488 && code <= 1514) || (code >= 1519 && code <= 1522)) return true;
+  if ((code >= 1568 && code <= 1610) || code == 1646 || code == 1647 || (code >= 1649 && code <= 1747) || code == 1749 || code == 1765 || code == 1766 || code == 1774 || code == 1775 || (code >= 1786 && code <= 1788) || code == 1791) return true;
+  if ((code >= 2308 && code <= 2361) || code == 2365 || code == 2384 || (code >= 2392 && code <= 2401) || (code >= 2417 && code <= 2432)) return true;
+  if ((code >= 7680 && code <= 7935) || (code >= 7936 && code <= 8124) || code == 8126 || (code >= 8130 && code <= 8140) || (code >= 8144 && code <= 8155) || (code >= 8160 && code <= 8172) || (code >= 8178 && code <= 8188)) return true;
+  if ((code >= 12293 && code <= 12295) || (code >= 12353 && code <= 12438) || (code >= 12445 && code <= 12447) || (code >= 12449 && code <= 12538) || (code >= 12540 && code <= 12543)) return true;
+  if ((code >= 13312 && code <= 19903) || (code >= 19968 && code <= 40959) || (code >= 44032 && code <= 55203) || (code >= 63744 && code <= 64255)) return true;
+  return false;
+}
+export function isIdentifierPartCode(code: number): boolean {
+  if (isIdentifierStartCode(code)) return true;
+  if (code >= 48 && code <= 57) return true;
+  if ((code >= 768 && code <= 879) || code == 8204 || code == 8205) return true;
+  if ((code >= 1632 && code <= 1641) || (code >= 1776 && code <= 1785) || (code >= 2406 && code <= 2415)) return true;
+  return false;
 }
 
 function hexValue(c: string): number {
