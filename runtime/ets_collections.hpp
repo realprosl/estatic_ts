@@ -658,7 +658,7 @@ template <typename S, typename F>
 inline void ets_array_source(const S& source, F&& visit) {
     std::size_t index = 0;
     if constexpr (std::is_same_v<S, std::string>) {
-        for (const char c : source) visit(std::string(1, c), index++);
+        for (std::size_t at = 0; at < source.size();) visit(string_next(source, at), index++);
     } else if constexpr (ets_is_vector<S>::value) {
         for (const auto& item : source) visit(item, index++);
     } else if constexpr (requires(S& running) { running.advance(); }) {

@@ -421,6 +421,7 @@ class NodeAdapter {
     // Date.now() suelto sigue siendo el del runtime; new Date(…) y Date como tipo son la clase de estatic:date.
     if (this.usesDate() && !this.declares("Date")) this.inject("estatic:date", ["default"], ["Date"], "default");
     if (exceptions) for (const name of ["URL", "URLSearchParams"]) if (this.uses(name) && !this.declares(name)) this.inject("node:url", [name], [name], "named");
+    if (exceptions && this.uses("fetch") && !this.declares("fetch")) this.inject(facade + "fetch", ["fetch"], ["fetch"], "named");
     if (this.uses("structuredClone") && !this.declares("structuredClone")) this.inject(facade + "clone", ["structuredClone"], ["structuredClone"], "named");
     if (this.uses("Buffer") && !this.declares("Buffer")) this.inject("node:buffer", ["Buffer"], ["Buffer"], "named");
   }

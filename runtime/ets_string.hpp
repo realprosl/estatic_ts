@@ -354,6 +354,11 @@ std::string inspect_value(InspectContext& ctx, const T& value, int depth) {
 
 // console.log de un objeto: `Dog { name: 'Toby' }` y `{ a: 1 }`, como Node. El código generado da los
 // campos (ets_fields), el nombre de la clase (ets_class) y qué campos son opcionales (ets_optional).
+// El carácter (punto de código) que empieza en at, que avanza hasta el siguiente: for (const c of texto).
+template <typename I> std::string string_next(const std::string& text, I& at) {
+    const auto from = static_cast<std::size_t>(at); const auto lead = static_cast<unsigned char>(text.at(from)); std::size_t size = lead < 0xC0 ? 1 : lead < 0xE0 ? 2 : lead < 0xF0 ? 3 : 4; size = std::min(size, text.size() - from);
+    at = static_cast<I>(from + size); return text.substr(from, size);
+}
 // Un Date de estatic:date guarda sus milisegundos en __date: se ve (y se escribe en JSON) como en Node.
 inline std::string date_text(double time) {
     if (time != time) return "Invalid Date";

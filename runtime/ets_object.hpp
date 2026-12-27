@@ -17,6 +17,9 @@ template <class T> concept HasFields = requires(const T& value) { value.ets_fiel
 // Los campos de un struct pueden venir envueltos (con .get()).
 template <class F> decltype(auto) field_value(const F& field) { if constexpr (requires { field.get(); }) return field.get(); else return (field); }
 
+// Un campo como V: igual, convertido o, si V es una unión, su alternativa.
+template <class V, class F> constexpr bool field_fits = std::is_convertible_v<F, V> || requires(const F& field) { V{decltype(V::data)(field)}; };
+template <class V, class F> V field_as(const F& field) { if constexpr (std::is_convertible_v<F, V>) return V(field); else return V{decltype(V::data)(field)}; }
 template <class R, class T> R object_keys(const T& value) {
     R out;
     if constexpr (HasEntries<T>) { for (auto& key : value.keys()) out.push_back(key); }
@@ -28,7 +31,7 @@ template <class R, class T> R object_values(const T& value) {
     if constexpr (HasEntries<T>) { for (auto& item : value.values()) out.push_back(item); }
     else {
         using V = typename R::value_type;
-        value.ets_fields([&](const char*, const auto& field) { if constexpr (std::is_convertible_v<decltype(field_value(field)), V>) out.push_back(V(field_value(field))); });
+        value.ets_fields([&](const char*, const auto& field) { using F = std::remove_cvref_t<decltype(field_value(field))>; if constexpr (field_fits<V, F>) out.push_back(field_as<V>(field_value(field))); });
     }
     return out;
 }
@@ -38,7 +41,7 @@ template <class R, class T> R object_entries(const T& value) {
     if constexpr (HasEntries<T>) { for (auto& entry : value.entries()) out.push_back(E(std::get<0>(entry), std::get<1>(entry))); }
     else {
         using V = std::remove_cvref_t<decltype(std::get<1>(std::declval<E>()))>;
-        value.ets_fields([&](const char* name, const auto& field) { if constexpr (std::is_convertible_v<decltype(field_value(field)), V>) out.push_back(E(std::string(name), V(field_value(field)))); });
+        value.ets_fields([&](const char* name, const auto& field) { using F = std::remove_cvref_t<decltype(field_value(field))>; if constexpr (field_fits<V, F>) out.push_back(E(std::string(name), field_as<V>(field_value(field)))); });
     }
     return out;
 }

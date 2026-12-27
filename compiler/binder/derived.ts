@@ -541,7 +541,7 @@ function mappedValue(value: string, name: string, required: boolean): string {
       while (start >= 0) { const code: number = result.charCodeAt(start); if (code == 62) depth = depth + 1; else if (code == 60) { depth = depth - 1; if (depth == 0) break; } start = start - 1; }
     }
     while (start > 0 && (wordChar(result.charCodeAt(start - 1)) || result.charCodeAt(start - 1) == 46)) start = start - 1;
-    result = result.slice(0, start) + (required ? "$fieldreq$" : "$fieldof$") + name + "$" + result.slice(start, at) + result.slice(at + 7, result.length);
+    result = result.slice(0, start) + (required && start == 0 && at + 7 == result.length ? "$fieldreq$" : "$fieldof$") + name + "$" + result.slice(start, at) + result.slice(at + 7, result.length);
   }
   return replaceWord(result, "$key$", "$lit:string=" + name);
 }
