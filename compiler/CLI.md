@@ -34,13 +34,16 @@ quién más toca el valor antes de declarar `constRef` a mano.
 `--ref-objects` comparte los objetos al asignarlos, como TypeScript; también con
 `"compiler": { "refObjects": true }` ([`docs/ref-objects.md`](../docs/ref-objects.md)).
 
-`--node` activa a la vez `--exceptions`, `--ref-objects`, `--infer-returns`, `--node-imports` e
-`--inheritance`, para compilar código de Node tal cual; también con `"compiler": { "node": true }`, y
+`--node` activa a la vez `--exceptions`, `--ref-objects`, `--infer-returns`, `--node-imports`,
+`--inheritance`, `--any` y `--unknown`, para compilar código de Node tal cual; también con `"compiler": { "node": true }`, y
 `etsc init --node` crea el proyecto así ([`docs/node.md`](../docs/node.md)). Con `"node": true`, un modo
 puesto a `false` queda quitado.
 
 `--inheritance` permite `class B extends A`; necesita `--ref-objects`. También con
 `"compiler": { "inheritance": true }` ([`docs/inheritance.md`](../docs/inheritance.md)).
+
+`--any` y `--unknown` permiten esos tipos: el primero se comprueba al ejecutar y el segundo, al compilar. También con
+`"compiler": { "any": true, "unknown": true }` ([`docs/any.md`](../docs/any.md)).
 
 `--exceptions` admite `throw`, `try`, `catch` y `finally`; también con
 `"compiler": { "exceptions": true }` ([Excepciones](../README.md#excepciones---exceptions)).

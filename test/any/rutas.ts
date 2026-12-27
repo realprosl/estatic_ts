@@ -1,0 +1,5 @@
+type Handler = (req: any, res: any, next: (err?: any) => void) => void;
+class App { private stack: { path: string; fn: Handler }[] = []; use(path: string | Handler, fn?: Handler) { if (typeof path === "function") this.stack.push({ path: "/", fn: path }); else this.stack.push({ path, fn: fn! }); return this; }
+  handle(req: any) { const res: any = { status: 200, headers: {} as Record<string, any>, body: undefined } as any; let i = 0; const next = (err?: any): void => { if (err) { res.status = 500; res.body = { error: err.message ?? err }; return; } const layer = this.stack[i++]; if (!layer) return; if (req.url.startsWith(layer.path)) layer.fn(req, res, next); else next(); }; next(); return res; } }
+const app = new App(); app.use((req, res, next) => { req.t = 1; res.headers["x"] = "y"; next(); }).use("/api", (req, res, next) => { if (!req.query?.id) return next(new Error("sin id")); res.body = { id: req.query.id, t: req.t }; }).use("/", (req, res) => { res.body = "raiz"; });
+for (const r of [{ url: "/api", query: { id: 5 } }, { url: "/api" }, { url: "/x" }]) { const out = app.handle(r); console.log(out.status, out.body, out.headers); }

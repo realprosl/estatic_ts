@@ -1,0 +1,11 @@
+const cache: Record<string, any> = {};
+cache["a"] = 1; cache.b = "x"; cache["c"] = [1, 2]; cache.c.push(3); cache.n = (cache.n ?? 0) + 1; cache.n++; cache.n += 5;
+console.log(cache, "a" in cache, "zz" in cache, cache.zz === undefined, cache.zz ?? "def", cache.a || 9, cache.b && 3, !cache.zz);
+const groups: Record<string, any[]> = {}; for (const w of ["uno", "dos", "un", "d"]) { const k = w[0]; (groups[k] ??= []).push(w); } console.log(groups);
+const e = Object.entries(cache).filter(([k, v]) => typeof v === "number").map(([k, v]) => k + "=" + v); console.log(e.join("&"));
+const o: any = { a: 1, ...cache, a2: 2, ["k" + 1]: true }; console.log(o, Object.values(o).length);
+const arr: any = [5, 3, 8]; const [x, y, ...z] = arr; console.log(x, y, z); console.log(Math.max(...arr), [...arr, 1], [0, ...arr].length);
+console.log(`t ${o.a} ${o.b} ${arr} ${o.nada}`, String(o), arr + "", o.a + 1, "1" + o.a, o.a - "1", o.a == "1", o.a === "1", o.a < 5, -o.a, typeof o.a, typeof o.nada);
+let v: any; console.log(v); v = 3; v = "s"; console.log(v.length, v.toUpperCase(), v.split(""), v.charCodeAt(0)); v = null; console.log(v?.x, v?.x.y.z, v ?? 1);
+const when: any = new Map<string, any>([["a", 1], ["b", { c: 2 }]]); console.log(when.get("b").c, when.size, when.has("z")); for (const [k, val] of when) console.log(k, val); when.forEach((val: any, k: any) => console.log(k, val));
+const st: any = new Set([1, 2, 2]); console.log(st.size, [...st], st.has(2)); st.add("x"); 

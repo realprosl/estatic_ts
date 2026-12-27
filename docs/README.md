@@ -9,6 +9,7 @@
 | [`closures.md`](./closures.md) | Capturas y escape |
 | [`memory-model.md`](./memory-model.md) | Préstamos, punteros, `rc` y `weak` |
 | [`inheritance.md`](./inheritance.md) | `--inheritance`: clases que extienden a otras |
+| [`any.md`](./any.md) | `--any` y `--unknown`: valores sin tipo conocido |
 | [`ref-objects.md`](./ref-objects.md) | `--ref-objects`: compartir objetos como TypeScript |
 | [`match-syntax.md`](./match-syntax.md) | `match` |
 | [`comptime.md`](./comptime.md) | Evaluación en compilación |

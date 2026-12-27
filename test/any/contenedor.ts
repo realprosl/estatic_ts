@@ -1,0 +1,9 @@
+class Container { private things = new Map<string, { make: (c: Container) => any; single: boolean; value?: any }>(); register(k: string, make: (c: Container) => any, single = true) { this.things.set(k, { make, single }); return this; } get<T = any>(k: string): T { const t = this.things.get(k); if (!t) throw new Error("no " + k); if (!t.single) return t.make(this); if (t.value === undefined) t.value = t.make(this); return t.value; } }
+class Db { constructor(public url: string) {} query(q: string) { return [this.url, q]; } }
+const c = new Container().register("cfg", () => ({ url: "db://x" })).register("db", c => new Db(c.get("cfg").url)); console.log(c.get("db").query("select"), c.get("db") === c.get("db")); const d = c.get<Db>("db"); console.log(d.url, d instanceof Db); try { c.get("zz"); } catch (e) { console.log((e as Error).message); }
+const pipe = (...fns: any[]) => (x: any) => fns.reduce((v, f) => f(v), x); console.log(pipe((x: number) => x + 1, (x: number) => `n${x}`, (s: string) => s.length)(9));
+function group(xs: any[], key: string | ((x: any) => any)): Record<string, any[]> { const out: Record<string, any[]> = {}; for (const x of xs) { const k = typeof key === "string" ? x[key] : key(x); if (!out[k]) out[k] = []; out[k].push(x); } return out; }
+console.log(group([{ t: "a", n: 1 }, { t: "b", n: 2 }, { t: "a", n: 3 }], "t"), group([1, 2, 3], x => x % 2 ? "odd" : "even"));
+const table: any[][] = [[1, "a"], [2, "b"]]; for (const [n, s] of table) console.log(n * 2, s); console.log(table.map(r => r.join(":")).join(";"), 1);
+let n: any = 1; while (n < 100) n *= 3; console.log(n, n % 7, n ** 2, n & 7, n >> 1, ~n, n | 0); n = "5"; console.log(n * 1 + 1, n + 1, n - 1, +n); n ||= 4; n &&= n + 1; n ??= 0; console.log(n);
+const t: any = true; console.log(t ? "s" : "n", t && "x", t || "y", !t, t == 1, t === 1, null == (undefined as any));
