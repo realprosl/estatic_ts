@@ -288,6 +288,7 @@ export class Lexer {
         } else this.advance();
       } else if (c == "\"" || c == "'") {
         if (!this.templateString()) { this.templateFailure("Cadena sin cerrar en interpolación", offset, line, column); return; }
+      } else if (c == "\\") { this.advance(); if (!this.atEnd()) this.advance(); // en una expresión regular: /\//
       } else if (c == "/" && next == "/") {
         while (!this.atEnd() && this.peek(0) != "\n") this.advance();
       } else if (c == "/" && next == "*") {
