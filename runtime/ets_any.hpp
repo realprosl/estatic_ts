@@ -439,7 +439,7 @@ inline std::string any_text(const Any& value) {
         default: break;
     }
     if (value.type->members) { const AnyClass& own = value.type->members(); if (const AnyMethod* method = own.method("toString")) return any_text(method->call(value, nullptr, 0)); if (own.error) { const std::string name = any_text(any_get(value, "name")), message = any_text(any_get(value, "message")); return message.empty() ? name : name + ": " + message; } }
-    else if (const Any made = any_get(value, "toString"); made.tag() == Tag::Function) return any_text(any_invoke(made, nullptr, 0));
+    else if (const Any made = any_get(value, "toString"); made.tag() == Tag::Function && made.type != &bound_type) return any_text(any_invoke(made, nullptr, 0));
     return "[object Object]";
 }
 inline double any_number(const Any& value) {
@@ -449,7 +449,7 @@ inline double any_number(const Any& value) {
 inline double any_as_number(const Any& value) { return value.tag() == Tag::BigInt ? to_number(value.big().toString()) : any_number(value); }
 inline Any any_primitive(const Any& value) {
     if (value.tag() < Tag::Array) return value;
-    if (value.tag() == Tag::Object) { if (value.type->members) { if (const AnyMethod* method = value.type->members().method("valueOf")) { Any out = method->call(value, nullptr, 0); if (out.tag() < Tag::Array) return out; } } else if (const Any made = any_get(value, "valueOf"); made.tag() == Tag::Function) { Any out = any_invoke(made, nullptr, 0); if (out.tag() < Tag::Array) return out; } }
+    if (value.tag() == Tag::Object) { if (value.type->members) { if (const AnyMethod* method = value.type->members().method("valueOf")) { Any out = method->call(value, nullptr, 0); if (out.tag() < Tag::Array) return out; } } else if (const Any made = any_get(value, "valueOf"); made.tag() == Tag::Function && made.type != &bound_type) { Any out = any_invoke(made, nullptr, 0); if (out.tag() < Tag::Array) return out; } }
     return Any(any_text(value));
 }
 inline bool any_loose(const Any& a, const Any& b) {  // ==
