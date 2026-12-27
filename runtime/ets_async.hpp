@@ -90,11 +90,46 @@ struct TaskFailure {
     void rethrow() { handled = true; if (failure) std::rethrow_exception(failure); }
     void abandon() noexcept { if (failure && !handled) std::rethrow_exception(failure); }
 };
-#define ETS_TASK_FAILURE : TaskFailure
+#define ETS_TASK_FAILURE : PooledFrame, TaskFailure
 #else
 #define ETS_MAY_THROW noexcept
 #define ETS_LOOP_NOEXCEPT false
-#define ETS_TASK_FAILURE
+#define ETS_TASK_FAILURE : PooledFrame
+#endif
+
+// Memoria de los marcos de corrutina. Cada llamada async crea uno y lo suelta enseguida: se guardan
+// unos pocos por tamaño y por hilo, en vez de pasar por malloc cada vez.
+class FramePool {
+    static constexpr std::size_t step = 64, sizes = 16, kept = 64;
+    struct Free { Free* next; };
+    struct Lists { Free* head[sizes] = {}; std::size_t count[sizes] = {}; 
+        // Al cerrar el hilo, lo que se suelte después va directo a operator delete.
+        ~Lists() { for (std::size_t at = 0; at < sizes; ++at) { while (head[at]) ::operator delete(std::exchange(head[at], head[at]->next)); count[at] = kept; } }
+    };
+    static Lists& lists() { static thread_local Lists own; return own; }
+public:
+    static void* take(std::size_t size) {
+        const std::size_t at = (size + step - 1) / step - 1;
+        if (at >= sizes) return ::operator new(size);
+        Lists& own = lists();
+        if (Free* found = own.head[at]) { own.head[at] = found->next; --own.count[at]; return found; }
+        return ::operator new((at + 1) * step);
+    }
+    static void give(void* frame, std::size_t size) noexcept {
+        const std::size_t at = (size + step - 1) / step - 1;
+        Lists& own = lists();
+        if (at >= sizes || own.count[at] >= kept) { ::operator delete(frame); return; }
+        own.head[at] = new (frame) Free{own.head[at]}; ++own.count[at];
+    }
+};
+// Con AddressSanitizer no: así ve cada marco por separado.
+#if defined(__SANITIZE_ADDRESS__)
+struct PooledFrame {};
+#else
+struct PooledFrame {
+    static void* operator new(std::size_t size) { return FramePool::take(size); }
+    static void operator delete(void* frame, std::size_t size) noexcept { FramePool::give(frame, size); }
+};
 #endif
 
 struct FinalAwaiter {
