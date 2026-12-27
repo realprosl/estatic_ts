@@ -72,7 +72,7 @@ function cleanPath(path: string): string {
 export class URL {
   protocol: string; username: string; password: string; hostname: string; port: string; pathname: string; hash: string; query: string; searchParams: URLSearchParams; plain: boolean;
   constructor(input: string, base: string = "") {
-    this.protocol = ""; this.username = ""; this.password = ""; this.hostname = ""; this.port = ""; this.pathname = ""; this.hash = ""; this.query = ""; this.plain = false;
+    this.protocol = ""; this.username = ""; this.password = ""; this.hostname = ""; this.port = ""; this.pathname = ""; this.hash = ""; this.query = ""; this.plain = false; this.searchParams = new URLSearchParams("");
     let text: string = input.trim(); const mark: number = text.indexOf("#"); if (mark >= 0) { const tail: string = text.slice(mark + 1); this.hash = tail == "" ? "" : "#" + urlEncode(tail, "\"<>`"); text = text.slice(0, mark); }
     const ask: number = text.indexOf("?"); let asked: boolean = false; if (ask >= 0) { asked = true; const tail: string = text.slice(ask + 1); this.query = tail == "" ? "" : "?" + urlEncode(tail, "\"<>#'"); text = text.slice(0, ask); }
     const scheme: string = schemeOf(text);
