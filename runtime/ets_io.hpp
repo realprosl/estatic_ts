@@ -13,8 +13,10 @@
 #include <cmath>
 #include <cstdio>
 #include <iostream>
+#include <limits>
 #include <sstream>
 #include <string>
+#include <type_traits>
 #include <vector>
 #include "runtime/ets_core.hpp"
 
@@ -99,8 +101,16 @@ struct ets_math {
     static double abs(const double value) noexcept { return std::fabs(value); }
     static double sqrt(const double value) noexcept { return std::sqrt(value); }
     static double pow(const double base, const double exponent) noexcept { return std::pow(base, exponent); }
-    static double min(const double left, const double right) noexcept { return left < right ? left : right; }
-    static double max(const double left, const double right) noexcept { return left > right ? left : right; }
+    // Como en JavaScript: NaN si alguno lo es, y -0 es menor que 0.
+    static double min(const double left, const double right) noexcept { return left < right || left != left || (left == right && std::signbit(left)) ? left : right; }
+    static double max(const double left, const double right) noexcept { return left > right || left != left || (left == right && std::signbit(right)) ? left : right; }
+    // Cualquier número de argumentos, y listas (Math.max(0, ...xs)); sin ninguno, -Infinity e Infinity.
+    template <typename... Values> static double min(const Values&... values) { double result = std::numeric_limits<double>::infinity(); (each(values, [&](double value) { result = min(result, value); }), ...); return result; }
+    template <typename... Values> static double max(const Values&... values) { double result = -std::numeric_limits<double>::infinity(); (each(values, [&](double value) { result = max(result, value); }), ...); return result; }
+    template <typename T, typename F> static void each(const T& value, F&& take) {
+        if constexpr (std::is_arithmetic_v<T>) take(static_cast<double>(value));
+        else for (const auto& item : value) take(static_cast<double>(item));
+    }
     // V30.22.2: `random()` devuelve un double en [0, 1). Usa el Mersenne
     // Twister via <random> para mejor calidad que `std::rand()`.
     static double random() noexcept;  // en ets_io.cpp (<random> fuera de la cabecera, #377)

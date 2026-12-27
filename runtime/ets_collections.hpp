@@ -48,6 +48,8 @@ inline decltype(auto) ets_call_fold(F& f, const A& acc, const T& item, std::size
     else return f(acc, item);
 }
 
+// El callback puede cambiar el array por otra referencia (rc, una closure que lo comparte). Como en
+// JavaScript, se visitan las posiciones que había al empezar y siguen existiendo.
 // `ets_filter_vec<T>(src, pred)` — versión plantilla que acepta cualquier
 // callable compatible con `bool(const T&)` (incluye lambdas `[=](const T&) -> bool`).
 // Evita la sobrecarga de `std::function` cuando el caller pasa una lambda
@@ -57,8 +59,8 @@ template <typename T, typename Pred>
 inline std::vector<T> ets_filter_vec(const std::vector<T>& src, Pred&& pred) {
     std::vector<T> out;
     out.reserve(src.size());
-    for (std::size_t i = 0; i < src.size(); ++i) {
-        if (ets_call_item(pred, src[i], i)) out.push_back(src[i]);
+    for (std::size_t i = 0, n = src.size(); i < n && i < src.size(); ++i) {
+        if (ets_call_item(pred, src[i], i) && i < src.size()) out.push_back(src[i]);
     }
     return out;
 }
@@ -77,7 +79,7 @@ template <typename T, typename U, typename F>
 inline std::vector<U> ets_map_vec(const std::vector<T>& src, F&& f) {
     std::vector<U> out;
     out.reserve(src.size());
-    for (std::size_t i = 0; i < src.size(); ++i) {
+    for (std::size_t i = 0, n = src.size(); i < n && i < src.size(); ++i) {
         out.push_back(ets_call_item(f, src[i], i));
     }
     return out;
@@ -95,7 +97,7 @@ inline std::vector<U> ets_map_vec(const std::vector<T>& src, const std::function
 template <typename U, typename T, typename Op>
 inline U ets_reduce(U init, const std::vector<T>& src, Op&& op) {
     U acc = init;
-    for (std::size_t i = 0; i < src.size(); ++i) {
+    for (std::size_t i = 0, n = src.size(); i < n && i < src.size(); ++i) {
         acc = ets_call_fold(op, acc, src[i], i);
     }
     return acc;
@@ -112,20 +114,20 @@ template <typename T, typename Op>
 inline T ets_reduce_first(const std::vector<T>& src, Op&& op) {
     if (src.empty()) ets_reduce_empty();
     T acc = src[0];
-    for (std::size_t i = 1; i < src.size(); ++i) acc = ets_call_fold(op, acc, src[i], i);
+    for (std::size_t i = 1, n = src.size(); i < n && i < src.size(); ++i) acc = ets_call_fold(op, acc, src[i], i);
     return acc;
 }
 template <typename U, typename T, typename Op>
 inline U ets_reduce_right(U init, const std::vector<T>& src, Op&& op) {
     U acc = init;
-    for (std::size_t i = src.size(); i-- > 0;) acc = ets_call_fold(op, acc, src[i], i);
+    for (std::size_t i = src.size(); i-- > 0;) if (i < src.size()) acc = ets_call_fold(op, acc, src[i], i);
     return acc;
 }
 template <typename T, typename Op>
 inline T ets_reduce_right_first(const std::vector<T>& src, Op&& op) {
     if (src.empty()) ets_reduce_empty();
     T acc = src.back();
-    for (std::size_t i = src.size() - 1; i-- > 0;) acc = ets_call_fold(op, acc, src[i], i);
+    for (std::size_t i = src.size() - 1; i-- > 0;) if (i < src.size()) acc = ets_call_fold(op, acc, src[i], i);
     return acc;
 }
 
@@ -140,7 +142,7 @@ inline U ets_reduce(U init, const std::vector<T>& src, const std::function<U(con
 // sin producir resultado. Equivalente a `for (auto& item : src) fn(item)`.
 template <typename T, typename F>
 inline void ets_for_each_vec(const std::vector<T>& src, F&& fn) {
-    for (std::size_t i = 0; i < src.size(); ++i) ets_call_item(fn, src[i], i);
+    for (std::size_t i = 0, n = src.size(); i < n && i < src.size(); ++i) ets_call_item(fn, src[i], i);
 }
 
 // Booleano guardado como { bool value } (ets::ir::Boolean evita vector<bool>).
@@ -163,31 +165,31 @@ template <typename T> inline ets::Optional<ets_element_t<T>> ets_some_element(T 
 // discrimina con `?.`, `match` o `value()` (que aborta si vacío).
 template <typename T, typename Pred>
 inline ets::Optional<ets_element_t<T>> ets_find_vec(const std::vector<T>& src, Pred&& pred) {
-    for (std::size_t i = 0; i < src.size(); ++i) if (ets_call_item(pred, src[i], i)) return ets_some_element<T>(src[i]);
+    for (std::size_t i = 0, n = src.size(); i < n && i < src.size(); ++i) if (ets_call_item(pred, src[i], i) && i < src.size()) return ets_some_element<T>(src[i]);
     return ets::Optional<ets_element_t<T>>::none();
 }
 
 // findIndex / findLast / findLastIndex: como find, con -1 si no hay ninguno.
 template <typename T, typename Pred>
 inline double ets_find_index_vec(const std::vector<T>& src, Pred&& pred) {
-    for (std::size_t i = 0; i < src.size(); ++i) if (ets_call_item(pred, src[i], i)) return static_cast<double>(i);
+    for (std::size_t i = 0, n = src.size(); i < n && i < src.size(); ++i) if (ets_call_item(pred, src[i], i)) return static_cast<double>(i);
     return -1.0;
 }
 template <typename T, typename Pred>
 inline ets::Optional<ets_element_t<T>> ets_find_last_vec(const std::vector<T>& src, Pred&& pred) {
-    for (std::size_t i = src.size(); i-- > 0;) if (ets_call_item(pred, src[i], i)) return ets_some_element<T>(src[i]);
+    for (std::size_t i = src.size(); i-- > 0;) if (i < src.size()) if (ets_call_item(pred, src[i], i) && i < src.size()) return ets_some_element<T>(src[i]);
     return ets::Optional<ets_element_t<T>>::none();
 }
 template <typename T, typename Pred>
 inline double ets_find_last_index_vec(const std::vector<T>& src, Pred&& pred) {
-    for (std::size_t i = src.size(); i-- > 0;) if (ets_call_item(pred, src[i], i)) return static_cast<double>(i);
+    for (std::size_t i = src.size(); i-- > 0;) if (i < src.size()) if (ets_call_item(pred, src[i], i)) return static_cast<double>(i);
     return -1.0;
 }
 
 // V11: `ets_some_vec<T>(src, pred)` — true si AL MENOS UN elemento cumple `pred`.
 template <typename T, typename Pred>
 inline bool ets_some_vec(const std::vector<T>& src, Pred&& pred) {
-    for (std::size_t i = 0; i < src.size(); ++i) if (ets_call_item(pred, src[i], i)) return true;
+    for (std::size_t i = 0, n = src.size(); i < n && i < src.size(); ++i) if (ets_call_item(pred, src[i], i)) return true;
     return false;
 }
 
@@ -195,7 +197,7 @@ inline bool ets_some_vec(const std::vector<T>& src, Pred&& pred) {
 // (Vacío → true, convención JS.)
 template <typename T, typename Pred>
 inline bool ets_every_vec(const std::vector<T>& src, Pred&& pred) {
-    for (std::size_t i = 0; i < src.size(); ++i) if (!ets_call_item(pred, src[i], i)) return false;
+    for (std::size_t i = 0, n = src.size(); i < n && i < src.size(); ++i) if (!ets_call_item(pred, src[i], i)) return false;
     return true;
 }
 
@@ -325,7 +327,10 @@ void merge_sort_values(T* data, T* scratch, std::size_t n, bool toScratch, Less&
 }  // namespace ets_sort_detail
 
 template <typename T, typename Cmp>
-inline std::vector<T>& ets_sort_vec(std::vector<T>& src, Cmp&& cmp) {
+inline std::vector<T>& ets_sort_vec(std::vector<T>& target, Cmp&& cmp) {
+    // Se ordena aparte: si el comparador toca el array, no se mueve nada bajo los pies.
+    std::vector<T> src = std::move(target);
+    target.clear();
     auto less = [&cmp](const T& a, const T& b) -> bool {
         if constexpr (std::is_same_v<std::invoke_result_t<Cmp&, const T&, const T&>, bool>) {
             return cmp(a, b);
@@ -346,7 +351,8 @@ inline std::vector<T>& ets_sort_vec(std::vector<T>& src, Cmp&& cmp) {
         if (n > 16) buf.reserve(n / 2);
         ets_sort_detail::merge_sort(src, 0, n, buf, less);
     }
-    return src;
+    target = std::move(src);
+    return target;
 }
 
 // V14: `ets_flat_map_vec<T, U>(src, f)` — aplica `f` (que devuelve vector)
@@ -354,7 +360,7 @@ inline std::vector<T>& ets_sort_vec(std::vector<T>& src, Cmp&& cmp) {
 template <typename T, typename U, typename F>
 inline std::vector<U> ets_flat_map_vec(const std::vector<T>& src, F&& f) {
     std::vector<U> out;
-    for (std::size_t i = 0; i < src.size(); ++i) {
+    for (std::size_t i = 0, n = src.size(); i < n && i < src.size(); ++i) {
         auto inner = ets_call_item(f, src[i], i);
         for (auto& v : inner) out.push_back(std::move(v));
     }
@@ -453,6 +459,13 @@ inline ets::Optional<ets_element_t<T>> ets_at_vec(const std::vector<T>& vec, dou
     return ets_some_element<T>(vec[static_cast<std::size_t>(index)]);
 }
 
+// xs?.[i]: el elemento en i, o undefined si no hay.
+template <typename T>
+inline ets::Optional<ets_element_t<T>> ets_item_vec(const std::vector<T>& vec, double index) {
+    if (!(index >= 0) || index >= static_cast<double>(vec.size()) || index != std::trunc(index)) return ets::Optional<ets_element_t<T>>::none();
+    return ets_some_element<T>(vec[static_cast<std::size_t>(index)]);
+}
+
 // indexOf(x, from?) / lastIndexOf(x, from?) / includes(x, from?).
 template <typename T>
 inline double ets_index_of_vec(const std::vector<T>& vec, const T& value, double from = 0) {
@@ -475,16 +488,22 @@ inline bool ets_includes_from_vec(const std::vector<T>& vec, const T& value, dou
 }
 
 // push(...items) / unshift(...items): devuelven la nueva longitud.
+// push(a, ...lista): la lista se copia antes, por si es la misma (xs.push(...xs)).
+template <typename T, typename Item>
+inline void ets_append_vec(std::vector<T>& vec, Item&& item) {
+    if constexpr (std::is_same_v<std::remove_cvref_t<Item>, std::vector<T>>) { std::vector<T> added(std::forward<Item>(item)); vec.insert(vec.end(), std::make_move_iterator(added.begin()), std::make_move_iterator(added.end())); }
+    else vec.push_back(std::forward<Item>(item));
+}
 template <typename T, typename... Items>
 inline double ets_push_all_vec(std::vector<T>& vec, Items&&... items) {
-    (vec.push_back(std::forward<Items>(items)), ...);
+    (ets_append_vec<T>(vec, std::forward<Items>(items)), ...);
     return static_cast<double>(vec.size());
 }
 template <typename T, typename... Items>
 inline double ets_unshift_vec(std::vector<T>& vec, Items&&... items) {
     std::vector<T> front;
     front.reserve(sizeof...(items));
-    (front.push_back(std::forward<Items>(items)), ...);
+    (ets_append_vec<T>(front, std::forward<Items>(items)), ...);
     vec.insert(vec.begin(), std::make_move_iterator(front.begin()), std::make_move_iterator(front.end()));
     return static_cast<double>(vec.size());
 }
@@ -642,6 +661,8 @@ inline void ets_array_source(const S& source, F&& visit) {
         for (const char c : source) visit(std::string(1, c), index++);
     } else if constexpr (ets_is_vector<S>::value) {
         for (const auto& item : source) visit(item, index++);
+    } else if constexpr (requires(S& running) { running.advance(); }) {
+        for (S running = source; running.advance();) visit(running.value(), index++); // un generador
     } else if constexpr (requires { source.data().begin()->second; }) {
         for (const auto& pair : source.data()) visit(std::make_tuple(pair.first, pair.second), index++);
     } else {
@@ -651,7 +672,12 @@ inline void ets_array_source(const S& source, F&& visit) {
 template <typename R, typename S>
 inline R ets_array_from(const S& source) {
     R out;
-    ets_array_source(source, [&](const auto& item, std::size_t) { out.push_back(item); });
+    ets_array_source(source, [&](const auto& item, std::size_t) {
+        using E = typename R::value_type;
+        // Con --ref-objects, los pares de un Map son arrays nuevos y compartidos.
+        if constexpr (requires { out.push_back(item); }) out.push_back(item);
+        else out.push_back(E::make(item));
+    });
     return out;
 }
 template <typename R, typename S, typename F>
@@ -668,7 +694,7 @@ template <typename T>
 inline void ets_join_item(std::string& out, const T& item) {
     if constexpr (std::is_same_v<T, std::string>) out += item;
     else if constexpr (ets_boxed_bool<T>::value) out += item.value ? "true" : "false";
-    else if constexpr (std::is_arithmetic_v<T>) { std::ostringstream text; ets::display(text, item); out += text.str(); }
+    else if constexpr (std::is_arithmetic_v<T>) { std::ostringstream text; ets::display(text, item == 0 ? T{} : item); out += text.str(); }
     else if constexpr (requires { item.isPresent(); item.value(); }) { if (item.isPresent()) ets_join_item(out, item.value()); }
     else if constexpr (requires { std::declval<std::ostream&>() << item; }) { std::ostringstream text; text << item; out += text.str(); }
     else out += "[object Object]";

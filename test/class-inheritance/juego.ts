@@ -1,0 +1,10 @@
+// Clase padre que no conoce a sus hijas, colas de trabajo y recursión entre redefinidos.
+class Vec { constructor(public x: number, public y: number) {} plus(o: Vec): Vec { return new Vec(this.x + o.x, this.y + o.y); } toString(): string { return `(${this.x},${this.y})`; } }
+class Ent { pos: Vec = new Vec(0, 0); alive: boolean = true; private static seq: number = 0; readonly id: number = ++Ent.seq; parent?: Ent; kids: Ent[] = [];
+  tick(w: World): void { for (const k of this.kids) k.tick(w); } hit(n: number): void { if (n > 0) { this.alive = false; if (this.parent) this.parent.kidDied(this); } } kidDied(k: Ent): void { this.kids = this.kids.filter((x) => x !== k); } spawn(k: Ent): this { k.parent = this; this.kids.push(k); return this; } name(): string { return "ent" + this.id; } }
+class Mob extends Ent { hp: number; constructor(hp: number, protected speed: Vec = new Vec(1, 0)) { super(); this.hp = hp; } tick(w: World): void { super.tick(w); this.pos = this.pos.plus(this.speed); w.log(this); } hit(n: number): void { this.hp -= n; if (this.hp <= 0) super.hit(n); } }
+class Boss extends Mob { private shield: number = 2; constructor() { super(3, new Vec(0, 2)); } hit(n: number): void { if (this.shield > 0) { this.shield--; return; } super.hit(n * 2); } kidDied(k: Ent): void { super.kidDied(k); this.hp++; } name(): string { return "BOSS/" + super.name(); } }
+class World { lines: string[] = []; log(e: Ent): void { this.lines.push(e.name() + String(e.pos.x) + "/" + String(e.pos.y)); } }
+const w = new World(); const boss = new Boss(); const m = new Mob(1); const root = new Ent().spawn(boss.spawn(m).spawn(new Mob(5))); root.tick(w); m.hit(1); root.tick(w); for (let i = 0; i < 4; i++) boss.hit(1); root.tick(w);
+console.log(w.lines, boss.hp, boss.alive, root.kids.length, m.parent === boss);
+const q: Ent[] = [root]; let seen = ""; while (q.length > 0) { const e = q.shift()!; seen += e.name() + (e instanceof Mob ? "!" + e.hp : "") + " "; for (const k of e.kids) q.push(k); } console.log(seen);

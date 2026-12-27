@@ -103,6 +103,21 @@ class OrderedTable {
 protected:
     std::vector<std::optional<Entry>> entries_;
     std::size_t holes_ = 0;
+    // Recorridos en curso (forEach): mientras haya alguno, las entradas no cambian de posición.
+    struct Visits {
+        std::uint32_t count = 0;
+        std::uint32_t clears = 0;
+        Visits() = default;
+        Visits(const Visits&) {}  // una copia no está siendo recorrida
+        Visits& operator=(const Visits&) { return *this; }
+    };
+    mutable Visits visiting_;
+    // El callback puede añadir o borrar entradas por otra referencia: se va por posición y las
+    // nuevas también se visitan, como en JavaScript.
+    template <typename F> void visit(F&& fn) const {
+        struct Guard { std::uint32_t& count; explicit Guard(std::uint32_t& c) : count(c) { ++count; } ~Guard() { --count; } } guard(visiting_.count);
+        for (std::size_t at = 0; at < entries_.size(); ++at) if (entries_[at]) fn(*entries_[at]);
+    }
     static const Key& key(const Entry& entry) {
         if constexpr (std::is_same_v<Key, Entry>) return entry; else return entry.first;
     }
@@ -132,7 +147,7 @@ protected:
         return nullptr;
     }
     void compact() {
-        if (holes_ == 0) return;
+        if (holes_ == 0 || visiting_.count > 0) return;
         std::vector<std::optional<Entry>> next;
         next.reserve(size());
         // moved[viejo] = posición nueva: el índice se corrige sin rehacer hashes.
@@ -174,10 +189,24 @@ public:
     bool has(const Key& value) const { return lookup(value) != nullptr; }
     bool removeKey(const Key& value) { return erase(value); }
     std::size_t size() const { return entries_.size() - holes_; }
-    void clear() { entries_.clear(); index_.clear(); holes_ = 0; }
+    void clear() { entries_.clear(); index_.clear(); holes_ = 0; ++visiting_.clears; }
+    std::uint32_t clears() const { return visiting_.clears; }
     LiveEntries<Entry> data() const { return LiveEntries<Entry>(entries_); }
+    // Recorrido por hueco (--ref-objects): mientras hay uno, las entradas no cambian de sitio.
+    void pin() const { ++visiting_.count; }
+    void unpin() const { --visiting_.count; }
+    bool seek(std::size_t& at) const { while (at < entries_.size() && !entries_[at]) ++at; return at < entries_.size(); }
+    const Entry& slot(std::size_t at) const { return *entries_[at]; }
+    // La primera entrada viva, o nullptr. No compacta: m.keys().next() y borrarla sigue siendo barato.
+    const Entry* firstEntry() const { for (const auto& entry : entries_) if (entry) return &*entry; return nullptr; }
     // Entrada viva número `position` (para for...of por posición).
-    const Entry& entryAt(std::size_t position) const { const_cast<OrderedTable*>(this)->compact(); return *entries_[position]; }
+    const Entry& entryAt(std::size_t position) const {
+        const_cast<OrderedTable*>(this)->compact();
+        if (holes_ == 0) return *entries_[position];
+        std::size_t at = 0;  // dentro de un forEach del mismo Map no se compacta
+        while (!entries_[at] || position-- > 0) ++at;
+        return *entries_[at];
+    }
 };
 
 template <typename K, typename V>
@@ -203,15 +232,18 @@ public:
         for (const auto& entry : source) result.set(std::get<0>(entry), std::get<1>(entry));
         return result;
     }
+    // Un Record escrito como { … }: igual que un Map, pero se imprime como un objeto.
+    bool record = false;
+    template <typename Source> static Map object(const Source& source) { Map result = from(source); result.record = true; return result; }
     std::vector<K> keys() const { std::vector<K> out; out.reserve(this->size()); for (const auto& e : this->data()) out.push_back(e.first); return out; }
     std::vector<V> values() const { std::vector<V> out; out.reserve(this->size()); for (const auto& e : this->data()) out.push_back(e.second); return out; }
     std::vector<std::tuple<K, V>> entries() const { std::vector<std::tuple<K, V>> out; out.reserve(this->size()); for (const auto& e : this->data()) out.emplace_back(e.first, e.second); return out; }
     template <typename F>
     void forEach(F&& fn) const {
-        for (const auto& entry : this->entries_) if (entry) {
-            if constexpr (std::is_invocable_v<F&, const V&, const K&>) fn(entry->second, entry->first);
-            else fn(entry->second);
-        }
+        this->visit([&](const std::pair<K, V>& entry) {
+            if constexpr (std::is_invocable_v<F&, const V&, const K&>) fn(entry.second, entry.first);
+            else fn(entry.second);
+        });
     }
 };
 
@@ -231,10 +263,10 @@ public:
     std::vector<std::tuple<T, T>> entries() const { std::vector<std::tuple<T, T>> out; out.reserve(this->size()); for (const auto& e : this->data()) out.emplace_back(e, e); return out; }
     template <typename F>
     void forEach(F&& fn) const {
-        for (const auto& entry : this->entries_) if (entry) {
-            if constexpr (std::is_invocable_v<F&, const T&, const T&>) fn(*entry, *entry);
-            else fn(*entry);
-        }
+        this->visit([&](const T& entry) {
+            if constexpr (std::is_invocable_v<F&, const T&, const T&>) fn(entry, entry);
+            else fn(entry);
+        });
     }
 };
 

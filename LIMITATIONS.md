@@ -13,13 +13,16 @@ El uso de cada característica está en [`README.md`](./README.md).
   `boolean`, `void`, `symbol`, literales, uniones, intersecciones, genéricos con
   restricciones y packs, `keyof`, `typeof`, acceso indexado, condicionales,
   `infer`, mapped, plantillas, tipos de utilidad, `satisfies`, `as`.
-- **Valores ausentes**: `T | undefined`, `?.`, `??`.
+- **Valores ausentes**: `T | undefined`, `?.`, `?.[i]`, `?.()`, `??`, `??=`, `||=`, `&&=`.
 - **Clases** por valor, genéricas, con `private`/`protected`/`public`,
   `readonly`, `static` y operadores como métodos; interfaces estructurales.
 - **Funciones**: sobrecargas, parámetros opcionales, rest y con valor por
-  defecto, closures, `function*`, `async`/`await` (también en primer nivel).
+  defecto, closures, `function*` y métodos `*walk()`, `async`/`await` (también en primer nivel).
 - **Control de flujo**: `if`, `for`, `for…of`, `for…in`, `for await`, `while`,
   `switch` sobre números, strings y enums, `match`, ternario.
+- **Valores vacíos**: `T | undefined` y `T | null`, que se distinguen al imprimir, en JSON y
+  con `===`; `??`, `?.`, `== null`.
+- **Conversiones**: `Number(x)`, `String(x)`, `Boolean(x)`, también como callback (`xs.map(Number)`).
 - **Sintaxis**: `===`, `**`, `>>>`, template literals, spread de objetos,
   destructuring, `import` dinámico con ruta literal.
 - **Memoria**: `ptr<T>` (`T*`), `constPtr<T>`, `ref<T>` (`T&`), `constRef<T>`,
@@ -39,9 +42,22 @@ activa con `--exceptions` o `"compiler": { "exceptions": true }`
 - Solo se lanzan errores: `throw "texto"` no compila. En `catch (e)`, `e` es siempre `Error`.
 - Un fallo del propio programa (índice fuera de rango, `value()` de un `Result` con error)
   sigue terminándolo: no se puede capturar.
-- Las librerías `estatic:*` siguen devolviendo `Result`; no lanzan.
+- Las librerías `estatic:*` siguen devolviendo `Result`; no lanzan. Las que se importan con el nombre de
+  Node (`node:fs`), con [`--node-imports`](./docs/node-imports.md), sí.
 - No hay etiquetas en `break` y `continue`.
 - Si se descarta una tarea que espera un `await`, sus `finally` no se ejecutan.
+
+---
+
+## Tipos de retorno: escritos, o deducidos con `--infer-returns`
+
+Sin la opción, una función que devuelve un valor lleva su tipo ([README](./README.md#tipos-de-retorno-deducidos---infer-returns)). Al deducirlo, a diferencia de TypeScript:
+
+- Una función recursiva que devuelve un objeto sin nombre que la contiene, o cuyos `return`
+  dependen todos de ella, es `E3013`: se escribe el tipo.
+- `return promesa` en una función `async` la espera, salvo dentro de un `try`, donde sus errores no
+  llegarían al `catch`: ahí se escribe `return await promesa`.
+- `return this` y devolver un parámetro `ref<T>` dan una copia, igual que con el tipo escrito.
 
 ---
 
@@ -52,7 +68,8 @@ del dialecto (RAII puro, sin vtable, sin tipado dinámico).
 
 | Feature rechazada | Razón |
 |---|---|
-| Herencia entre clases (`class A extends B`) | Polimorfismo dinámico requiere vtable. Sí hay `interface A extends B`, `implements` (opcional) y `class A extends Error` |
+| Herencia entre clases sin [`--inheritance`](./docs/inheritance.md) | Necesita objetos compartidos. Sin la opción hay `interface A extends B`, `implements` (opcional) y `class A extends Error` |
+| Extender clases de `estatic:*` o `TypeError`, y redefinir métodos con parámetros de tipo propios | También con `--inheritance` |
 | `Object`, `any` y `unknown` como tipos dinámicos generales | Sin tipado dinámico abierto; para datos externos se usa `JsonValue` o tipos explícitos |
 | `eval` | Seguridad + rendimiento |
 | **Lifetimes**: parámetros de lifetime (`<'a>`), análisis de lifetimes entre funciones y préstamos (`ref<T>`/`constRef<T>`) devueltos o guardados en campos | La propiedad se transfiere con `move`: lo que tiene que vivir más que la función que lo creó se devuelve o se mueve a su nuevo dueño (p. ej. el padre), que lo libera por RAII al dejar de existir. Los préstamos nunca se devuelven ni se guardan, así que no pueden sobrevivir al objeto y no hace falta modelar duraciones |
@@ -75,10 +92,14 @@ implementación: se mantienen aunque el resto de TypeScript se incorpore.
   con índice.
 - Pasar una función a un método de interfaz mientras se recorre un array global con `for…of`
   (E4104): recórrelo con índice.
-- `console.log` de un valor cuyo tipo es una interfaz: imprime sus campos.
 - Asignar a través de una interfaz un campo que ninguna de sus clases declara con ese tipo.
-- Usar un `rc<rc<Dog>[]>` como `rc<rc<Animal>[]>`.
-- `null`: usa `T | undefined`.
+- Usar un `rc<rc<Dog>[]>` como `rc<rc<Animal>[]>` (con
+  [`--ref-objects`](./docs/ref-objects.md), un `Dog[]` sí vale como `Animal[]`).
+- `const x = null` sin tipo. `x ??= y`, `||=` y `&&=` con una llamada o `++` a la izquierda.
+- `x += 1` y `(x ??= []).push(1)` con `x` un `T | undefined`: `x = x + 1`, o primero `x ??= []`.
+- `p.then(f, g)`: usa `.catch(g)`. `p.then` sobre un método `async` de un objeto (`o.leer().then(…)`): `E4204`.
+- Guardar o devolver el generador de un método (`const l = [o.walk()]`, `return o.walk()`) y
+  modificar su objeto mientras se recorre: se recorre en el momento (`E4204`, `E4207`).
 - `new Promise(async (resolve) => …)`, y `resolve(otraPromesa)`: espera antes su valor.
 - `import()` solo con la ruta escrita como un texto; el módulo se incluye al
   compilar y el objeto no trae sus clases ni sus funciones genéricas.
@@ -86,10 +107,23 @@ implementación: se mantienen aunque el resto de TypeScript se incorpore.
 
 ### Comportamiento distinto de TypeScript
 
+- `console.log` de un objeto escribe sus campos en el orden del tipo, no en el que se escribieron. Una
+  variable de un tipo interfaz sin métodos solo tiene los campos de la interfaz: es lo que se imprime. Un `Error`
+  sale como `[Error: mensaje]`, sin la pila.
+- `{ ...a, ...b }`: un campo opcional de `b` escrito como `undefined` no pisa el de `a` (en Node, sí); no se
+  distingue de uno que falta.
+- `const it = m.keys()` con `it.next()` recorre las claves que había al pedirlo, no las que cambien después.
+- Lo que se modifica con `r["k"]?.push(x)` es una copia: `r["k"]` es un `T | undefined` que se lee del `Map`.
+- Si se sale de un `for…of` porque algo lanza, el generador guardado en una variable no se cierra; al
+  cerrarlo (`break`, `return`) no se ejecutan sus `finally`.
 - `string.length` y los índices cuentan **bytes UTF-8**: `"año".length` es 4.
 - Los identificadores solo admiten ASCII.
-- `RegExp`, incluidos los literales, exige `import RegExp from "estatic:regexp"`.
-  El motor es `std::regex`: sin lookbehind, grupos con nombre ni flags `s u v d`.
+- `RegExp` usa `std::regex`: sin lookbehind, grupos con nombre ni flags `s u v d`. Un grupo
+  que no participa en el match es `""`, no `undefined` (`m[1] === undefined` no compila; `m[1] || "x"` sí
+  vale): el resultado es un `string[]`, y tampoco tiene `index` ni `groups`.
+- Con `import RegExp from "estatic:regexp"` y sin escribir `null` en el programa, un `match` o
+  `exec` sin resultado es `undefined`; en los demás casos es `null`, como en Node. Lo mismo vale
+  para un `null` leído con `JSON.parse`, que solo es `null` si el programa lo escribe.
 - Los operadores definidos en clases se buscan en el operando izquierdo; no se
   derivan `!=`, `+=` ni `o[i] = v`.
 
@@ -98,17 +132,17 @@ implementación: se mantienen aunque el resto de TypeScript se incorpore.
 - Un tipo de objeto que se contiene a sí mismo por valor, también dentro de un array
   (`interface N { hijos: N[] }`), falla al generar: usa `rc<N>[]`, y en una unión
   recursiva `rc<A> | rc<B>`.
-- `a?.kind === "ok"` no se admite: un `T | undefined` no se compara con un valor.
-  Escribe `a !== undefined && a.kind === "ok"`.
 - Un valor por defecto al desestructurar un campo que el literal no tiene
   (`const { a, b = 2 } = { a: 1 }`) da error; anota el tipo del objeto.
-- El spread que añade campos necesita el tipo anotado.
+- El spread que añade campos que no están en ninguno de los objetos necesita el tipo anotado; sin él,
+  `{ ...a, ...b }` tiene el tipo del que los tenga todos, o el del primero.
 
 ### Memoria y closures
 
-- No hay análisis completo de lifetimes: una closure que captura por referencia
-  no puede escapar (`E4210`). Ver
-  [`docs/closures.md`](./docs/closures.md).
+- Con [`--ref-objects`](./docs/ref-objects.md) no se aplica nada de este apartado.
+- Una closure que usa `this` o un préstamo no puede salir de su función (`E4210`). Las
+  variables que modifica sí las comparte. Ver [`docs/closures.md`](./docs/closures.md).
+- Lo que una closure solo lee se copia al crearla: no ve los cambios posteriores.
 
 ### Runtime
 

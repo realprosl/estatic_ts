@@ -1,0 +1,2 @@
+let a: string | null = null; a ??= "x"; console.log(a.length); let n: number | undefined; n ??= 5; n = n + 1; console.log(n); interface O { list?: string[]; n?: number; f?: (x: number) => number } const o: O = {}; o.list ??= ["a"]; console.log(o.list); o.list ??= ["z"]; o.list.push("b"); console.log(o.list, o.n ?? "nada", o.f?.(1), o.list?.[1]);
+let t = ""; t ||= "por defecto"; t &&= t + "!"; console.log(t); let z = 0; const res = (z ||= 3) + 1; console.log(res, z);

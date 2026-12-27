@@ -16,11 +16,8 @@ const known: Record<string, string> = {
   "accessors": "los getters y setters con la sintaxis de TypeScript no se admiten",
   "array-constructor": "new Array<T>(n) no se admite",
   "async-top-level": "una llamada async en el nivel superior se completa antes de seguir con la línea siguiente",
-  "closure-counter": "por diseño (E4210): una closure que sobrevive a su función no puede modificar sus variables locales",
   "do-while": "do…while no se admite",
   "promise-resolve-void": "Promise.resolve() necesita un argumento",
-  "promise-then": "las promesas no tienen .then",
-  "spread-set": "[...set] no se admite",
 };
 const here = fileURLToPath(new URL(".", import.meta.url)); const directory = mkdtempSync(join(tmpdir(), "ets-parity-"));
 let etsc = process.env.ESTATIC_NATIVE_BUILD ?? "";

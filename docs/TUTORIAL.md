@@ -110,7 +110,8 @@ ownership (`ptr<T>`, `constPtr<T>`).
 El tipo de retorno se escribe cuando la función devuelve un valor. Si no hay
 ningún `return valor`, se puede omitir: es `void`, o `Promise<void>` si es
 `async`. Las firmas sin cuerpo, los métodos de interface, los generadores y las
-funciones decoradas lo llevan siempre.
+funciones decoradas lo llevan siempre. Con `--infer-returns` se deduce también cuando la
+función devuelve un valor (ver el [README](../README.md#tipos-de-retorno-deducidos---infer-returns)).
 
 ```ts
 class Counter {

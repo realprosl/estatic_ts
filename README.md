@@ -12,6 +12,7 @@ Qué no se soporta: [`LIMITATIONS.md`](./LIMITATIONS.md).
 |---|---|
 | [`INSTALL.md`](./INSTALL.md) | Instalación y trabajo con `etsc` |
 | [`docs/TUTORIAL.md`](./docs/TUTORIAL.md) | El dialecto paso a paso |
+| [`docs/node.md`](./docs/node.md) | Si vienes de Node o Bun |
 | [`docs/README.md`](./docs/README.md) | Índice de guías |
 | [`LIMITATIONS.md`](./LIMITATIONS.md) | Límites y fallos conocidos |
 | [`PROJECT.md`](./PROJECT.md) | Guía para desarrollar el compilador |
@@ -910,10 +911,9 @@ const v = JSON.parse(texto);              // Result<JsonValue, Error>
   en cada struct (`ets_fields`); el resto está en `runtime/lib/json.hpp`.
 
 ```ts
-import RegExp from "estatic:regexp";
 const fecha = /(\d{4})-(\d{2})-(\d{2})/;          // o new RegExp("...", "flags")
-const m = fecha.exec("hoy es 2024-01-15");         // string[] | undefined
-if (m !== undefined) print(m[1]);
+const m = fecha.exec("hoy es 2024-01-15");         // string[] | null
+if (m !== null) print(m[1]);
 /^a+b$/i.test("AAAb");
 "a1b22".replace(/\d+/g, "#"); "x-y".replace(/(\w)-(\w)/, "$2-$1");
 "a, b;c".split(/\s*[,;]\s*/); "a1b22".match(/\d+/g); "k=v".search(/=/);
@@ -924,12 +924,13 @@ for (const par of "k1=v1&k2=v2".matchAll(/(\w+)=(\w+)/g)) print(par[1]);
   `y`, con `lastIndex` en `exec`/`test`. No hay lookbehind, grupos con nombre
   ni los flags `s`, `u`, `v` y `d`. Un patrón que `std::regex` no acepta
   termina el programa (el runtime se compila sin excepciones).
-- `exec` devuelve `string[] | undefined` (un grupo que no participa es `""`);
-  el índice del match está en `re.lastMatchIndex`. `match` devuelve
-  `string[] | undefined` y `matchAll` un array de matches. Los índices cuentan
+- `exec` devuelve los grupos, o `null` si no hay match (un grupo que no participa es `""`);
+  el índice del match está en `re.lastMatchIndex`. `match` devuelve lo mismo y `matchAll` un array de matches. Los índices cuentan
   bytes, como el resto de strings.
-- El literal `/patrón/flags` es `new RegExp("patrón", "flags")` con el `RegExp`
-  importado de `estatic:regexp`.
+- `replace` admite un texto (`$1`, `$&`…) o una función: `(todo, grupo1, …, posición) => string`.
+- El literal `/patrón/flags` es `new RegExp("patrón", "flags")`. No hace falta el
+  import: sin él, `estatic:regexp` se carga solo en los ficheros que usan `RegExp` o un
+  literal. Con el import y sin `null` en el programa, un match vacío es `undefined`.
 - Con un texto constante, `JSON.parse` trabaja en compilación (#273):
   - sin tipo, `JSON.parse('{"a":1,"b":["x"]}')` deduce el tipo del texto (un
     tipo objeto con nombre por forma, `{ a: number; b: string[] }`), así que
@@ -983,8 +984,15 @@ print(http.toString() + " " + http.status);    // HttpError: no está 404
 ```
 
 `super(message, { cause })` va antes de usar `this`. Solo se puede extender `Error`, no
-`TypeError` ni otra clase tuya. `new Error(…)` construye la implementación base. Están
+`TypeError`; para extender otra clase tuya está [`--inheritance`](#herencia-entre-clases---inheritance). `new Error(…)` construye la implementación base. Están
 escritas en ETS en `runtime/prelude/error.ts`.
+
+## Código de Node: `--node`
+
+`etsc run app.ts --node` compila TypeScript escrito para Node sin cambiarlo. Activa `--exceptions`,
+`--ref-objects`, `--infer-returns`, `--node-imports` e `--inheritance`; en `estatic.config.json` es
+`"compiler": { "node": true }`, y `etsc init --node` crea el proyecto así. Qué compila y qué no, en
+[`docs/node.md`](./docs/node.md).
 
 ## Excepciones: `--exceptions`
 
@@ -1029,6 +1037,104 @@ if (!r.isOk()) print(r.error().message);
 
 Si lo que se pasa es la función como valor (`xs.map(parse)`), no se convierte: su error pasa
 de largo y, si nadie lo captura, termina el programa.
+
+## Promesas encadenadas, asignación si falta e iteradores
+
+```ts
+leer("a.txt").then((t) => t.length).then((n) => { console.log(n); }).finally(() => { console.log("fin"); });
+opciones.puerto ??= 3000;                     // también ||= y &&=
+const primera = lineas?.[0];                  // string | undefined
+const m = new Map([["a", 1], ["b", 2]]); const vieja = m.keys().next().value;
+switch (valor) { case null: return "nada"; case undefined: return "falta"; default: return valor.trim(); }
+console.log({ id: 1, tags: ["x"] }, new Punto());   // { id: 1, tags: [ 'x' ] } Punto { x: 0, y: 0 }
+```
+
+`.catch` necesita [`--exceptions`](#excepciones---exceptions). En una función `async`, `return promesa` la espera.
+`parseInt`, `parseFloat`, `isNaN`, `isFinite`, `n.toFixed(2)` y `n.toString(16)` no necesitan import. En
+`{ ...a, ...b }`, un campo opcional que falta en `b` deja el de `a`. Las diferencias con Node están en
+[`LIMITATIONS.md`](./LIMITATIONS.md).
+
+## Imports de Node: `--node-imports`
+
+Con `etsc build --node-imports --exceptions` (o `"compiler": { "nodeImports": true, "exceptions": true }`)
+se compila código de Node sin cambiar sus imports: `node:fs`, `path`, `process`, `child_process`, `os`,
+`http`… Lo que en Node lanza, lanza, con su `code`:
+
+```ts
+import { readFileSync } from "node:fs";
+try { console.log(readFileSync("datos.txt", "utf8")); }
+catch (e) { console.error((e as NodeJS.ErrnoException).code); }
+```
+
+Sin `--exceptions`, las funciones que fallan devuelven `Result<T, Error>`. Qué hay de cada módulo y las
+diferencias con Node, en [`docs/node-imports.md`](./docs/node-imports.md).
+
+## Tipos de retorno deducidos: `--infer-returns`
+
+Una función que devuelve un valor lleva su tipo escrito (`E1002`). Con
+`etsc build --infer-returns`, o en `estatic.config.json`:
+
+```json
+"compiler": { "inferReturns": true }
+```
+
+se puede omitir en funciones y métodos, también `async`, generadores y exportados, y sale de
+sus `return`, como en TypeScript:
+
+```ts
+function crear(id: number, title: string) { return { id, title, done: false }; }
+function buscar(xs: number[], n: number) { for (const x of xs) if (x == n) return x; }  // number | undefined
+function* cuenta(n: number) { for (let i = 0; i < n; i++) yield i; }                    // Generator<number>
+```
+
+- Varios `return` dan la unión de sus tipos, y `return 1` es `number`. Si algún camino no
+  devuelve nada, se añade `undefined`.
+- En una función recursiva manda el `return` que no depende de la recursión. Si no lo hay, o si
+  solo hay `return []`, es `E3013` y se escribe el tipo.
+- Las firmas sin cuerpo (interfaces, sobrecargas, `@cpp_native`) lo llevan siempre.
+
+Cada librería conserva el modo de su propio `estatic.config.json`.
+
+Para dejar los tipos escritos en el código en vez de deducirlos cada vez, `etsc migrate
+entrada.ts [-o salida.ts]` los añade, y cambia los imports de Node (`"node:fs"`) por los de
+`estatic:`. Lo que no puede convertir lo lista en stderr y sale con 1. (Antes se llamaba
+`etsc convert`, que sigue funcionando.)
+
+## Objetos por referencia: `--ref-objects`
+
+Con `etsc build --ref-objects`, o `"compiler": { "refObjects": true }`, los objetos, arrays, `Map`
+y `Set` se comparten al asignarlos, pasarlos, guardarlos y capturarlos, como en TypeScript, sin
+escribir `rc<T>`:
+
+```ts
+class Tree {
+  parent: Tree | undefined = undefined; children: Tree[] = [];
+  constructor(public name: string) { }
+  add(child: Tree): this { child.parent = this; this.children.push(child); return this; }
+}
+const root = new Tree("raíz").add(new Tree("a"));
+const first = root.children[0]; first.name = "b";
+console.log(root.children[0].name, first.parent === root);   // b true
+```
+
+Cada librería conserva su propio modo. Detalles, diferencias y coste en
+[`docs/ref-objects.md`](./docs/ref-objects.md).
+
+## Herencia entre clases: `--inheritance`
+
+Con `etsc build --inheritance --ref-objects`, o `"compiler": { "inheritance": true, "refObjects": true }`,
+una clase puede extender a otra: `super`, `abstract`, `override`, `protected`, métodos redefinidos
+que se buscan por la clase del objeto, e `instanceof` con toda la cadena.
+
+```typescript
+class Animal { constructor(public name: string) {} sound(): string { return "..."; } speak(): string { return this.name + ": " + this.sound(); } }
+class Dog extends Animal { override sound(): string { return "guau"; } }
+const animals: Animal[] = [new Dog("Toby"), new Animal("Pez")];
+for (const a of animals) console.log(a.speak());    // Toby: guau · Pez: ...
+```
+
+Las interfaces siguen siendo estructurales: `implements` es opcional. Detalles y diferencias con
+TypeScript: [`docs/inheritance.md`](./docs/inheritance.md).
 
 ## Prelude: código disponible sin import
 

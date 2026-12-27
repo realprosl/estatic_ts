@@ -187,7 +187,8 @@ function libFiles(directory: string): string[] {
   const out: string[] = [];
   for (const entry of readdirSync(join(ROOT, directory), { withFileTypes: true })) {
     const path = join(directory, entry.name);
-    if (entry.isDirectory()) { out.push(...libFiles(path)); continue; }
+    // Las fachadas de node/ se importan con el nombre de Node ("node:fs"), que ya tiene sus tipos.
+    if (entry.isDirectory()) { if (path !== join(LIB_DIR, "node")) out.push(...libFiles(path)); continue; }
     if (entry.name.endsWith(".ts")) out.push(path);
   }
   return out.sort();

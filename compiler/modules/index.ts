@@ -2,4 +2,5 @@
 // Generado a partir de los imports reales; añade aquí lo que otra capa necesite.
 
 export { GeneratedSource, LoadedFile, LoaderOptions, ModuleGraph, ModuleLoader, claimGraph, ownModule, ownNode, PathAlias, setSourceOverride, workerLibrary, workerPrefix } from "./loader";
+export { nodeLibrary } from "./node-imports";
 export { CachedSource, FileRecord } from "./syntax-cache";

@@ -90,6 +90,8 @@ public:
         if (state && state->handle && !state->handle.done()) state->handle.promise().sent = Optional<N>::some(std::move(sent));
         Optional<T> value = co_await next(); IteratorResult<T> out; out.done = !value.isPresent(); out.value = std::move(value); co_return out;
     }
+    // Salir de un for await con break: no da más valores.
+    void close() { if (state && state->handle) { state->handle.destroy(); state->handle = {}; } }
     bool operator==(const AsyncGenerator& other) const { return state == other.state; }
 
 private:

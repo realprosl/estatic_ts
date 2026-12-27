@@ -76,6 +76,15 @@
     "ayuda": "los imports sin './' se buscan en las raíces y alias de estatic.config.json"
   },
 
+  "E2101/node": {
+    "mensaje": "No se encuentra el módulo '{modulo}'",
+    "ayuda": "es un módulo de Node: compila con --node, o solo con --node-imports (o pon \"compiler\": { \"nodeImports\": true } en estatic.config.json)"
+  },
+  "E2112": {
+    "mensaje": "Estatic no tiene el módulo de Node '{modulo}'",
+    "explicacion": "Con --node-imports, los módulos de Node que tienen equivalente se importan con su nombre: fs, fs/promises, path, process, child_process, os, http, url, buffer, timers/promises, dns/promises y worker_threads. Los que lanzan errores necesitan además --exceptions para comportarse como en Node."
+  },
+  "E2112/alternativa": { "mensaje": "Estatic no tiene el módulo de Node '{modulo}'", "ayuda": "{nota}" },
   "E3001": {
     "mensaje": "Tipos incompatibles: se esperaba '{esperado}' y se encontró '{encontrado}'",
     "explicacion": "El valor no es del tipo que se pide en esta posición (una variable con tipo, un parámetro, un retorno...). Convierte el valor o cambia el tipo declarado."
@@ -134,6 +143,15 @@
   },
   "E3011": { "explicacion": "La clase dice 'implements N', o la interfaz extiende N, y le falta algo de lo que N pide o lo tiene con otro tipo. En una clase, implements es opcional: sin él, el error saldría donde se use como N." },
   "E3012": { "explicacion": "Dos rc<T> son iguales si son el mismo objeto. Una copia nunca lo es, así que compararlos no tiene sentido: compara sus campos o comparte también el otro valor." },
+  "E3013": {
+    "mensaje": "No se puede deducir el tipo de retorno de '{nombre}'",
+    "ayuda": "escribe ': Tipo' después de los parámetros",
+    "explicacion": "Con --infer-returns, el tipo de retorno que falta sale de los 'return' de la función. No se puede si ningún 'return' lo dice por sí solo: return [] sin otro 'return' que diga de qué es el array, o una función recursiva cuyos 'return' dependen todos de lo que ella devuelve. En ese caso se escribe: function f(n: number): number { ... }."
+  },
+  "E3013/recursiva": {
+    "mensaje": "No se puede deducir el tipo de retorno de '{nombre}': depende de lo que devuelve ella misma",
+    "ayuda": "escribe ': Tipo' después de los parámetros"
+  },
 
   "E4001": { "nota": "E4001 · la variable se usa antes de tener un valor en todos los caminos; dale un valor inicial al declararla" },
   "E4100": { "nota": "E4100 · move(variable) transfiere un valor sin copiarlo: admite owners (ptr<T>, recursos) y variables 'let' o parámetros de tipo string, array, Map, Set o clase" },
@@ -147,9 +165,10 @@
   "E4207": { "nota": "E4207 · se accede a la variable mientras está prestada; termina el préstamo antes de volver a usarla" },
   "E4208": { "nota": "E4208 · solo se presta algo con nombre y del tipo adecuado: para T& hace falta una variable declarada con let; un literal o un temporal guárdalo antes en una variable" },
   "E4209": { "nota": "E4209 · un closure no puede capturar un préstamo u owner si etsc no puede demostrar que vive lo suficiente" },
+  "E4211": { "mensaje": "Con --ref-objects los objetos ya se comparten: no se usa '{modo}<T>'", "ayuda": "escribe el tipo sin '{modo}': una variable de tipo T ya es una referencia al objeto", "nota": "E4211 · ref<T>, constRef<T>, ptr<T> y move son del modo por valor; las librerías que los usan se llaman igual" },
   "E4210": {
-    "nota": "E4210 · un closure que sobrevive a la función no puede modificar variables locales; usa variables del nivel superior del fichero o pásale el valor. Tampoco puede usar 'this' si se guarda en el propio objeto: recibe el objeto como argumento",
-    "explicacion": "Un callback (por ejemplo el de process.stdin.on) puede ejecutarse después de que termine la función que lo creó. Si modificara una variable local de esa función, escribiría en memoria que ya no existe. Declara la variable en el nivel superior del fichero o pásale el valor.\n\nLo mismo pasa con 'this': un closure guardado en un campo del propio objeto apuntaría al objeto con el que se creó, no a sus copias. Declara el campo como (self: ref<C>) => ... y pásale el objeto al llamarlo."
+    "nota": "E4210 · un closure que sobrevive a la función no puede llevarse 'this' ni un préstamo (ref<T>): apuntaría a algo que puede no existir. Recibe el objeto como argumento, o guarda en una variable lo que necesites",
+    "explicacion": "Un closure que sale de la función comparte con ella las variables locales, pero 'this' y los préstamos son de quien llama y pueden desaparecer antes. Si solo necesitas un campo, cópialo antes en una variable: const nombre = this.nombre.\n\nUn closure guardado en un campo del propio objeto apuntaría al objeto con el que se creó, no a sus copias. Declara el campo como (self: ref<C>) => ... y pásale el objeto al llamarlo."
   },
   "E4300": { "nota": "E4300 · el valor es de solo lectura (readonly / const T&) y no se puede modificar a través de él" },
   "E4301": { "nota": "E4301 · un cast no puede cambiar si un valor es préstamo, owner o copia" },
@@ -166,6 +185,10 @@
   },
   "E4503": { "explicacion": "Llamada desde código sin excepciones, una función que puede lanzar devuelve Result<T, Error>, y un Result no puede guardar una referencia. Haz que devuelva una copia, o activa el modo en los dos sitios." },
   "E4504": { "explicacion": "Las clases son valores concretos, sin métodos virtuales. Solo Error se puede extender, porque es una interfaz y la clase recibe una copia de sus miembros." },
+  "E4505": { "explicacion": "La herencia necesita objetos compartidos en la clase hija y en la clase padre. Con objetos que se copian, una hija guardada como su padre perdería sus campos." },
+  "E4506": { "explicacion": "La clase hija no encaja con su padre: falta super(…), un miembro cambia de tipo o de acceso, o lleva override sin nada que redefinir. Las reglas son las de TypeScript; docs/inheritance.md explica las diferencias." },
+  "E4507": { "explicacion": "Una clase abstract no se puede crear con new. Una hija que no sea abstract tiene que escribir todos los miembros abstract de sus padres." },
+  "E4508": { "explicacion": "Los campos de la hija reciben su valor después de que termine el constructor del padre. Un método redefinido que se ejecuta antes los leería como undefined." },
 
   "IR_INVALID": { "nota": "es un error interno de etsc (el IR generado no es válido), no de tu programa; abre una issue con este ejemplo" }
 }

@@ -1,4 +1,4 @@
-// etsc convert (#161): TypeScript → ETS con el propio compilador.
+// etsc migrate (#161; antes, etsc convert): TypeScript → ETS con el propio compilador.
 //
 // Se analiza el fichero con el parser en modo "inferir retornos" (una función
 // sin `: Tipo` no da E1002) y se usan los tipos que deduce el checker para
@@ -8,10 +8,11 @@
 // Después se comprueba el resultado como siempre: lo que el dialecto sigue sin
 // aceptar se lista en el informe con su código del catálogo.
 import { normalizePath } from "estatic:path";
-import { ModuleLoader, LoaderOptions, setSourceOverride } from "../modules/index";
-import { analyzeProject } from "../checker/index";
+import { ModuleLoader, LoaderOptions, nodeLibrary, setSourceOverride } from "../modules/index";
+import { analyzeProject, functionReturn, TypeWriter } from "../checker/index";
 import { setInferReturnTypes, NodeKind, AttributeKind, EdgeRole, AstNode } from "../parser/index";
 import { exists, files, readText, writeText, hostError, currentDirectory } from "../platform/index";
+import { byteIndex, plainDiagnostic, setDiagnosticCatalog } from "./diagnostics";
 import { exitProcess } from "estatic:process/args";
 
 export class ConvertEdit {
@@ -27,23 +28,6 @@ export class ConvertResult {
   constructor(text: string) { this.text = text; this.changes = []; this.remaining = []; }
 }
 
-// "(number,string)=>Promise<T>" → "Promise<T>": lo que va tras el `=>` de primer nivel.
-function signatureReturn(signature: string): string {
-  let depth: number = 0;
-  for (let k: number = 0; k + 1 < signature.length; k = k + 1) {
-    const c: string = signature.charAt(k);
-    if (c == "(" || c == "<" || c == "[" || c == "{") depth = depth + 1;
-    else if (c == ")" || c == "]" || c == "}") depth = depth - 1;
-    else if (c == ">" && signature.charAt(k - 1) != "=") depth = depth - 1;
-    else if (c == "=" && signature.charAt(k + 1) == ">" && depth == 0) return signature.slice(k + 2, signature.length);
-  }
-  return "";
-}
-// Un tipo que el dialecto entiende escrito tal cual (sin tipos internos del checker).
-function writableType(text: string): boolean {
-  if (text == "" || text.includes("$lit:") || text.includes("!") || text.includes("<error>") || text.includes("pending") || text.includes("__")) return false;
-  return true;
-}
 function lineOf(text: string, offset: number): number {
   let line: number = 1; for (let k: number = 0; k < offset && k < text.length; k = k + 1) if (text.charAt(k) == "\n") line = line + 1;
   return line;
@@ -65,9 +49,8 @@ function applyEdits(text: string, edits: ConvertEdit[]): string {
 
 // Los imports de Node que tienen librería estatic:* con el mismo nombre.
 function estaticModule(library: string, specifier: string): string {
-  const name: string = specifier.startsWith("node:") ? specifier.slice(5, specifier.length) : specifier;
-  if (name == "" || name.includes("/") || name.startsWith(".")) return "";
-  return exists(library + "/" + name + ".ts") ? "estatic:" + name : "";
+  const target: string = nodeLibrary(specifier);
+  return target != "" && exists(library + "/" + target.slice(8, target.length) + ".ts") ? target : "";
 }
 
 function analyze(file: string, text: string, options: LoaderOptions, infer: boolean): ConvertResult {
@@ -85,7 +68,7 @@ function analyze(file: string, text: string, options: LoaderOptions, infer: bool
     if (kind != NodeKind.ImportDeclaration && kind != NodeKind.ExportAllDeclaration && kind != NodeKind.ExportNamedDeclaration) continue;
     const source: string = nodes[id].get(AttributeKind.Source); const target: string = estaticModule(options.library, source);
     if (target == "") continue;
-    const from: number = nodes[id].start.offset; const to: number = nodes[id].end.endOffset;
+    const from: number = byteIndex(text, nodes[id].start.offset); const to: number = byteIndex(text, nodes[id].end.endOffset);
     for (const quote of ["\"", "'"]) {
       const at: number = text.indexOf(quote + source + quote, from);
       if (at >= 0 && at < to) { edits.push(new ConvertEdit(at + 1, source.length, target)); result.changes.push("línea " + numberToString(lineOf(text, at)) + ": \"" + source + "\" → \"" + target + "\""); break; }
@@ -93,13 +76,14 @@ function analyze(file: string, text: string, options: LoaderOptions, infer: bool
   }
   if (edits.length > 0) { result.text = applyEdits(text, edits); setInferReturnTypes(false); return result; }
   if (graph.diagnostics.length > 0) {
-    for (const d of graph.diagnostics) if (d.file == file) result.remaining.push(new ConvertNote(lineOf(text, d.token.offset), d.code, d.message));
+    for (const d of graph.diagnostics) if (d.file == file) result.remaining.push(new ConvertNote(lineOf(text, byteIndex(text, d.token.offset)), d.code, plainDiagnostic(d.code, d.message)));
     setInferReturnTypes(false); return result;
   }
   const project = analyzeProject(graph, false);
-  for (const d of project.binding.diagnostics) if (d.file == file) result.remaining.push(new ConvertNote(lineOf(text, d.token.offset), d.code, d.message));
-  for (const d of project.checked.diagnostics) if (d.file == file) result.remaining.push(new ConvertNote(lineOf(text, d.token.offset), d.code, d.message));
+  for (const d of project.binding.diagnostics) if (d.file == file) result.remaining.push(new ConvertNote(lineOf(text, byteIndex(text, d.token.offset)), d.code, plainDiagnostic(d.code, d.message)));
+  for (const d of project.checked.diagnostics) if (d.file == file) result.remaining.push(new ConvertNote(lineOf(text, byteIndex(text, d.token.offset)), d.code, plainDiagnostic(d.code, d.message)));
   if (!infer) { setInferReturnTypes(false); return result; }
+  let writer = new TypeWriter(project.graph, project.binding, project.checked);
   for (let id: number = 0; id < nodes.length; id = id + 1) {
     const kind: NodeKind = nodes[id].kind;
     if (kind != NodeKind.FunctionDeclaration && kind != NodeKind.ClassMethod) continue;
@@ -108,10 +92,11 @@ function analyze(file: string, text: string, options: LoaderOptions, infer: bool
     for (const edge of nodes[id].edges) if (edge.role == EdgeRole.Body) body = edge.node;
     if (body < 0) continue;
     const symbol: number = project.binding.files[module].declarations[id];
-    const inferred: string = symbol >= 0 && symbol < project.checked.symbolTypes.length ? signatureReturn(project.checked.symbolTypes[symbol]) : "";
-    const at: number = afterParameters(text, nodes[body].start.offset);
+    const inferred: string = symbol >= 0 && symbol < project.checked.symbolTypes.length ? writer.returnType(module, id, body, functionReturn(project.checked.symbolTypes[symbol])) : "";
+    const at: number = afterParameters(text, byteIndex(text, nodes[body].start.offset));
     const name: string = nodes[id].get(AttributeKind.Name);
-    if (at < 0 || !writableType(inferred)) continue;
+    // Sin tipo que se pueda escribir, la función se queda como está y sale en el informe (E1002).
+    if (at < 0 || inferred == "") continue;
     edits.push(new ConvertEdit(at, 0, ": " + inferred));
     result.changes.push("línea " + numberToString(lineOf(text, at)) + ": " + name + "(): " + inferred);
   }
@@ -139,17 +124,18 @@ export function convertSource(file: string, text: string, options: LoaderOptions
   return result;
 }
 
-// etsc convert entrada.ts [-o salida.ets]: sin -o, el resultado va a la salida estándar.
+// etsc migrate entrada.ts [-o salida.ets]: sin -o, el resultado va a la salida estándar.
 // El informe (cambios y lo que queda por resolver) va a la salida de errores.
 // Sale con 0 si el resultado pasa --check y con 1 si queda algo por resolver.
 export function convertCommand(args: string[], root: string): void {
   let input: string = ""; let output: string = "";
   for (let k: number = 1; k < args.length; k = k + 1) {
     if (args[k] == "-o" && k + 1 < args.length) { output = args[k + 1]; k = k + 1; }
-    else if (args[k].startsWith("-") || input != "") { printError("Uso: etsc convert entrada.ts [-o salida.ets]"); exitProcess(2); }
+    else if (args[k].startsWith("-") || input != "") { printError("Uso: etsc migrate entrada.ts [-o salida.ets]"); exitProcess(2); }
     else input = args[k];
   }
-  if (input == "") { printError("Uso: etsc convert entrada.ts [-o salida.ets]"); exitProcess(2); }
+  setDiagnosticCatalog(root);
+  if (input == "") { printError("Uso: etsc migrate entrada.ts [-o salida.ets]"); exitProcess(2); }
   const text: string = readText(input); if (hostError() != "") { printError(hostError()); exitProcess(1); }
   let options = new LoaderOptions();
   options.library = root + "/runtime/lib";
@@ -158,7 +144,7 @@ export function convertCommand(args: string[], root: string): void {
   if (output == "") print(result.text.endsWith("\n") ? result.text.slice(0, result.text.length - 1) : result.text);
   else if (!writeText(output, result.text)) { printError(hostError()); exitProcess(1); }
   for (const change of result.changes) printError("convertido: " + change);
-  for (const note of result.remaining) printError("pendiente: línea " + numberToString(note.line) + ": " + (note.code == "" ? "" : note.code + ": ") + note.message);
-  printError(result.remaining.length == 0 ? "etsc convert: listo, el resultado pasa --check" : "etsc convert: " + numberToString(result.remaining.length) + " pendiente(s); revisa el informe");
+  for (const note of result.remaining) printError("pendiente: línea " + numberToString(note.line) + ": " + (note.code == "" ? "" : note.code + ": ") + note.message.split("\n").join("\n  "));
+  printError(result.remaining.length == 0 ? "etsc migrate: listo, el resultado pasa --check" : "etsc migrate: " + numberToString(result.remaining.length) + " pendiente(s); revisa el informe");
   exitProcess(result.remaining.length == 0 ? 0 : 1);
 }

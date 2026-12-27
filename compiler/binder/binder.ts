@@ -103,6 +103,7 @@ export class Binder {
   }
   // "No existe 'x'" con una sugerencia del nombre visible más parecido.
   undeclared(scope: number, name: string): string {
+    if (name == "super") return "E4506: 'super' solo se usa en los métodos y el constructor de una clase que extiende a otra";
     let visible: string[] = []; let current: number = scope;
     while (current >= 0) {
       for (const symbol of this.result.scopes[current].symbols) if (!isBindingMember(this.result.symbols[symbol].kind)) visible.push(this.result.symbols[symbol].name);
@@ -184,11 +185,17 @@ export class Binder {
   exported(module: number, name: string): number {
     return this.exportNames.get(numberToString(module) + ":" + name) ?? -1;
   }
+  // El nombre con que se importó una librería del runtime ("node:fs"): el usuario no ve su fichero.
+  libraryName(module: number, dependency: number): string {
+    const file: string = this.graph.modules[dependency].file; if (this.graph.library == "" || !file.startsWith(this.graph.library + "/")) return "";
+    for (const request of this.graph.modules[module].requests) if (request.dependency == file) return "'" + request.specifier + "' ";
+    return "";
+  }
   target(module: number, dependency: number, node: number, name: string): number {
     const entry: number = this.exported(dependency, name);
     if (entry >= 0) return entry;
     const local: number = this.local(this.result.files[dependency].scope, name, "any");
-    this.report(module, node, local >= 0 ? "El símbolo '" + name + "' es privado" : "El módulo no exporta '" + name + "'"); return -1;
+    this.report(module, node, local >= 0 ? "El símbolo '" + name + "' es privado" : "El módulo " + this.libraryName(module, dependency) + "no exporta '" + name + "'"); return -1;
   }
   sameBinding(left: number, right: number): boolean {
     const a: number = this.origin(left); const b: number = this.origin(right);
@@ -335,7 +342,9 @@ export class Binder {
     let scope: number = this.result.files[module].nodeScopes[node];
     const definition: string = this.graph.modules[module].cached.result.ast.nodes[node].get(AttributeKind.GeneratedDefinition);
     if (definition != "" && this.files.has(definition)) scope = this.result.files[this.files.get(definition) ?? 0].scope;
-    const sid: number = this.lookup(scope, name, space);
+    let sid: number = this.lookup(scope, name, space);
+    // Con --ref-objects, `this` como tipo es la clase: add(n: number): this.
+    if (name == "this" && space == "type" && this.graph.modules[module].refObjects) { let at: number = scope; while (at >= 0 && this.result.scopes[at].kind != "ClassDeclaration") at = this.result.scopes[at].parent; if (at >= 0) sid = this.result.files[module].declarations[this.result.scopes[at].node]; }
     if (sid < 0) {
       const other: number = this.lookup(scope, name, "any");
       this.report(module, node, other >= 0 ? "E2002: El nombre '" + name + "' no está disponible como " + space + catalogArg("nombre", name) + catalogArg("espacio", space) : this.undeclared(scope, name));
@@ -500,6 +509,6 @@ export function bindProject(graph: ModuleGraph): BindingResult {
   let binder: Binder = new Binder(graph); return binder.bind();
 }
 
-export function bindingBuiltinValues(): string[] { let names: string[] = ["i8","u8","i16","u16","i32","u32","i64","u64","f32","f64","optionalIsPresent","optionalValueOr","optionalOrElse","resultOk","resultErr","resultIsOk","resultValueOr","Date","JSON","Symbol","BigInt","WeakRef","WeakMap","WeakSet","ArrayBuffer","DataView","Int8Array","Uint8Array","Int16Array","Uint16Array","Int32Array","Uint32Array","Float32Array","Float64Array","Map","Math","Optional","Promise","Result","Server","Set","String","Array","Object","__noExtend","__noThrow","all","cancel","cancelTimer","cancellationToken","compilerRoot","comptime","console","constRef","createCancellation","err","isCancelled","match","move","numberToString","ok","optionalNone","optionalSome","otherwise","print","printError","promiseAll","promiseRace","race","ref","resolveImportPath","resolveProjectPath","setInterval","setTimeout","sleep","spawn","stopLoop","undefined","when","whenType","write","writeError"]; for (const name of nativeBuiltinNames()) if (!names.includes(name)) names.push(name); return names; }
+export function bindingBuiltinValues(): string[] { let names: string[] = ["i8","u8","i16","u16","i32","u32","i64","u64","f32","f64","optionalIsPresent","optionalValueOr","optionalOrElse","resultOk","resultErr","resultIsOk","resultValueOr","Date","JSON","Symbol","BigInt","Number","Boolean","null","WeakRef","WeakMap","WeakSet","ArrayBuffer","DataView","Int8Array","Uint8Array","Int16Array","Uint16Array","Int32Array","Uint32Array","Float32Array","Float64Array","Map","Math","Optional","Promise","Result","Server","Set","String","Array","Object","__noExtend","__noThrow","all","cancel","cancelTimer","cancellationToken","compilerRoot","comptime","console","constRef","createCancellation","err","isCancelled","match","move","numberToString","ok","optionalNone","optionalSome","otherwise","print","printError","promiseAll","promiseRace","race","ref","resolveImportPath","resolveProjectPath","setInterval","setTimeout","sleep","spawn","stopLoop","undefined","when","whenType","write","writeError"]; for (const name of nativeBuiltinNames()) if (!names.includes(name)) names.push(name); return names; }
 
 export function bindingBuiltinTypes(): string[] { let names: string[] = ["Array", "ArrayLike", "Awaited", "ArrayBuffer", "DataView", "Int8Array", "Uint8Array", "Int16Array", "Uint16Array", "Int32Array", "Uint32Array", "Float32Array", "Float64Array",  "CancellationSource", "Capitalize", "CancellationToken", "Console", "Exclude", "Extract", "HttpClientResponse", "JsonValue", "Map", "MatchCase", "MatchCaseResult", "MatchDefaultCase", "MatchResult", "MatchTypeCase", "Lowercase", "MatchValueCase", "NonNullable", "NonThrowable", "Optional", "Parameters", "Phantom", "Promise", "Request", "ReturnType", "Generator", "Iterable", "IterableIterator", "Iterator", "AsyncGenerator", "AsyncIterable", "AsyncIterableIterator", "AsyncIterator", "IteratorResult", "Uncapitalize", "Uppercase", "Response", "Result", "Sealed", "Server", "Set", "StringInstance", "TcpConnection", "TcpListener", "Timer", "TlsConnection", "TlsContext", "boolean", "constPtr", "constRef", "constRc", "rc", "weak", "WeakRef", "WeakMap", "WeakSet", "f32", "f64", "i16", "i32", "i64", "i8", "number", "ptr", "readonly", "ref", "string", "symbol", "bigint", "u16", "u32", "u64", "u8", "void"]; for (const name of nativeBuiltinTypes()) if (!names.includes(name)) names.push(name); return names; }

@@ -1,8 +1,9 @@
 import { catalogArg, catalogVariant, SourceDiagnostic, SourceResult, quoteSource, formatSource, formatDiagnostic } from "../diag/index";
 import { normalizePath, pathDirectory } from "estatic:path";
 import { progressDetail, canonicalFile, readSnapshot, environment } from "../platform/index";
-import { AttributeKind, NodeKind, EdgeRole, nodeKindName, ParserToken, AstNode, AstEdge, ParseResult, copyNode } from "../parser/index";
+import { AttributeKind, NodeKind, EdgeRole, nodeKindName, ParserToken, AstNode, AstEdge, ParseResult, copyNode, setDeduceReturnTypes } from "../parser/index";
 import { SyntaxCache, CachedSource, FileRecord } from "./syntax-cache";
+import { adaptNode, isNodeModule, nodeTarget, nodeNote } from "./node-imports";
 
 export class PathAlias {
   // scope: si no es "", el alias solo vale para los ficheros de esa carpeta
@@ -19,7 +20,16 @@ export class LoaderOptions {
   // Modo con excepciones (#533): el del proyecto y, por carpeta, el de cada dependencia. El
   // código de estatic:* y del preludio nunca lo tiene.
   exceptions: boolean; dependencies: string[]; dependencyExceptions: boolean[];
-  constructor() { this.exceptions = false; this.dependencies = []; this.dependencyExceptions = []; this.verbose = false; this.roots = []; this.aliases = []; this.cacheDirectory = ""; this.syntaxKey = ""; this.prelude = []; this.library = ""; }
+  // Objetos por referencia (#534): igual, por proyecto y por dependencia.
+  refObjects: boolean; dependencyRefObjects: boolean[];
+  // --inheritance (#535): herencia entre clases. Igual, por proyecto y por dependencia.
+  inheritance: boolean; dependencyInheritance: boolean[];
+  // --node-imports: los imports de Node ("node:fs") van a su librería (node-imports.ts). También por proyecto o librería.
+  nodeImports: boolean; dependencyNodeImports: boolean[];
+  // --infer-returns: el tipo de retorno que falta se deduce. Igual que el de excepciones: el del
+  // proyecto y, por carpeta, el de cada dependencia.
+  inferReturns: boolean; dependencyInferReturns: boolean[];
+  constructor() { this.inheritance = false; this.dependencyInheritance = []; this.refObjects = false; this.dependencyRefObjects = []; this.nodeImports = false; this.dependencyNodeImports = []; this.inferReturns = false; this.dependencyInferReturns = []; this.exceptions = false; this.dependencies = []; this.dependencyExceptions = []; this.verbose = false; this.roots = []; this.aliases = []; this.cacheDirectory = ""; this.syntaxKey = ""; this.prelude = []; this.library = ""; }
 }
 export class ModuleRequest {
   specifier: string; node: number; kind: string; typeOnly: boolean; dependency: string;
@@ -30,9 +40,9 @@ export class ModuleRequest {
 }
 export class LoadedFile {
   // El árbol se comparte entre las copias del grafo (rc): para modificarlo, ownModule.
-  file: string; cached: rc<CachedSource>; requests: ModuleRequest[]; dependencies: string[]; state: number; cursor: number; owner: number; exceptions: boolean;
+  file: string; cached: rc<CachedSource>; requests: ModuleRequest[]; dependencies: string[]; state: number; cursor: number; owner: number; exceptions: boolean; refObjects: boolean; inheritance: boolean;
   constructor(file: string, cached: rc<CachedSource>) {
-    this.exceptions = false; this.file = file; this.cached = cached; this.requests = []; this.dependencies = []; this.state = 1; this.cursor = 0; this.owner = 0;
+    this.inheritance = false; this.refObjects = false; this.exceptions = false; this.file = file; this.cached = cached; this.requests = []; this.dependencies = []; this.state = 1; this.cursor = 0; this.owner = 0;
     if (cached.result.success) {
       // Only direct program declarations create graph edges. Symbol aliases stay
       // in the syntax arena for the later binder; type-only edges still load.
@@ -279,27 +289,71 @@ function linkImports(graph: ref<ModuleGraph>): void {
   }
 }
 function moduleExceptions(file: string, options: constRef<LoaderOptions>, prelude: string[]): boolean {
+  // Las fachadas de Node lanzan si lo hace alguien: solo se llega a las que lanzan desde un módulo con excepciones.
+  if (options.library != "" && file.startsWith(options.library+"/node/")) { let any: boolean = options.exceptions; for (const on of options.dependencyExceptions) if (on) any = true; return any; }
   if (prelude.includes(file) || (options.library != "" && file.startsWith(options.library+"/"))) return false;
   let mode: boolean = options.exceptions; let length: number = 0;
   for (let at: number = 0; at < options.dependencies.length; at = at + 1) if (options.dependencies[at].length > length && file.startsWith(options.dependencies[at]+"/")) { mode = options.dependencyExceptions[at]; length = options.dependencies[at].length; }
   return mode;
 }
-// El modo forma parte de lo que se analiza; sin excepciones, la clave es la de siempre.
+function moduleRefObjects(file: string, options: constRef<LoaderOptions>, prelude: string[]): boolean {
+  if (prelude.includes(file) || (options.library != "" && file.startsWith(options.library+"/"))) return false;
+  let mode: boolean = options.refObjects; let length: number = 0;
+  for (let at: number = 0; at < options.dependencies.length; at = at + 1) if (options.dependencies[at].length > length && file.startsWith(options.dependencies[at]+"/")) { mode = at < options.dependencyRefObjects.length && options.dependencyRefObjects[at]; length = options.dependencies[at].length; }
+  return mode;
+}
+function moduleInheritance(file: string, options: constRef<LoaderOptions>, prelude: string[]): boolean {
+  if (prelude.includes(file) || (options.library != "" && file.startsWith(options.library+"/"))) return false;
+  let mode: boolean = options.inheritance; let length: number = 0;
+  for (let at: number = 0; at < options.dependencies.length; at = at + 1) if (options.dependencies[at].length > length && file.startsWith(options.dependencies[at]+"/")) { mode = at < options.dependencyInheritance.length && options.dependencyInheritance[at]; length = options.dependencies[at].length; }
+  return mode;
+}
+function moduleNodeImports(file: string, options: constRef<LoaderOptions>): boolean {
+  if (options.library != "" && file.startsWith(options.library+"/")) return false; let mode: boolean = options.nodeImports; let length: number = 0;
+  for (let at: number = 0; at < options.dependencies.length && at < options.dependencyNodeImports.length; at = at + 1) if (options.dependencies[at].length > length && file.startsWith(options.dependencies[at]+"/")) { mode = options.dependencyNodeImports[at]; length = options.dependencies[at].length; }
+  return mode;
+}
+// Lee un módulo y, con --node-imports, ajusta su árbol (la caché guarda el original).
+function readAdapted(file: string, graph: ref<ModuleGraph>, cache: ref<SyntaxCache>, options: constRef<LoaderOptions>): LoadedFile {
+  const loaded: LoadedFile = readWithMode(file, graph, cache, options); if (file.endsWith(".json") || graph.prelude.includes(file) || !moduleNodeImports(file, options)) return loaded;
+  adaptNode(loaded.cached, moduleExceptions(file, options, graph.prelude)); return new LoadedFile(file, loaded.cached);
+}
+// El modo forma parte de lo que se analiza; sin excepciones ni --ref-objects, la clave es la de siempre.
 function exceptionsKey(options: constRef<LoaderOptions>): string {
-  let key: string = options.exceptions ? "|exceptions" : ""; for (let at: number = 0; at < options.dependencies.length; at = at + 1) if (options.dependencyExceptions[at]) key = key + "|exceptions " + options.dependencies[at]; return key;
+  let key: string = options.exceptions ? "|exceptions" : ""; for (let at: number = 0; at < options.dependencies.length; at = at + 1) if (options.dependencyExceptions[at]) key = key + "|exceptions " + options.dependencies[at];
+  if (options.refObjects) key = key + "|ref-objects"; for (let at: number = 0; at < options.dependencyRefObjects.length; at = at + 1) if (options.dependencyRefObjects[at]) key = key + "|ref-objects " + options.dependencies[at];
+  if (options.inheritance) key = key + "|inheritance"; for (let at: number = 0; at < options.dependencyInheritance.length; at = at + 1) if (options.dependencyInheritance[at]) key = key + "|inheritance " + options.dependencies[at];
+  if (options.nodeImports) key = key + "|node-imports"; for (let at: number = 0; at < options.dependencyNodeImports.length; at = at + 1) if (options.dependencyNodeImports[at]) key = key + "|node-imports " + options.dependencies[at]; return key;
+}
+// ¿Se deducen los tipos de retorno que faltan en este fichero? En estatic:* y en el preludio, nunca.
+function moduleInferReturns(file: string, options: constRef<LoaderOptions>): boolean {
+  if (options.library != "" && (file.startsWith(options.library+"/") || file.startsWith(pathDirectory(options.library)+"/prelude/") || file.startsWith(pathDirectory(options.library)+"/bindings/"))) return false;
+  let mode: boolean = options.inferReturns; let length: number = 0;
+  for (let at: number = 0; at < options.dependencies.length; at = at + 1) if (options.dependencies[at].length > length && file.startsWith(options.dependencies[at]+"/")) { mode = options.dependencyInferReturns[at]; length = options.dependencies[at].length; }
+  return mode;
+}
+function inferReturnsKey(options: constRef<LoaderOptions>): string {
+  let key: string = options.inferReturns ? "|infer-returns" : ""; for (let at: number = 0; at < options.dependencies.length; at = at + 1) if (options.dependencyInferReturns[at]) key = key + "|infer-returns " + options.dependencies[at]; return key;
+}
+// Lee un módulo con el modo que le toca. El modo cambia lo que analiza el parser: forma parte de
+// la clave de la caché de sintaxis.
+function readWithMode(file: string, graph: ref<ModuleGraph>, cache: ref<SyntaxCache>, options: constRef<LoaderOptions>): LoadedFile {
+  const infer: boolean = file != "" && moduleInferReturns(file, options); if (!infer) return readModule(file, graph, cache);
+  cache.mode = ":infer-returns"; setDeduceReturnTypes(true);
+  const loaded: LoadedFile = readModule(file, graph, cache); setDeduceReturnTypes(false); cache.mode = ""; return loaded;
 }
 export function workerPrefix(): string { return "estatic:worker:"; }
 export class ModuleLoader {
   options: LoaderOptions; cache: SyntaxCache;
   constructor(options: LoaderOptions) { this.options = options; this.cache = new SyntaxCache(options.cacheDirectory, options.syntaxKey); }
   load(entry: string): ModuleGraph {
-    let cache: SyntaxCache = this.cache; cache.resetStats(); const canonical: string = resolveSourceFile(normalizePath(entry)); let graph: ModuleGraph = new ModuleGraph(canonical); graph.analysisCache = environment("ESTATIC_NO_ANALYSIS_CACHE") == "1" ? "" : this.options.cacheDirectory; graph.analysisKey = this.options.syntaxKey + exceptionsKey(this.options);
+    let cache: SyntaxCache = this.cache; cache.resetStats(); const canonical: string = resolveSourceFile(normalizePath(entry)); let graph: ModuleGraph = new ModuleGraph(canonical); graph.analysisCache = environment("ESTATIC_NO_ANALYSIS_CACHE") == "1" ? "" : this.options.cacheDirectory; graph.analysisKey = this.options.syntaxKey + exceptionsKey(this.options) + inferReturnsKey(this.options);
     if (canonical == "") {
       graph.diagnostics.push(new SourceDiagnostic("loader", "No se puede resolver el módulo '" + entry + "' (se probaron .ts y .ets)", normalizePath(entry), originToken()));
       graph.success = false; this.cache = cache; return graph;
     }
     if (this.options.verbose) progressDetail("frontend: reading/parsing "+canonical);
-    let discovered: LoadedFile[] = [readModule(canonical, graph, cache)]; let stack: number[] = [];
+    let discovered: LoadedFile[] = [readAdapted(canonical, graph, cache, this.options)]; let stack: number[] = [];
     // Prelude (#165): sus módulos se recorren primero (quedan antes en el orden
     // topológico) y después cada módulo del programa depende de todos ellos.
     let roots: string[] = [];
@@ -313,7 +367,7 @@ export class ModuleLoader {
     if (root == roots.length) { workerStarts = resolveWorkers(workerCalls(graph, threads)); for (const call of workerStarts) if (call.problem == "" && !graph.workers.includes(call.file)) { graph.workers.push(call.file); if (!roots.includes(call.file)) roots.push(call.file); } if (root == roots.length) break; }
     const rootFile: string = roots[root];
     let rootIndex: number = -1; for (let i: number = 0; i < discovered.length; i = i + 1) if (discovered[i].file == rootFile) rootIndex = i;
-    if (rootIndex < 0) { if (this.options.verbose) progressDetail("frontend: reading/parsing "+rootFile); discovered.push(readModule(rootFile, graph, cache)); rootIndex = discovered.length - 1; }
+    if (rootIndex < 0) { if (this.options.verbose) progressDetail("frontend: reading/parsing "+rootFile); discovered.push(readAdapted(rootFile, graph, cache, this.options)); rootIndex = discovered.length - 1; }
     if (discovered[rootIndex].state == 2) continue;
     stack.push(rootIndex);
     // An explicit DFS stack handles deep graphs without recursive native calls.
@@ -328,22 +382,29 @@ export class ModuleLoader {
         if (!discovered[index].cached.reused || discovered[index].cached.metadataChanged || !sameStrings(discovered[index].cached.record.dependencies, discovered[index].dependencies)) {
           discovered[index].cached.record.dependencies = discovered[index].dependencies; cache.save(discovered[index].cached.record);
         }
+        if (this.options.refObjects || this.options.dependencies.length > 0) discovered[index].refObjects = moduleRefObjects(discovered[index].file, this.options, graph.prelude);
+        if (this.options.inheritance || this.options.dependencies.length > 0) discovered[index].inheritance = moduleInheritance(discovered[index].file, this.options, graph.prelude);
         if (this.options.exceptions || this.options.dependencies.length > 0) discovered[index].exceptions = moduleExceptions(discovered[index].file, this.options, graph.prelude);
         graph.modules.push(discovered[index]); stack.pop();
       } else {
         let request: ModuleRequest = discovered[index].requests[discovered[index].cursor]; discovered[index].cursor = discovered[index].cursor + 1;
         // Deliberately re-probe paths each load: new higher-priority candidates,
         // removals, aliases, roots and symlinks invalidate routes, never syntax.
-        const dependency: string = resolveRequest(discovered[index].file, request.specifier, this.options);
+        const fromNode: boolean = isNodeModule(request.specifier); const nodeMode: boolean = fromNode && moduleNodeImports(discovered[index].file, this.options);
+        const wanted: string = nodeMode ? nodeTarget(request.specifier, moduleExceptions(discovered[index].file, this.options, graph.prelude), request.typeOnly) : request.specifier;
+        const dependency: string = resolveRequest(discovered[index].file, wanted, this.options);
         const token: rc<ParserToken> = discovered[index].cached.result.ast.nodes[request.node].start;
-        if (dependency == "") {
-          graph.diagnostics.push(new SourceDiagnostic("resolver", "E2101: No se encuentra el módulo '" + request.specifier + "'" + (request.specifier.startsWith(".") ? "\nayuda: la ruta es relativa a este fichero; comprueba el nombre (si no lleva extensión, se prueban .ts y .ets)" : "\nayuda: los imports sin './' se buscan en las raíces y alias de estatic.config.json" + catalogVariant("raiz")) + catalogArg("modulo", request.specifier), discovered[index].file, token));
+        if (dependency == "" && nodeMode) {
+          const note: string = nodeNote(request.specifier);
+          graph.diagnostics.push(new SourceDiagnostic("resolver", "E2112: Estatic no tiene el módulo de Node '" + request.specifier + "'" + (note == "" ? "" : "\nayuda: " + note + catalogVariant("alternativa") + catalogArg("nota", note)) + catalogArg("modulo", request.specifier), discovered[index].file, token));
+        } else if (dependency == "") {
+          graph.diagnostics.push(new SourceDiagnostic("resolver", "E2101: No se encuentra el módulo '" + request.specifier + "'" + (request.specifier.startsWith(".") ? "\nayuda: la ruta es relativa a este fichero; comprueba el nombre (si no lleva extensión, se prueban .ts y .ets)" : (fromNode ? "\nayuda: es un módulo de Node: compila con --node, o solo con --node-imports (o pon \"compiler\": { \"nodeImports\": true } en estatic.config.json)" + catalogVariant("node") : "\nayuda: los imports sin './' se buscan en las raíces y alias de estatic.config.json" + catalogVariant("raiz"))) + catalogArg("modulo", request.specifier), discovered[index].file, token));
         } else {
           request.dependency = dependency; discovered[index].requests[discovered[index].cursor - 1] = request;
           if (!discovered[index].dependencies.includes(dependency)) discovered[index].dependencies.push(dependency);
           let existing: number = -1;
           for (let i: number = 0; i < discovered.length; i = i + 1) { if (discovered[i].file == dependency) { existing = i; break; } }
-          if (existing < 0) { if (this.options.verbose) progressDetail("frontend: reading/parsing "+dependency); discovered.push(readModule(dependency, graph, cache)); stack.push(discovered.length - 1); }
+          if (existing < 0) { if (this.options.verbose) progressDetail("frontend: reading/parsing "+dependency); discovered.push(readAdapted(dependency, graph, cache, this.options)); stack.push(discovered.length - 1); }
           else if (discovered[existing].state == 1) {
             let cycle: string[] = []; let started: boolean = false;
             for (const active of stack) {
