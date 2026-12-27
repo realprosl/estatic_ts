@@ -10,14 +10,14 @@ export class __ReadLineState { closed: boolean = false; reading: boolean = false
 export class Interface {
   readonly __state: rc<__ReadLineState>; readonly __writes: boolean; readonly __prompt: string;
   constructor(writes: boolean, prompt: string) { this.__state = new __ReadLineState(); this.__writes = writes; this.__prompt = prompt; }
-  on(event: "line", go: (line: string) => void): void { this.__state.lines.push(go); if (!this.__state.reading) { this.__state.reading = true; pump(this.__state); } }
-  on(event: "close", go: () => void): void { this.__state.ends.push(go); }
+  on(event: "line", go: (line: string) => void): void { if (this.__state.closed) return; this.__state.lines.push(go); if (!this.__state.reading) { this.__state.reading = true; pump(this.__state); } }
+  on(event: "close", go: () => void): void { if (this.__state.closed) return; this.__state.ends.push(go); }
   question(query: string, go: (answer: string) => void): void { const state: rc<__ReadLineState> = this.__state; if (this.__writes) nativeWrite(query); setTimeout((): void => { const line: string[] = nativeLine(); if (line.length > 0) go(line[0]); else finish(state); }, 0); }
   prompt(): void { if (this.__writes) nativeWrite(this.__prompt); }
   write(text: string): void { if (this.__writes) nativeWrite(text); }
   close(): void { finish(this.__state); }
 }
-function finish(state: rc<__ReadLineState>): void { if (state.closed) return; state.closed = true; const ends: (() => void)[] = state.ends; for (const go of ends) go(); }
+function finish(state: rc<__ReadLineState>): void { if (state.closed) return; state.closed = true; const ends: (() => void)[] = state.ends; state.lines = []; state.ends = []; for (const go of ends) go(); }
 function pump(state: rc<__ReadLineState>): void {
   setTimeout((): void => {
     if (state.closed) return; const line: string[] = nativeLine(); if (line.length == 0) { finish(state); return; }

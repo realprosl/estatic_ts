@@ -120,7 +120,9 @@ struct ReadableState : std::enable_shared_from_this<ReadableState> {
         if (regularFd >= 0) {
             closeRegularFd();
             if (counted) { counted = false; releaseIo(); }
-            if (closedCallback) closedCallback();
+            dataCallbacks.clear(); endCallbacks.clear();
+            auto cb = std::move(closedCallback); closedCallback = nullptr;
+            if (cb) cb();
             return;
         }
         if (!handle || uv_is_closing(handle)) return;
@@ -132,7 +134,9 @@ struct ReadableState : std::enable_shared_from_this<ReadableState> {
             if (type == UV_TTY) delete reinterpret_cast<uv_tty_t*>(handle); else delete reinterpret_cast<uv_pipe_t*>(handle);
             state->pipe = nullptr; state->stream = nullptr; state->handle = nullptr;
             if (state->counted) { state->counted = false; releaseIo(); }
-            if (state->closedCallback) state->closedCallback();
+            state->dataCallbacks.clear(); state->endCallbacks.clear();
+            auto cb = std::move(state->closedCallback); state->closedCallback = nullptr;
+            if (cb) cb();
         });
     }
 };
@@ -201,7 +205,8 @@ struct WritableState : std::enable_shared_from_this<WritableState> {
     void close() {
         if (regularFd >= 0) {
             closing = true; closeRegularFd();
-            if (closedCallback) closedCallback();
+            auto cb = std::move(closedCallback); closedCallback = nullptr;
+            if (cb) cb();
             return;
         }
         if (!handle || closing || uv_is_closing(handle)) return;
@@ -212,7 +217,8 @@ struct WritableState : std::enable_shared_from_this<WritableState> {
             handle->data = nullptr; delete owner;
             if (type == UV_TTY) delete reinterpret_cast<uv_tty_t*>(handle); else delete reinterpret_cast<uv_pipe_t*>(handle);
             state->pipe = nullptr; state->stream = nullptr; state->handle = nullptr;
-            if (state->closedCallback) state->closedCallback();
+            auto cb = std::move(state->closedCallback); state->closedCallback = nullptr;
+            if (cb) cb();
         });
     }
 };
@@ -365,9 +371,12 @@ public:
     ProcessReadable& on(const std::string& event, Callback callback) {
         resolve();
         if constexpr (std::is_invocable_v<Callback&, std::string>) {
-            if (event == "data" && state_) { state_->dataCallbacks.push_back(child_process_detail::dataCallback(std::move(callback))); state_->start(); }
+            if (event == "data" && state_ && !state_->ended) { state_->dataCallbacks.push_back(child_process_detail::dataCallback(std::move(callback))); state_->start(); }
         } else {
-            if (event == "end" && state_) { state_->endCallbacks.push_back(child_process_detail::endCallback(std::move(callback))); state_->start(); }
+            if (event == "end" && state_) {
+                if (state_->ended) { auto cb = child_process_detail::endCallback(std::move(callback)); if (cb) cb(); }
+                else { state_->endCallbacks.push_back(child_process_detail::endCallback(std::move(callback))); state_->start(); }
+            }
         }
         return *this;
     }
@@ -443,7 +452,9 @@ struct ChildProcessState {
     void maybeClose() {
         if (!exited || streamsClosed < 3 || closed) return;
         const auto held = std::move(self); // hasta el final de esta función
-        closed = true; emitClose(); if (ioRetained) { ioRetained = false; child_process_detail::releaseIo(); }
+        closed = true; emitClose();
+        exitCallbacks.clear(); closeCallbacks.clear(); errorCallbacks.clear();
+        if (ioRetained) { ioRetained = false; child_process_detail::releaseIo(); }
     }
     void streamClosed() { streamsClosed++; maybeClose(); }
     void onExit(std::int64_t status, int termSignal) {
@@ -461,12 +472,12 @@ public:
     ProcessReadable stderrStream() const { return ProcessReadable(state_ ? state_->errorOutput : nullptr); }
     ChildProcess& on(const std::string& event, std::function<void(double)> callback) {
         if (!state_) return *this;
-        if (event == "exit") { state_->exitCallbacks.push_back(callback); if (state_->exited && callback) callback(state_->exitCode); }
-        else if (event == "close") { state_->closeCallbacks.push_back(callback); if (state_->closed && callback) callback(state_->exitCode); }
+        if (event == "exit") { if (state_->exited) { if (callback) callback(state_->exitCode); } else state_->exitCallbacks.push_back(std::move(callback)); }
+        else if (event == "close") { if (state_->closed) { if (callback) callback(state_->exitCode); } else state_->closeCallbacks.push_back(std::move(callback)); }
         return *this;
     }
     ChildProcess& on(const std::string& event, std::function<void(std::string)> callback) {
-        if (state_ && event == "error") { state_->errorCallbacks.push_back(callback); if (!state_->spawnError.empty() && callback) callback(state_->spawnError); }
+        if (state_ && event == "error") { if (!state_->spawnError.empty()) { if (callback) callback(state_->spawnError); } else if (!state_->closed) state_->errorCallbacks.push_back(std::move(callback)); }
         return *this;
     }
 private:

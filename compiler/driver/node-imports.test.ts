@@ -116,3 +116,63 @@ fs.rmSync(root, { recursive: true, force: true });`);
   assert.equal(ran.status, 0, ran.stderr);
   assert.equal(ran.stdout, "bucle,f.txt\nbucle:true:false,f.txt:false:false\n");
 });
+test("ChildProcess sin fugas en LSan cuando los listeners capturan el propio hijo", () => {
+  const file = write(`import { spawn } from "node:child_process";
+let closed = 0;
+function launch(): void {
+  const c = spawn("/bin/true", []);
+  c.stdout.on("data", (_chunk) => { c.stdin.end(); });
+  c.on("exit", (code) => { if (code === 0) c.stdin.end(); });
+  c.on("close", (_code) => { c.stdin.end(); closed++; if (closed === 5) console.log("ok", closed); });
+}
+for (let i = 0; i < 5; i++) launch();`);
+  const binary = build(file, "--node", ...sanitize);
+  const ran = spawnSync(binary, [], { ...options, env: { ...process.env, ASAN_OPTIONS: "detect_leaks=1" } });
+  assert.equal(ran.status, 0, ran.stderr);
+  assert.equal(ran.stdout, "ok 5\n");
+});
+test("readline sin fugas en LSan cuando on('line') captura y cierra rl", () => {
+  const file = write(`import readline from "node:readline";
+const rl = readline.createInterface({ input: process.stdin });
+const seen: string[] = [];
+rl.on("line", (line) => { seen.push(line); if (line === "fin") rl.close(); });
+rl.on("close", () => { console.log(seen.join(",")); });`);
+  const binary = build(file, "--node", ...sanitize);
+  const ran = spawnSync(binary, [], { ...options, input: "uno\nfin\ndos\n", env: { ...process.env, ASAN_OPTIONS: "detect_leaks=1" } });
+  assert.equal(ran.status, 0, ran.stderr);
+  assert.equal(ran.stdout, "uno,fin\n");
+});
+test("node:http cierra limpio sin fugas en LSan, limita cuerpo a 1 MiB y libera handlers abandonados", () => {
+  const file = write(`import http from "node:http"; import { spawn } from "node:child_process";
+import type { IncomingMessage, ServerResponse } from "node:http"; interface AddressInfo { address: string; family: string; port: number }
+const server = http.createServer((req: IncomingMessage, res: ServerResponse) => {
+  if (req.url === "/abandona") return;
+  if (req.url === "/fin") { res.end("bye"); server.close(() => { console.log("cerrado"); }); return; }
+  res.end("ok");
+});
+server.listen(0, "127.0.0.1", () => {
+  const port = (server.address() as AddressInfo).port;
+  const script = \`
+    const net = require("node:net");
+    const ask = (text) => new Promise((done) => { let all = ""; const s = net.connect(\${port}, "127.0.0.1", () => s.write(text)); s.on("data", (d) => { all += d; }); s.on("close", () => done(all.split("\\\\r\\\\n")[0])); });
+    (async () => {
+      console.log("cl413:", await ask("POST /big HTTP/1.1\\\\r\\\\nHost: h\\\\r\\\\nContent-Length: 2000000\\\\r\\\\n\\\\r\\\\n"));
+      console.log("ch413:", await ask("POST /big HTTP/1.1\\\\r\\\\nHost: h\\\\r\\\\nTransfer-Encoding: chunked\\\\r\\\\n\\\\r\\\\n100001\\\\r\\\\n"));
+      await new Promise((done) => { const s = net.connect(\${port}, "127.0.0.1", () => { s.write("GET /abandona HTTP/1.1\\\\r\\\\nHost: h\\\\r\\\\n\\\\r\\\\n"); setTimeout(() => { s.destroy(); setTimeout(done, 120); }, 40); }); });
+      const slow = net.connect(\${port}, "127.0.0.1", () => { slow.write("GET /parcial HTTP/1.1\\\\r\\\\n"); });
+      await new Promise((r) => setTimeout(r, 40));
+      console.log("fin:", await ask("GET /fin HTTP/1.1\\\\r\\\\nHost: h\\\\r\\\\n\\\\r\\\\n"));
+      slow.destroy();
+    })();\`;
+  const client = spawn("node", ["-e", script]); let out = "";
+  client.stdout.on("data", (d) => { out += d; });
+  client.on("close", (_code) => { console.log(out.trim()); });
+});`);
+  const binary = build(file, ...node, ...sanitize);
+  const ran = spawnSync(binary, [], { ...options, timeout: 15000, env: { ...process.env, ASAN_OPTIONS: "detect_leaks=1" } });
+  assert.equal(ran.status, 0, ran.stderr);
+  assert.match(ran.stdout, /cl413: HTTP\/1\.1 413 Payload Too Large/);
+  assert.match(ran.stdout, /ch413: HTTP\/1\.1 413 Payload Too Large/);
+  assert.match(ran.stdout, /fin: HTTP\/1\.1 200 OK/);
+  assert.match(ran.stdout, /cerrado/);
+});

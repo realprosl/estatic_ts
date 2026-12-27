@@ -97,3 +97,18 @@ test("node:crypto: timingSafeEqual compara todos los bytes en tiempo constante",
   assert.match(helper, /volatile unsigned char diff/);
   assert.match(helper, /\^/);
 });
+
+test("runtime leaks: ChildProcess, readline, node:http y ~LibuvEventLoop rompen ciclos y drenan handles", () => {
+  const cp = readFileSync("runtime/ets_child_process.hpp", "utf8");
+  assert.match(cp, /exitCallbacks\.clear\(\);\s*closeCallbacks\.clear\(\);\s*errorCallbacks\.clear\(\)/);
+  assert.match(cp, /dataCallbacks\.clear\(\);\s*endCallbacks\.clear\(\)/);
+  const rl = readFileSync("runtime/lib/node/readline.ts", "utf8");
+  assert.match(rl, /state\.lines\s*=\s*\[\];\s*state\.ends\s*=\s*\[\]/);
+  const http = readFileSync("runtime/lib/node/http.ts", "utf8");
+  assert.match(http, /bodyLimit:\s*number\s*=\s*1048576/);
+  assert.match(http, /maxConnections:\s*number\s*=\s*128/);
+  assert.match(http, /state\.handlers\s*=\s*\[\];\s*state\.asyncHandlers\s*=\s*\[\]/);
+  const uv = readFileSync("runtime/runtime_ets_libuv.cpp", "utf8");
+  const dtor = uv.slice(uv.indexOf("LibuvEventLoop::~LibuvEventLoop()"), uv.indexOf("LibuvEventLoop::TimerEntry*"));
+  assert.ok(dtor.indexOf("detached_") < dtor.indexOf("uv_run(&loop_, UV_RUN_DEFAULT)"));
+});

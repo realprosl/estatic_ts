@@ -11,6 +11,7 @@ import { exitProcess as exitWith } from "../process/args";
 @cpp_native("ets_node::listenerAddress") function nativeAddress(listener: TcpListener): string[];
 @cpp_native("ets_node::peerAddress") function nativePeer(connection: TcpConnection): string[];
 @cpp_native("ets_node::httpShutdown") function nativeShutdown(connection: TcpConnection): void;
+@cpp_native("ets_node::httpPeerClosed") function nativePeerClosed(connection: TcpConnection): boolean;
 @cpp_native("ets_node::httpDate") function nativeDate(): string;
 @cpp_native("ets_node::fromHex") function nativeFromHex(text: string): number;
 @cpp_native("ets_node::toHex") function nativeToHex(value: number): string;
@@ -43,7 +44,7 @@ export class __Request {
 
 export class __Response {
   statusCode: number = 200; statusMessage: string = ""; headersSent: boolean = false; writableEnded: boolean = false;
-  __names: string[] = []; __values: string[] = []; __output: string = ""; __chunked: boolean = false; __bodiless: boolean; __keepAlive: boolean; readonly __old: boolean; __finishHandlers: (() => void)[] = []; __wake: (() => void)[] = [];
+  __names: string[] = []; __values: string[] = []; __chunks: string[] = []; __chunked: boolean = false; __bodiless: boolean; __keepAlive: boolean; readonly __old: boolean; __finishHandlers: (() => void)[] = []; __wake: (() => void)[] = [];
   constructor(bodiless: boolean, keepAlive: boolean, old: boolean) { this.__bodiless = bodiless; this.__keepAlive = keepAlive; this.__old = old; }
   setHeader(name: string, value: string | number): void {
     if (this.headersSent) { printError("Error [ERR_HTTP_HEADERS_SENT]: Cannot set headers after they are sent to the client"); return; }
@@ -69,13 +70,13 @@ export class __Response {
     const connection: string | undefined = this.getHeader("connection"); if (connection !== undefined) { if (connection.toLowerCase() == "close") this.__keepAlive = false; }
     else if (this.__keepAlive) { lines.push("Connection: keep-alive"); lines.push("Keep-Alive: timeout=5"); } else lines.push("Connection: close");
     if (!empty && !sized && !this.__bodiless && !this.__old) { if (length >= 0) lines.push("Content-Length: " + `${length}`); else { lines.push("Transfer-Encoding: chunked"); this.__chunked = true; } }
-    if (empty) this.__bodiless = true; this.headersSent = true; this.__output = lines.join("\r\n") + "\r\n\r\n";
+    if (empty) this.__bodiless = true; this.headersSent = true; this.__chunks.push(lines.join("\r\n") + "\r\n\r\n");
   }
-  __send(text: string): void { if (this.__bodiless || text == "") return; this.__output = this.__output + (this.__chunked ? nativeToHex(text.length) + "\r\n" + text + "\r\n" : text); }
+  __send(text: string): void { if (this.__bodiless || text == "") return; this.__chunks.push(this.__chunked ? nativeToHex(text.length) + "\r\n" + text + "\r\n" : text); }
   __notify(): void { const wake: (() => void)[] = this.__wake; this.__wake = []; for (const go of wake) go(); }
   write(chunk: string): boolean { if (this.writableEnded) return false; this.__head(-1); this.__send(chunk); this.__notify(); return true; }
   write(chunk: Buffer): boolean { return this.write(chunk.__bytes); }
-  end(chunk: string = ""): void { if (this.writableEnded) return; this.__head(chunk.length); this.__send(chunk); if (this.__chunked && !this.__bodiless) this.__output = this.__output + "0\r\n\r\n"; this.writableEnded = true; this.__notify(); }
+  end(chunk: string = ""): void { if (this.writableEnded) return; this.__head(chunk.length); this.__send(chunk); if (this.__chunked && !this.__bodiless) this.__chunks.push("0\r\n\r\n"); this.writableEnded = true; this.__notify(); }
   end(chunk: Buffer): void { this.end(chunk.__bytes); }
   on(event: "finish" | "close", handler: () => void): void { this.__finishHandlers.push(handler); }
 }
@@ -123,20 +124,40 @@ function startServer(state: rc<__ServerState>, port: number, host: string): void
 // Sin nadie que escuche "error", el programa termina, como en Node.
 async function listenFailed(state: rc<__ServerState>, error: NodeError): Promise<void> {
   await sleep(0); if (state.errorHandlers.length == 0) { printError("Uncaught " + error.toString()); exitWith(1); }
-  for (const handler of state.errorHandlers) handler(error);
+  const errors: ((error: NodeError) => void)[] = state.errorHandlers;
+  state.handlers = []; state.asyncHandlers = []; state.errorHandlers = []; state.listenHandlers = []; state.closeHandlers = [];
+  for (const handler of errors) handler(error);
+}
+async function refuseAndClose(connection: TcpConnection, status: number): Promise<void> {
+  await refuse(connection, status);
+  nativeClose(connection);
 }
 async function acceptConnections(state: rc<__ServerState>, listener: TcpListener): Promise<void> {
   await sleep(0); for (const ready of state.listenHandlers) ready();
-  while (!state.closing) { const next: Result<TcpConnection, string> = await nativeAccept(listener, 10000000000, cancellationToken(state.stop)); if (next.isOk()) { if (state.closing) nativeClose(next.value()); else { state.open = state.open + 1; serveConnection(state, next.value()); } } else if (!state.closing) await sleep(10); }
+  while (!state.closing) {
+    const next: Result<TcpConnection, string> = await nativeAccept(listener, 10000000000, cancellationToken(state.stop));
+    if (next.isOk()) {
+      if (state.closing) nativeClose(next.value());
+      else if (state.open >= maxConnections) refuseAndClose(next.value(), 503);
+      else { state.open = state.open + 1; serveConnection(state, next.value()); }
+    } else if (!state.closing) await sleep(10);
+  }
   nativeCloseListener(listener); closed(state);
 }
 function stopServer(state: rc<__ServerState>): void {
   if (state.closing) return; state.closing = true; cancel(state.stop); if (state.listener.length == 0) closed(state);
   for (const idle of state.idle) if (idle.waiting) nativeShutdown(idle.connection);
 }
-function closed(state: rc<__ServerState>): void { if (!state.closing || state.open > 0) return; const handlers: (() => void)[] = state.closeHandlers; state.closeHandlers = []; for (const handler of handlers) handler(); }
+function closed(state: rc<__ServerState>): void {
+  if (!state.closing || state.open > 0) return;
+  const handlers: (() => void)[] = state.closeHandlers;
+  state.handlers = []; state.asyncHandlers = []; state.errorHandlers = []; state.listenHandlers = []; state.closeHandlers = [];
+  for (const handler of handlers) handler();
+}
 
 const headLimit: number = 65536;
+const bodyLimit: number = 1048576;
+const maxConnections: number = 128;
 class ParsedHead { method: string = ""; url: string = ""; version: string = ""; headers: IncomingHttpHeaders = new Map<string, string>(); valid: boolean = false; constructor() { } }
 function parseHead(text: string): ParsedHead {
   let head: ParsedHead = new ParsedHead(); const lines: string[] = text.split("\r\n"); const first: string[] = lines[0].split(" ");
@@ -151,37 +172,49 @@ function parseHead(text: string): ParsedHead {
 }
 async function refuse(connection: TcpConnection, status: number): Promise<void> { await nativeWrite(connection, "HTTP/1.1 " + `${status}` + " " + __statusText(status) + "\r\nConnection: close\r\n\r\n"); }
 async function serveConnection(state: rc<__ServerState>, connection: TcpConnection): Promise<void> {
-  const place: rc<IdleConnection> = new IdleConnection(connection); state.idle.push(place); const peer: string[] = nativePeer(connection); const token: CancellationToken = cancellationToken(createCancellation());
+  const place: rc<IdleConnection> = new IdleConnection(connection); state.idle.push(place); const peer: string[] = nativePeer(connection); const token: CancellationToken = cancellationToken(state.stop);
   let pending: string = ""; let alive: boolean = true;
   while (alive) {
     let end: number = pending.indexOf("\r\n\r\n");
     while (end < 0 && alive) {
-      place.waiting = pending == ""; if (state.closing && place.waiting) { alive = false; break; }
+      place.waiting = pending == ""; if (state.closing) { alive = false; break; }
       const more: Result<string, string> = await nativeRead(connection, 65536, 60000, token); if (!more.isOk() || more.value() == "") { alive = false; break; }
       pending = pending + more.value(); end = pending.indexOf("\r\n\r\n"); if (end < 0 && pending.length > headLimit) { await refuse(connection, 431); alive = false; }
     }
     if (!alive) break; place.waiting = false;
     const head: ParsedHead = parseHead(pending.slice(0, end)); pending = pending.slice(end + 4); if (!head.valid) { await refuse(connection, 400); break; }
     const lengthText: string | undefined = head.headers["content-length"]; const coding: string | undefined = head.headers["transfer-encoding"]; const wanted: string | undefined = head.headers["connection"]; const expects: string | undefined = head.headers["expect"];
-    let body: string = ""; let broken: boolean = false; if (expects !== undefined) await nativeWrite(connection, "HTTP/1.1 100 Continue\r\n\r\n");
+    let body: string = ""; let broken: boolean = false; let tooLarge: boolean = false; if (expects !== undefined) await nativeWrite(connection, "HTTP/1.1 100 Continue\r\n\r\n");
     if (coding !== undefined) {
       if (coding.toLowerCase() != "chunked" || lengthText !== undefined) { await refuse(connection, 400); break; }
-      let parts: string[] = [];
+      let parts: string[] = []; let totalBody: number = 0;
       while (true) {
         let line: number = pending.indexOf("\r\n"); while (line < 0 && pending.length < 4096) { const more: Result<string, string> = await nativeRead(connection, 65536, 60000, token); if (!more.isOk() || more.value() == "") break; pending = pending + more.value(); line = pending.indexOf("\r\n"); }
         if (line < 0) { broken = true; break; }
         const mark: string = pending.slice(0, line); const semi: number = mark.indexOf(";"); const size: number = nativeFromHex((semi < 0 ? mark : mark.slice(0, semi)).trim()); if (size < 0) { broken = true; break; }
-        pending = pending.slice(line + 2); while (pending.length < size + 2) { const more: Result<string, string> = await nativeRead(connection, 65536, 60000, token); if (!more.isOk() || more.value() == "") { broken = true; break; } pending = pending + more.value(); }
-        if (broken) break; if (pending.slice(size, size + 2) != "\r\n") { broken = true; break; } parts.push(pending.slice(0, size)); pending = pending.slice(size + 2); if (size == 0) break;
+        if (size > bodyLimit || totalBody + size > bodyLimit) { tooLarge = true; break; }
+        pending = pending.slice(line + 2);
+        if (pending.length < size + 2) {
+          let chunkParts: string[] = [pending]; let got: number = pending.length;
+          while (got < size + 2) { const more: Result<string, string> = await nativeRead(connection, 65536, 60000, token); if (!more.isOk() || more.value() == "") { broken = true; break; } chunkParts.push(more.value()); got = got + more.value().length; }
+          if (broken) break;
+          pending = chunkParts.join("");
+        }
+        if (pending.slice(size, size + 2) != "\r\n") { broken = true; break; }
+        parts.push(pending.slice(0, size)); totalBody = totalBody + size; pending = pending.slice(size + 2); if (size == 0) break;
       }
       body = parts.join("");
     } else if (lengthText !== undefined) {
       let length: number = lengthText == "" || lengthText.length > 12 ? -1 : 0; for (let at: number = 0; at < lengthText.length && length >= 0; at = at + 1) { const digit: number = lengthText.charCodeAt(at) - 48; length = digit < 0 || digit > 9 ? -1 : length * 10 + digit; }
       if (length < 0) { await refuse(connection, 400); break; }
-      let parts: string[] = [pending]; let got: number = pending.length;
-      while (got < length) { const more: Result<string, string> = await nativeRead(connection, 65536, 60000, token); if (!more.isOk() || more.value() == "") { broken = true; break; } parts.push(more.value()); got = got + more.value().length; }
-      const whole: string = parts.join(""); body = whole.slice(0, length); pending = whole.slice(length);
+      if (length > bodyLimit) { tooLarge = true; }
+      else {
+        let parts: string[] = [pending]; let got: number = pending.length;
+        while (got < length) { const more: Result<string, string> = await nativeRead(connection, 65536, 60000, token); if (!more.isOk() || more.value() == "") { broken = true; break; } parts.push(more.value()); got = got + more.value().length; }
+        const whole: string = parts.join(""); body = whole.slice(0, length); pending = whole.slice(length);
+      }
     }
+    if (tooLarge) { await refuse(connection, 413); break; }
     if (broken) { await refuse(connection, 400); break; }
     const asked: string = wanted === undefined ? "" : wanted.toLowerCase(); const keep: boolean = head.version == "1.1" ? asked != "close" : asked == "keep-alive";
     const req: rc<__Request> = new __Request(head.method, head.url, head.version, head.headers, { remoteAddress: peer[0], remotePort: __toNumber(peer[2]) }); req.__body = body;
@@ -190,9 +223,25 @@ async function serveConnection(state: rc<__ServerState>, connection: TcpConnecti
     // Los oyentes suelen capturar req y res: ya entregado, se sueltan para que el ciclo no los retenga.
     req.__deliver(); req.__dataHandlers = []; req.__endHandlers = []; let sent: boolean = true;
     while (true) {
-      const output: string = res.__output; res.__output = ""; const over: boolean = res.writableEnded;
+      const output: string = res.__chunks.length > 0 ? res.__chunks.join("") : ""; res.__chunks = []; const over: boolean = res.writableEnded;
       if (output != "" && sent) { const written: Result<number, string> = await nativeWrite(connection, output); sent = written.isOk(); }
-      if (over) break; if (res.__output == "" && !res.writableEnded) await new Promise<void>((done) => { res.__wake.push(() => { done(); }); });
+      if (over) break;
+      if (res.__chunks.length == 0 && !res.writableEnded) {
+        let aborted: boolean = false;
+        await new Promise<void>((done) => {
+          let settled: boolean = false; let checks: number = 0; let watch: Timer[] = [];
+          const release: (drop: boolean) => void = (drop: boolean): void => {
+            if (settled) return; settled = true; aborted = drop;
+            if (watch.length > 0) cancelTimer(watch[0]); done();
+          };
+          res.__wake.push((): void => { release(false); });
+          watch.push(setInterval((): void => {
+            if (settled) return; checks = checks + 1;
+            if (nativePeerClosed(connection) || checks >= 1200) release(true);
+          }, 50));
+        });
+        if (aborted) { res.writableEnded = true; sent = false; break; }
+      }
     }
     for (const handler of res.__finishHandlers) handler(); res.__finishHandlers = []; res.__wake = []; alive = sent && res.__keepAlive && !state.closing;
   }

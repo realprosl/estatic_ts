@@ -40,6 +40,15 @@ inline std::vector<std::string> listenerAddress(ets::TcpListener listener) { soc
 inline std::vector<std::string> peerAddress(ets::TcpConnection connection) { sockaddr_storage address{}; socklen_t size = sizeof(address); if (::getpeername(connection.fd(), reinterpret_cast<sockaddr*>(&address), &size) != 0) return {"", "", "0"}; return socketName(address); }
 // Corta la conexión sin cerrar el descriptor: quien esté leyendo se despierta con "".
 inline void httpShutdown(ets::TcpConnection connection) { if (connection.valid()) ::shutdown(connection.fd(), SHUT_RDWR); }
+// Comprueba sin consumir bytes si el peer cerró la conexión TCP (EOF o error).
+inline bool httpPeerClosed(ets::TcpConnection connection) {
+    if (!connection.valid()) return true;
+    char peek = 0;
+    const ssize_t got = ::recv(connection.fd(), &peek, 1, MSG_PEEK | MSG_DONTWAIT);
+    if (got == 0) return true;
+    if (got < 0) return errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR;
+    return false;
+}
 inline std::string httpDate() { char text[64]; const std::time_t now = std::time(nullptr); std::tm parts{}; ::gmtime_r(&now, &parts); std::strftime(text, sizeof(text), "%a, %d %b %Y %H:%M:%S GMT", &parts); return text; }
 // Un número en hexadecimal (tamaño de un chunk), o -1.
 inline double fromHex(std::string text) { if (text.empty() || text.size() > 12) return -1; double value = 0; for (const char c : text) { const int digit = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1; if (digit < 0) return -1; value = value * 16 + digit; } return value; }

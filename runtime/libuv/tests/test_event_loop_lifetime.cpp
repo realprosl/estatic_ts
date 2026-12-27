@@ -151,6 +151,46 @@ int main() {
         close(fds[1]);
     }
 
+    std::printf("test 4: detached_ con RAII de handle libuv drena antes de uv_loop_close\n");
+    {
+        struct OwnedTimer {
+            uv_timer_t* handle = nullptr;
+            bool* closedFlag = nullptr;
+            OwnedTimer(uv_loop_t* loop, bool* flag) : handle(new uv_timer_t{}), closedFlag(flag) {
+                uv_timer_init(loop, handle);
+                handle->data = closedFlag;
+                uv_timer_start(handle, [](uv_timer_t*) {}, 60000, 0);
+            }
+            OwnedTimer(const OwnedTimer&) = delete;
+            OwnedTimer(OwnedTimer&& other) noexcept
+                : handle(std::exchange(other.handle, nullptr)),
+                  closedFlag(std::exchange(other.closedFlag, nullptr)) {}
+            ~OwnedTimer() {
+                if (handle) {
+                    uv_timer_stop(handle);
+                    uv_close(reinterpret_cast<uv_handle_t*>(handle), [](uv_handle_t* h) {
+                        auto* flag = static_cast<bool*>(h->data);
+                        if (flag) *flag = true;
+                        delete reinterpret_cast<uv_timer_t*>(h);
+                    });
+                }
+            }
+        };
+        auto holdHandle = [](ets::EventLoop& loop, bool* closedFlag) -> Task {
+            OwnedTimer owned(loop.raw_loop(), closedFlag);
+            co_await SleepAwaiter{loop, std::chrono::hours(1)};
+        };
+        bool handleClosed = false;
+        {
+            ets::EventLoop loop;
+            Task detached = holdHandle(loop, &handleClosed);
+            detached.start();
+            auto raw = std::exchange(detached.handle, {});
+            loop.detach(raw);
+        }
+        check(handleClosed, "el destructor del loop drena handles cerrados por detached_");
+    }
+
     std::printf("\n%d failed\n", failures);
     return failures == 0 ? 0 : 1;
 }
