@@ -1192,6 +1192,22 @@ print(car.power());
 `get` y `set` funcionan como en TypeScript: `c.valor` llama a `get valor()` y `c.valor = v` a `set valor(v)`.
 `c.valor += 1` se escribe entero, `c.valor = c.valor + 1`; una interfaz con el campo `valor` no la cumple un `get`.
 
+### Privados con `#`, claves calculadas e iteradores
+
+```ts
+class Pila<T> {
+  #items: T[] = [];                                  // no se ve fuera, ni en console.log ni en JSON
+  push(x: T): void { this.#items.push(x); }
+  *[Symbol.iterator](): IterableIterator<T> { yield* this.#items; }
+}
+const pila = new Pila<number>(); pila.push(1); pila.push(2);
+for (const x of pila) print(x);                      // y [...pila], new Set(pila), Array.from(pila)
+
+enum Estado { Listo = "listo", Hecho = "hecho" }
+const cuenta = { [Estado.Listo]: 0, [Estado.Hecho]: 0 };
+cuenta[Estado.Listo]++;                              // la clave puede ser una variable de tipo Estado
+```
+
 ## Operadores en clases
 
 Un operador es un método con el nombre entre comillas: `"+"`, `"-"`, `"*"`,

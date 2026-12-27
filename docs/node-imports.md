@@ -82,3 +82,9 @@ módulo de Node da `E2112`, y un nombre que falte dentro de uno, un error que di
 Por dentro, la tabla de módulos y los ajustes del árbol están en
 [`compiler/modules/node-imports.ts`](../compiler/modules/node-imports.ts), y las librerías con la forma de
 Node en `runtime/lib/node/`.
+
+## Globales
+
+Sin importarlas, como en Node: `process`, `Buffer`, `JSON`, `Date` (la clase de `estatic:date`), `structuredClone` y, con
+excepciones, `URL`, `URLSearchParams` y `fetch`. `new URLSearchParams(…)` acepta un texto; la respuesta de `fetch` tiene
+`status`, `ok`, `headers` y `text()`. El cuerpo de una petición se puede leer con `for await (const parte of req)`.

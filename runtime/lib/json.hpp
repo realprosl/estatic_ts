@@ -195,7 +195,8 @@ template<class T> bool read(const ets_json_value& value, T& target, const std::s
         std::string first; bool done = false;
         auto attempt = [&]<class C>(std::type_identity<C>) { if (done) return; C object{}; std::string message; if (readObject(value, object, path, message)) { target = V::make(std::move(object)); done = true; } else if (first.empty()) first = message; };
         [&]<class... C>(std::tuple<C...>*) { (attempt(std::type_identity<std::remove_pointer_t<C>>{}), ...); }(static_cast<typename V::object_types*>(nullptr));
-        if (!done) error = first; return done;
+        if (!done) error = first;
+        return done;
     }
     else if constexpr (SharedBody<V>) { typename V::element_type body{}; if (!read(value, body, path, error)) return false; target = V::make(std::move(body)); return true; }
     else
@@ -215,7 +216,8 @@ template<class T> bool read(const ets_json_value& value, T& target, const std::s
     else if constexpr (is_optional<V>::value) {
         if (value.isNull()) { target = V::missing(); return true; }
         typename std::remove_cvref_t<decltype(target.value())> inner{};
-        if (!read(value, inner, path, error)) return false; target = V(std::move(inner)); return true;
+        if (!read(value, inner, path, error)) return false;
+        target = V(std::move(inner)); return true;
     }
     else if constexpr (is_vector<V>::value) {
         if (!value.isArray()) return fail(error, path, "array", value);
@@ -291,7 +293,8 @@ template<class C> bool readObject(const ets_json_value& value, C& target, const 
     if (!value.isObject()) return fail(error, path, "object", value);
     const auto& object = std::get<ets_json_value::Object>(value.storage); bool ok = true;
     target.ets_typed([&]<class F>(const char* name, std::type_identity<F>, auto& field) {
-        if (!ok) return; auto found = object.find(name); F typed{};
+        if (!ok) return;
+        auto found = object.find(name); F typed{};
         if (found == object.end()) { if constexpr (!is_optional<F>::value) { error = "falta el campo '" + std::string(name) + "' en " + path; ok = false; return; } }
         else if (!read(found->second, typed, path + "." + name, error)) { ok = false; return; }
         field.set(retype<std::remove_cvref_t<decltype(field.get())>>(std::move(typed)));
