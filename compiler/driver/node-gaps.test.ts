@@ -31,11 +31,11 @@ function plain(source: string): string {
   return source;
 }
 const sanitize = ["--cxx-flag", "-fsanitize=address,undefined"]; const release = ["--release", "--tree", "--auto-ref"];
-const programs = ["conversiones", "math", "generadores", "generadores-async", "generadores-interfaz", "arbol", "cache", "campos", "regexp", "anadir-texto", "null", "null-undefined", "null-listas"];
-for (const [name, flags] of [...programs.map(name => [name, sanitize]), ["generadores", release], ["null", release]] as [string, string[]][]) test(`node-gaps: ${name} hace lo mismo que Node (${flags[0]})`, () => {
+const programs = ["conversiones", "math", "generadores", "generadores-async", "generadores-interfaz", "arbol", "cache", "campos", "regexp", "anadir-texto", "null", "null-undefined", "null-listas", "spread-opcional", "asignar-si-falta", "asignar-campos", "map-iterador", "then", "catch", "numeros", "return-promesa", "yield-async", "imprimir", "imprimir-rc", "flecha-sin-retorno"];
+for (const [name, flags] of [...programs.map(name => [name, sanitize]), ["generadores", release], ["null", release], ["then", release], ["catch", release], ["imprimir", release], ["map-iterador", release]] as [string, string[]][]) test(`node-gaps: ${name} hace lo mismo que Node (${flags[0]})`, () => {
   const source = readFileSync(join(root, `test/node-gaps/${name}.ts`), "utf8"); const file = join(directory, name + ".mts"); writeFileSync(file, plain(source));
   const node = spawnSync(process.execPath, ["--experimental-transform-types", "--no-warnings", file], { encoding: "utf8", timeout: 30000 }); assert.equal(node.status, 0, node.stderr);
-  const ran = execute(source, false, ...flags); assert.equal(ran.output, node.stdout, ran.errors); assert.equal(ran.status, 0, ran.errors);
+  const ran = execute(source, false, ...flags, ...(name === "catch" ? ["--exceptions"] : [])); assert.equal(ran.output, node.stdout, ran.errors); assert.equal(ran.status, 0, ran.errors);
 });
 test("JSON escribe y lee null como Node", () => {
   const ran = execute(`import JSON from "estatic:json";
@@ -50,7 +50,11 @@ console.log(Number("0x1f"), Number.isInteger(2), ["1", "b"].map(Number)); const 
 });
 test("lo que std::regex no tiene lo dice al ejecutar", () => { const ran = execute('console.log("abc".replace(/(?<=a)b/, "x"));', false); assert.equal(ran.status, 1); assert.match(ran.errors, /lookbehind/); });
 const T = "class T { xs: number[] = [1]; *g(): Generator<number> { for (const x of this.xs) yield x; } }\nconst t = new T();\n";
+const P = "async function p(): Promise<number> { return 1; }\n";
 const wrong: [string, string, RegExp][] = [
+  ["??= con una llamada a la izquierda", "function f(): number[] { return []; } f()[0] ??= 1;", /A la izquierda de '\?\?='/], ["case null donde no cabe", 'function f(s: string): number { switch (s) { case null: return 1; default: return 2; } } f("a");', /'null' no puede darse aquí/],
+  ["switch sin case undefined", "function f(n: 1 | 2 | undefined): number { switch (n) { case 1: return 1; case 2: return 2; } } f(1);", /E3004/], ["Map de una lista vacía", "const m = new Map([]);", /No se sabe el tipo de este Map/],
+  ["catch sin excepciones", P + "p().catch(() => 0);", /E4501/], ["then con dos funciones", P + "p().then((v) => v, () => 0);", /encadena \.catch/], ["spread que no completa el tipo", "interface A { a: number } const p: Partial<A> = {}; const x: A = { ...p };", /Falta el campo 'a'/],
   ["lista vacía sin tipo", "class A { list = []; }", /'list' necesita tipo/], ["Map vacío sin tipo", "class A { m = new Map(); }", /'m' necesita tipo.*\n?[\s\S]*new Map<string, number>/],
   ["campo undefined", "class A { u = undefined; }", /'u' necesita tipo/], ["campo null", "class A { u = null; }", /'u' necesita tipo/],
   ["Number de un objeto", "class P { x = 1; } console.log(Number(new P()));", /Number\(x\) acepta/], ["Number sin argumento", "console.log(Number());", /Number requiere un argumento/],

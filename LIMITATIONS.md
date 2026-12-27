@@ -13,7 +13,7 @@ El uso de cada característica está en [`README.md`](./README.md).
   `boolean`, `void`, `symbol`, literales, uniones, intersecciones, genéricos con
   restricciones y packs, `keyof`, `typeof`, acceso indexado, condicionales,
   `infer`, mapped, plantillas, tipos de utilidad, `satisfies`, `as`.
-- **Valores ausentes**: `T | undefined`, `?.`, `??`.
+- **Valores ausentes**: `T | undefined`, `?.`, `?.[i]`, `?.()`, `??`, `??=`, `||=`, `&&=`.
 - **Clases** por valor, genéricas, con `private`/`protected`/`public`,
   `readonly`, `static` y operadores como métodos; interfaces estructurales.
 - **Funciones**: sobrecargas, parámetros opcionales, rest y con valor por
@@ -55,9 +55,8 @@ Sin la opción, una función que devuelve un valor lleva su tipo ([README](./REA
 
 - Una función recursiva que devuelve un objeto sin nombre que la contiene, o cuyos `return`
   dependen todos de ella, es `E3013`: se escribe el tipo.
-- `return promesa` en una función `async` no espera la promesa: se escribe `return await promesa`.
-- Una función flecha sin tipo que no devuelve nada en algún camino es `E3004`; en una declarada
-  se añade `undefined`.
+- `return promesa` en una función `async` la espera, salvo dentro de un `try`, donde sus errores no
+  llegarían al `catch`: ahí se escribe `return await promesa`.
 - `return this` y devolver un parámetro `ref<T>` dan una copia, igual que con el tipo escrito.
 
 ---
@@ -92,11 +91,12 @@ implementación: se mantienen aunque el resto de TypeScript se incorpore.
   con índice.
 - Pasar una función a un método de interfaz mientras se recorre un array global con `for…of`
   (E4104): recórrelo con índice.
-- `console.log` de un valor cuyo tipo es una interfaz: imprime sus campos.
 - Asignar a través de una interfaz un campo que ninguna de sus clases declara con ese tipo.
 - Usar un `rc<rc<Dog>[]>` como `rc<rc<Animal>[]>` (con
   [`--ref-objects`](./docs/ref-objects.md), un `Dog[]` sí vale como `Animal[]`).
-- `const x = null` sin tipo, `console.log(null)` y `case null:`; `?.[i]`.
+- `const x = null` sin tipo. `x ??= y`, `||=` y `&&=` con una llamada o `++` a la izquierda.
+- `x += 1` y `(x ??= []).push(1)` con `x` un `T | undefined`: `x = x + 1`, o primero `x ??= []`.
+- `p.then(f, g)`: usa `.catch(g)`. `p.then` sobre un método `async` de un objeto (`o.leer().then(…)`): `E4204`.
 - Guardar o devolver el generador de un método (`const l = [o.walk()]`, `return o.walk()`) y
   modificar su objeto mientras se recorre: se recorre en el momento (`E4204`, `E4207`).
 - `new Promise(async (resolve) => …)`, y `resolve(otraPromesa)`: espera antes su valor.
@@ -106,12 +106,20 @@ implementación: se mantienen aunque el resto de TypeScript se incorpore.
 
 ### Comportamiento distinto de TypeScript
 
-- Salir con `break` de un `for…of` sobre un generador guardado en una variable no lo cierra: un
-  `g.next()` posterior sigue donde estaba (en Node ya ha terminado).
+- `console.log` de un objeto escribe sus campos en el orden del tipo, no en el que se escribieron. Una
+  variable de un tipo interfaz sin métodos solo tiene los campos de la interfaz: es lo que se imprime. Un `Error`
+  sale como `[Error: mensaje]`, sin la pila.
+- `{ ...a, ...b }`: un campo opcional de `b` escrito como `undefined` no pisa el de `a` (en Node, sí); no se
+  distingue de uno que falta.
+- `const it = m.keys()` con `it.next()` recorre las claves que había al pedirlo, no las que cambien después.
+- Lo que se modifica con `r["k"]?.push(x)` es una copia: `r["k"]` es un `T | undefined` que se lee del `Map`.
+- Si se sale de un `for…of` porque algo lanza, el generador guardado en una variable no se cierra; al
+  cerrarlo (`break`, `return`) no se ejecutan sus `finally`.
 - `string.length` y los índices cuentan **bytes UTF-8**: `"año".length` es 4.
 - Los identificadores solo admiten ASCII.
 - `RegExp` usa `std::regex`: sin lookbehind, grupos con nombre ni flags `s u v d`. Un grupo
-  que no participa en el match es `""`, no `undefined`, y el resultado no tiene `index` ni `groups`.
+  que no participa en el match es `""`, no `undefined` (`m[1] === undefined` no compila; `m[1] || "x"` sí
+  vale): el resultado es un `string[]`, y tampoco tiene `index` ni `groups`.
 - Con `import RegExp from "estatic:regexp"` y sin escribir `null` en el programa, un `match` o
   `exec` sin resultado es `undefined`; en los demás casos es `null`, como en Node. Lo mismo vale
   para un `null` leído con `JSON.parse`, que solo es `null` si el programa lo escribe.
@@ -125,7 +133,8 @@ implementación: se mantienen aunque el resto de TypeScript se incorpore.
   recursiva `rc<A> | rc<B>`.
 - Un valor por defecto al desestructurar un campo que el literal no tiene
   (`const { a, b = 2 } = { a: 1 }`) da error; anota el tipo del objeto.
-- El spread que añade campos necesita el tipo anotado.
+- El spread que añade campos que no están en ninguno de los objetos necesita el tipo anotado; sin él,
+  `{ ...a, ...b }` tiene el tipo del que los tenga todos, o el del primero.
 
 ### Memoria y closures
 

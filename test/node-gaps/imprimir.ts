@@ -1,0 +1,7 @@
+interface A { name: string } interface D extends A { n: number; o?: string; z: number | undefined } class Dog implements A { name = "x"; age = 3; private s = [1, 2]; bark(): void {} }
+const d = new Dog(); console.log(d); const l = [new Dog()]; console.log(l); const z: D = { name: "q", n: 1, z: undefined }; console.log(z);
+console.log(new Dog(), { a: 1, b: "x", c: { d: [1, { e: true }] }, "k-1": null as string | null }); console.log([{ a: 1 }, { a: 2 }]); console.log({}); class E {} console.log(new E());
+interface N { v: number; next: N2 | null } interface N2 { v: number; w: { deep: { deeper: { x: number } } } } const n: N = { v: 1, next: { v: 2, w: { deep: { deeper: { x: 1 } } } } }; console.log(n); console.log(new Map([["k", { a: 1 }]]), [d, d].length);
+const long = { firstName: "Alexander", lastName: "Hamilton", address: { street: "Wall Street 57", city: "New York", tags: ["a", "b"] } }; console.log(long); console.log("x", long.address);
+interface Shape { area(): number } class Sq implements Shape { constructor(public side: number) {} area(): number { return this.side ** 2; } } class Ci implements Shape { r = 2; area(): number { return 3; } } const shapes: Shape[] = [new Sq(2), new Ci()]; console.log(shapes, shapes[0]);
+const u: { id: number } | undefined = { id: 1 }; console.log(u); const fn = { run: (x: number): number => x, name: "f" }; console.log(fn); console.log(`${d.name}`);
