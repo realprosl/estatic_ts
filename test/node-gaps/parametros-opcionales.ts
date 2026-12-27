@@ -1,0 +1,13 @@
+const f = (a: number, b = 1) => a + b; console.log(f(1), f(1, 5));
+const g = (a: number, b?: number): number => b === undefined ? a : a + b; console.log(g(1), g(1, 2));
+const fact = (n: number, acc = 1): number => n <= 1 ? acc : fact(n - 1, acc * n); console.log(fact(5));
+const saluda = (quien: string, { signo = "!" }: { signo?: string } = {}) => quien + signo; console.log(saluda("hola"), saluda("ey", { signo: "?" }));
+const dep = (a: number, b = a * 2, c = b + 1) => { b += 1; return [a, b, c]; }; console.log(dep(1), dep(1, 5));
+type M = (a: number, b: string) => void;
+const l: M[] = [(a) => { console.log("l", a); }, () => { console.log("nada"); }]; for (let i = 0; i < l.length; i++) l[i](i, "x");
+const h: M = () => { console.log("h"); }; h(1, "a");
+class K { m: M = (a) => { console.log("k", a); }; pon(m: M): void { this.m = m; } } const k = new K(); k.m(3, ""); k.pon(() => console.log("p")); k.m(1, "");
+const da = (): M => (a) => { console.log("da", a); }; da()(7, "");
+function usa(cb: (a: number, b: number) => number): number { return cb(2, 3); } console.log(usa((a) => a * 10), usa(() => 4));
+const uno = (a: number) => a + 1; console.log(usa(uno)); const o: { cb: M } = { cb: () => { console.log("o"); } }; o.cb(1, "");
+const def = (a: number, b = 100) => a + b; function pide(cb: (a: number) => number): number { return cb(1); } console.log(pide(def), [1, 2].map((v) => def(v)));

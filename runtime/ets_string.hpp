@@ -457,7 +457,8 @@ inline void display(std::ostream& out, const T& value) {
     else if constexpr (InspectSum<T>) std::visit([&](const auto& part) { display(out, part); }, value.data);
     else if constexpr (inspect_custom<T>::value || inspect_container<T> || inspect_boxed_bool<T>::value) { InspectContext ctx; out << inspect_value(ctx, value, 0); }
     else if constexpr (inspect_optional<T>::value) { if (value.isPresent()) display(out, value.value()); else out << (value.isNull() ? "null" : "undefined"); }
-    else out << value;
+    else if constexpr (requires { out << value; }) out << value;
+    else out << "undefined"; // never: no llega a haber ninguno
 }
 template <typename T>
 inline std::string stringify_any(const T& value) {
