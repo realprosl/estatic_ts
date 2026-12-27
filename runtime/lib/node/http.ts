@@ -32,6 +32,11 @@ export class __Request {
   constructor(method: string, url: string, httpVersion: string, headers: IncomingHttpHeaders, socket: RemoteSocket) { this.method = method; this.url = url; this.httpVersion = httpVersion; this.headers = headers; this.socket = socket; }
   setEncoding(encoding: "utf8" | "utf-8"): void { }
   // El cuerpo ya está leído cuando se llama al servidor: se entrega de una vez, después de él.
+  // for await (const chunk of req): el cuerpo entero, cuando ha llegado.
+  async *[Symbol.asyncIterator](): AsyncGenerator<string> {
+    if (!this.complete) await new Promise<void>((resolve) => { this.__endHandlers.push(() => resolve()); });
+    if (this.__body != "") yield this.__body;
+  }
   on(event: "data", handler: (chunk: string) => void): void { if (this.complete) { if (this.__body != "") handler(this.__body); } else this.__dataHandlers.push(handler); }
   on(event: "end" | "close", handler: () => void): void { if (this.complete) handler(); else this.__endHandlers.push(handler); }
   on(event: "error", handler: (error: NodeError) => void): void { }
