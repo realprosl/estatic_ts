@@ -101,3 +101,14 @@ if printf '#include <openssl/ssl.h>\n' | "${cxx}" -x c++ -E - >/dev/null 2>&1; t
   UBSAN_OPTIONS="halt_on_error=1:print_stacktrace=1" \
     "${build_dir}/test_tls_cancel_asan"
 fi
+
+"${cxx}" \
+  -std=c++20 -O1 -g -fno-exceptions \
+  -fsanitize=address,undefined -fno-omit-frame-pointer \
+  -I"${root_dir}" -I"${root_dir}/runtime" \
+  "${root_dir}/runtime/tests/test_weak_purge.cpp" \
+  -pthread -o "${build_dir}/test_weak_purge_asan"
+
+ASAN_OPTIONS="detect_leaks=1:halt_on_error=1" \
+UBSAN_OPTIONS="halt_on_error=1:print_stacktrace=1" \
+  "${build_dir}/test_weak_purge_asan"

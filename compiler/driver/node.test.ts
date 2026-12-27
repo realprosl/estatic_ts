@@ -45,3 +45,14 @@ test("init --node crea un proyecto que compila", () => {
   assert.deepEqual(JSON.parse(readFileSync(join(project, "tsconfig.json"), "utf8")).compilerOptions.types, ["node"]);
   ran = run(["run", "--no-progress", "--", "Ana"], project); assert.equal(ran.status, 0, ran.stderr); assert.equal(ran.stdout, "Hola, Ana\n");
 });
+test("WeakMap y WeakSet rechazan claves primitivas con --node", () => {
+  const file = join(directory, "weak-bad.ts");
+  writeFileSync(file, 'const m = new WeakMap<string, number>(); console.log(m.has("a"));\n');
+  let ran = run([file, "--check", "--node", "--no-progress"]);
+  assert.notEqual(ran.status, 0);
+  assert.match(ran.stderr + ran.stdout, /La clave de WeakMap tiene que ser un objeto o clase/);
+  writeFileSync(file, "const s = new WeakSet<number>(); console.log(s.has(1));\n");
+  ran = run([file, "--check", "--node", "--no-progress"]);
+  assert.notEqual(ran.status, 0);
+  assert.match(ran.stderr + ran.stdout, /La clave de WeakSet tiene que ser un objeto o clase/);
+});
