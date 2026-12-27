@@ -404,7 +404,7 @@ void LibuvEventLoop::runOne() {
     bool hasPolls = !polls_.empty();
     // Si se espera a un resolve, o hay un setTimeout, algo del bucle avisará: se duerme.
     if (turned) {
-        uv_run(&loop_, UV_RUN_NOWAIT);  // quien espera puede tener ya lo suyo
+        // Quien espera puede tener ya lo suyo: si no, volverá a llamar, y entonces tocan temporizadores y E/S.
     } else if ((promiseWaits_ > 0 || !userTimers_.empty()) && !hasPosted && ready_.empty()) {
         uv_run(&loop_, UV_RUN_ONCE);
     } else if (!blockWhenIdle_ && (hasPosted || !ready_.empty() || (!hasTimers && !hasPolls && !externalWake_))) {

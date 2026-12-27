@@ -115,3 +115,5 @@ export default class Number {
   static parseFloat(text: string): number { return parseFloat(text); }
   static parseInt(text: string, radix?: number): number { return parseInt(text, radix); }
 }
+/** new Array(n).fill(valor): una lista con n veces el mismo valor. */
+export function __filled<T>(count: number, value: T): T[] { let out: T[] = []; for (let at: number = 0; at < count; at = at + 1) out.push(value); return out; }

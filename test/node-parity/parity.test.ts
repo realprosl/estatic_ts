@@ -1,6 +1,6 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { basename, join } from "node:path";
 import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
@@ -13,11 +13,6 @@ import { buildNativeCompiler } from "../../compiler/build/native-compiler.ts";
 // diferencias ya conocidas, con su motivo aquí: si una deja de diferir, el test falla
 // para que se pase a programs/.
 const known: Record<string, string> = {
-  "accessors": "los getters y setters con la sintaxis de TypeScript no se admiten",
-  "array-constructor": "new Array<T>(n) no se admite",
-  "async-top-level": "una llamada async en el nivel superior se completa antes de seguir con la línea siguiente",
-  "do-while": "do…while no se admite",
-  "promise-resolve-void": "Promise.resolve() necesita un argumento",
 };
 const here = fileURLToPath(new URL(".", import.meta.url)); const directory = mkdtempSync(join(tmpdir(), "ets-parity-"));
 let etsc = process.env.ESTATIC_NATIVE_BUILD ?? "";
@@ -34,7 +29,7 @@ function estatic(file: string): Run {
   if (built.status !== 0) return { output: "no compila:\n" + built.stdout + built.stderr, status: built.status };
   const run = spawnSync(binary, [], { encoding: "utf8", timeout: 60000 }); return { output: run.stdout, status: run.status };
 }
-const files = (folder: string) => readdirSync(join(here, folder)).filter((name) => name.endsWith(".ts")).sort();
+const files = (folder: string) => (existsSync(join(here, folder)) ? readdirSync(join(here, folder)) : []).filter((name) => name.endsWith(".ts")).sort();
 for (const name of files("programs")) test(`paridad con Node: ${name}`, () => {
   const expected = node(join(here, "programs", name)); assert.equal(expected.status, 0, expected.output); assert.deepEqual(estatic(join(here, "programs", name)), expected);
 });
