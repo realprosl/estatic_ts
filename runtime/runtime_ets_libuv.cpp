@@ -68,6 +68,8 @@ LibuvEventLoop::TimerEntry* LibuvEventLoop::createTimer() {
     timer->loop = this;
     TimerEntry* raw = timer.get();
     timers_.push_back(std::move(timer));
+    raw->selfIt = std::prev(timers_.end());
+    raw->hasSelfIt = true;
     if (uv_timer_init(&loop_, &raw->handle) != 0) std::abort();
     raw->handle.data = raw;
     return raw;
@@ -89,21 +91,23 @@ void LibuvEventLoop::closePoll(int fd, PollState* state) noexcept {
     auto it = polls_.find(fd);
     if (it == polls_.end() || it->second.get() != state) std::abort();
     closingPolls_.push_back(std::move(it->second));
+    state->closingIt = std::prev(closingPolls_.end());
+    state->hasClosingIt = true;
     polls_.erase(it);
     uv_close(reinterpret_cast<uv_handle_t*>(&state->poll), onPollClosed);
 }
 
 void LibuvEventLoop::eraseClosedTimer(TimerEntry* timer) noexcept {
-    const auto it = std::find_if(timers_.begin(), timers_.end(),
-        [timer](const auto& candidate) { return candidate.get() == timer; });
-    if (it == timers_.end()) std::abort();
+    if (!timer || !timer->hasSelfIt) std::abort();
+    auto it = timer->selfIt;
+    timer->hasSelfIt = false;
     timers_.erase(it);
 }
 
 void LibuvEventLoop::eraseClosedPoll(PollState* state) noexcept {
-    const auto it = std::find_if(closingPolls_.begin(), closingPolls_.end(),
-        [state](const auto& candidate) { return candidate.get() == state; });
-    if (it == closingPolls_.end()) std::abort();
+    if (!state || !state->hasClosingIt) std::abort();
+    auto it = state->closingIt;
+    state->hasClosingIt = false;
     closingPolls_.erase(it);
 }
 
@@ -227,6 +231,8 @@ std::shared_ptr<UserTimer> LibuvEventLoop::startUserTimer(std::function<void()> 
     timer->repeat = repeat;
     timer->handle.data = timer.get();
     userTimers_.push_back(timer);
+    timer->selfIt = std::prev(userTimers_.end());
+    timer->hasSelfIt = true;
     // Un intervalo de 0 ms no se repite en libuv: como en Node, el mínimo es 1.
     if (repeat && ms == 0) ms = 1;
     if (uv_timer_start(&timer->handle, onUserTimer, ms, repeat ? ms : 0) != 0) closeUserTimer(timer.get());
@@ -244,9 +250,9 @@ void LibuvEventLoop::onUserTimer(uv_timer_t* h) {
 void LibuvEventLoop::closeUserTimer(UserTimer* timer) noexcept {
     if (timer->closing) return;
     timer->closing = true;
-    auto found = std::find_if(userTimers_.begin(), userTimers_.end(),
-        [timer](const auto& entry) { return entry.get() == timer; });
-    if (found == userTimers_.end()) std::abort();
+    if (!timer->hasSelfIt) std::abort();
+    auto found = timer->selfIt;
+    timer->hasSelfIt = false;
     // libuv usa el handle hasta el callback de cierre: hasta entonces lo retiene.
     timer->handle.data = new std::shared_ptr<UserTimer>(std::move(*found));
     userTimers_.erase(found);
@@ -468,8 +474,19 @@ void LibuvEventLoop::processCancellations() {
 void LibuvEventLoop::cleanupFiredPollEntries() {
     std::vector<std::pair<int, PollState*>> empty;
     for (auto& [fd, state] : polls_) {
+        const auto before = state->entries.size();
         state->entries.remove_if([](const PollEntry& entry) { return entry.fired; });
-        if (state->entries.empty()) empty.push_back({fd, state.get()});
+        if (state->entries.empty()) {
+            empty.push_back({fd, state.get()});
+        } else if (state->entries.size() != before && !state->closing) {
+            int uvEvents = 0;
+            for (const auto& pending : state->entries) {
+                if (pending.events & POLLIN) uvEvents |= UV_READABLE;
+                if (pending.events & POLLOUT) uvEvents |= UV_WRITABLE;
+                if (pending.events & POLLPRI) uvEvents |= UV_PRIORITIZED;
+            }
+            if (uvEvents != 0) uv_poll_start(&state->poll, uvEvents, onPoll);
+        }
     }
     for (const auto& [fd, state] : empty) closePoll(fd, state);
 }
@@ -495,22 +512,26 @@ bool LibuvEventLoop::drainTurns() {
 }
 
 void LibuvEventLoop::onPoll(uv_poll_t* h, int status, int events) {
-    (void)status; (void)events;
     auto* ps = static_cast<PollState*>(h->data);
     auto* self = ps->loop;
     for (auto& e : ps->entries) {
-        if (!e.fired) {
-            e.fired = true;
-            if (e.result) *e.result = WaitResult::ready;
-            if (e.timeoutTimer) {
-                TimerEntry* timer = e.timeoutTimer;
-                e.timeoutTimer = nullptr;
-                timer->pollPtr = nullptr;
-                timer->fired = true;
-                self->closeTimer(timer);
-            }
-            self->ready_.push_back(e.handle);
+        if (e.fired) continue;
+        const bool matched = (status < 0) ||
+            ((events & UV_DISCONNECT) != 0) ||
+            ((e.events & POLLIN) && (events & UV_READABLE)) ||
+            ((e.events & POLLOUT) && (events & UV_WRITABLE)) ||
+            ((e.events & POLLPRI) && (events & UV_PRIORITIZED));
+        if (!matched) continue;
+        e.fired = true;
+        if (e.result) *e.result = WaitResult::ready;
+        if (e.timeoutTimer) {
+            TimerEntry* timer = e.timeoutTimer;
+            e.timeoutTimer = nullptr;
+            timer->pollPtr = nullptr;
+            timer->fired = true;
+            self->closeTimer(timer);
         }
+        self->ready_.push_back(e.handle);
     }
 }
 
