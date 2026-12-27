@@ -31,6 +31,21 @@ LibuvEventLoop::LibuvEventLoop() {
 }
 
 LibuvEventLoop::~LibuvEventLoop() {
+    // Destruir primero las corrutinas detached_ para que cualquier objeto RAII
+    // en sus frames cierre sus handles de libuv antes de drenar el loop y llamar
+    // a uv_loop_close() (evita UV_EBUSY).
+    auto detached = std::move(detached_);
+    detached_.clear();
+    ready_.clear(); turns_.clear();
+    {
+        std::lock_guard lock(postedMutex_);
+        posted_.clear();
+    }
+    for (auto& d : detached) {
+        if (d.handle) d.handle.destroy();
+    }
+    detached.clear();
+
     // uv_close es asincrono: la memoria que contiene un uv_handle_t debe
     // sobrevivir hasta su callback de cierre. closeTimer/closePoll mueven o
     // conservan el ownership y los callbacks eliminan finalmente el objeto.
@@ -43,17 +58,6 @@ LibuvEventLoop::~LibuvEventLoop() {
     }
     uv_close(reinterpret_cast<uv_handle_t*>(&wake_), nullptr);
     uv_run(&loop_, UV_RUN_DEFAULT);
-
-    // Ya no puede ejecutarse ningun callback que conserve estos handles.
-    for (auto& d : detached_) {
-        if (d.handle) d.handle.destroy();
-    }
-    detached_.clear();
-    ready_.clear(); turns_.clear();
-    {
-        std::lock_guard lock(postedMutex_);
-        posted_.clear();
-    }
 
     if (!timers_.empty() || !closingPolls_.empty()) std::abort();
     if (uv_loop_close(&loop_) != 0) std::abort();

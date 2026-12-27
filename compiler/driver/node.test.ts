@@ -12,7 +12,7 @@ let etsc = process.env.ESTATIC_NATIVE_BUILD ?? "";
 const directory = mkdtempSync(join(tmpdir(), "ets-node-"));
 before(async () => { if (etsc === "") etsc = await buildNativeCompiler(); });
 after(() => rmSync(directory, { recursive: true, force: true }));
-function run(args: string[], cwd = directory, env = {}) { return spawnSync(etsc, args, { cwd, encoding: "utf8", timeout: 600000, env: { ...process.env, ASAN_OPTIONS: "detect_leaks=0", ESTC_ROOT: root, ...env } }); }
+function run(args: string[], cwd = directory, env = {}) { return spawnSync(etsc, args, { cwd, encoding: "utf8", timeout: 600000, env: { ...process.env, ASAN_OPTIONS: "detect_leaks=1", ESTC_ROOT: root, ...env } }); }
 const node = (file: string) => { const ran = spawnSync(process.execPath, ["--experimental-strip-types", "--experimental-transform-types", "--no-warnings", file], { encoding: "utf8", timeout: 30000 }); assert.equal(ran.status, 0, ran.stderr); return ran.stdout; };
 const program = `import { basename } from "node:path";\nfunction f(n: number) { if (n < 0) throw new RangeError("malo"); return { n }; }\nconst a = f(1); const b = a; b.n = 7;\ntry { f(-1); } catch (e) { if (e instanceof RangeError) console.log(e.message, a.n, basename("/x/y")); }\n`;
 
