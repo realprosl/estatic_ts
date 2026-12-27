@@ -62,6 +62,10 @@
     "ayuda": "declárala con 'let' o 'const', o impórtala de otro módulo",
     "explicacion": "El nombre no está declarado en este bloque ni en los que lo contienen, ni importado. Comprueba si está mal escrito, si se declaró dentro de otro bloque o si falta el import."
   },
+  "E2001/dinamico": {
+    "mensaje": "No existe '{nombre}' en este ámbito",
+    "ayuda": "compila con --{nombre}, o pon \"compiler\": { \"{nombre}\": true } en estatic.config.json"
+  },
   "E2001/sugerencia": {
     "mensaje": "No existe '{nombre}' en este ámbito",
     "ayuda": "¿querías decir '{sugerencia}'?"

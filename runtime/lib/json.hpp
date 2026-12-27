@@ -114,6 +114,7 @@ inline void writeValue(std::string& out, const ets_json_value& value, Layout& la
 template<class T> bool write(std::string& out, const T& value, Layout& layout) {
     using V = std::remove_cvref_t<T>;
     if constexpr (is_slot<V>::value) return write(out, value.get(), layout);
+    else if constexpr (requires { requires V::dynamic_value; }) return any_write(out, value, layout);
     else if constexpr (SharedObject<V>) { Nested guard; bool written = false; visit_object(value, [&](const auto& object) { written = write(out, object, layout); }); return written; }
     else if constexpr (SharedBody<V>) { Nested guard; return write(out, *value, layout); }
     else if constexpr (std::is_same_v<V, bool>) { out += value ? "true" : "false"; return true; }
@@ -152,6 +153,9 @@ template<class T> bool write(std::string& out, const T& value, Layout& layout) {
     else { out += "null"; return true; }
 }
 
+// Un valor con etiqueta (docs/any.md) se escribe y se lee con sus propias funciones (ets_any.hpp).
+template<class T> concept Dynamic = requires { requires T::dynamic_value; };
+
 template<class T> std::string stringify(const T& value, double spaces, const std::string& text) {
     Layout layout;
     if (text.empty()) { const int count = spaces != spaces ? 0 : static_cast<int>(std::min(10.0, std::max(0.0, std::trunc(spaces)))); layout.gap = std::string(count, ' '); }
@@ -187,8 +191,11 @@ template<class T> constexpr bool optionalField() {
 template<class C> bool readObject(const ets_json_value& value, C& target, const std::string& path, std::string& error);
 template<class To, class From> To retype(From&& from);
 
+// Al leer un tipo con algún any dentro, el árbol no sirve (no guarda el orden de las claves): se vuelve a leer con él.
+inline thread_local bool dynamic_found = false;
 template<class T> bool read(const ets_json_value& value, T& target, const std::string& path, std::string& error) {
     using V = std::remove_cvref_t<T>;
+    if constexpr (requires { requires V::dynamic_value; }) { dynamic_found = true; return true; } else
     if constexpr (TypedObject<V>) {
         // La primera clase que encaja (casi siempre solo hay una).
         std::string first; bool done = false;
@@ -317,8 +324,9 @@ struct Decoded {
         using T = std::remove_cvref_t<decltype(std::declval<R&>().value())>;
         ets_json_value tree; std::string error;
         if (!ets_json_parser::parseDocument(text, tree, error)) return R::failure("JSON no válido: " + error);
-        T result{};
+        T result{}; dynamic_found = false;
         if (!read(tree, result, "$", error)) return R::failure(error);
+        if constexpr (requires { any_reread(text, result); }) if (dynamic_found) any_reread(text, result);
         return R::success(std::move(result));
     }
     // Lo mismo con las clases a la vista (Typed) y el resultado como lo guarda el programa.

@@ -12,6 +12,9 @@
 #include <vector>
 #include "runtime/ets_ir.hpp"
 #include "runtime/ets_string.hpp"
+#ifdef ETS_DYNAMIC
+#include "runtime/ets_any.hpp"
+#endif
 
 namespace ets_node {
 
@@ -20,6 +23,7 @@ struct Value {
     Kind kind = Undefined; std::any held; std::string name;  // la clase, si es un objeto de una
     bool boolean = false; double number = 0; std::string text;
     // Lo de dentro, solo si hace falta: los campos con su nombre, los elementos, o clave y valor seguidos.
+    std::function<std::any()> dynamic;  // el mismo valor como un any (docs/any.md), si el programa los usa
     std::function<std::vector<std::pair<std::string, Value>>()> fields; std::function<std::vector<Value>()> items;
 };
 
@@ -27,9 +31,18 @@ template <typename T> struct value_boxes : std::false_type {};
 template <typename... A> struct value_boxes<std::variant<A...>> : std::bool_constant<ets::inspect_boxes<std::variant<A...>>::value> {};
 template <typename T> concept ValueSum = !ets::InspectRecord<T> && requires(const T& value) { std::visit([](const auto&) {}, value.data); };
 
+template <typename T> Value value_parts(const T& input);
 template <typename T> Value value_of(const T& input) {
+    Value out = value_parts(input);
+#ifdef ETS_DYNAMIC
+    if constexpr (!std::is_same_v<T, std::nullptr_t> && std::is_copy_constructible_v<T>) if (!out.dynamic) out.dynamic = [input] { return std::any(ets::ir::any_from<T>(input)); };
+#endif
+    return out;
+}
+template <typename T> Value value_parts(const T& input) {
     Value out;
     if constexpr (std::is_same_v<T, std::nullptr_t>) return out;
+    else if constexpr (requires { requires T::dynamic_value; }) return any_node_value<Value>(input);
     else if constexpr (ets::inspect_optional<T>::value) { if (input.isPresent()) return value_of(input.value()); if (input.isNull()) out.kind = Value::Null; return out; }
     else if constexpr (ets::InspectInterface<T>) return std::visit([](const auto& box) -> Value { if constexpr (std::is_same_v<std::remove_cvref_t<decltype(box)>, std::monostate>) return Value{}; else return value_of(box.get()); }, input.data);
     else if constexpr (ValueSum<T>) return std::visit([](const auto& part) { return value_of(part); }, input.data);
@@ -85,6 +98,7 @@ template <typename P> bool value_as(const Value& value, P& out) {
         T inner{}; if (!value_as(value, inner)) return false; out = P::some(std::move(inner)); return true;
     } else {
         if constexpr (std::is_copy_constructible_v<P>) if (const P* exact = std::any_cast<P>(&value.held)) { out = *exact; return true; }
+        if constexpr (requires { requires P::dynamic_value; }) { if (value.dynamic) { std::any made = value.dynamic(); if (const P* found = std::any_cast<P>(&made)) { out = *found; return true; } } return false; } else
         if constexpr (std::is_same_v<P, bool>) { if (value.kind != Value::Boolean) return false; out = value.boolean; return true; }
         else if constexpr (requires { P::shared_body; }) { typename P::element_type made{}; if (!value_as(value, made)) return false; out = P::make(std::move(made)); return true; }
         else if constexpr (std::is_arithmetic_v<P>) { if (value.kind != Value::Number) return false; out = static_cast<P>(value.number); return true; }
