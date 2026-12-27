@@ -651,8 +651,10 @@ template <typename T, typename A> struct ets_is_vector<std::vector<T, A>> : std:
 template <typename T> struct ets_is_std_tuple : std::false_type {};
 template <typename... T> struct ets_is_std_tuple<std::tuple<T...>> : std::true_type {};
 template <typename T>
-inline bool ets_is_array(const T&) {
-    return ets_is_vector<T>::value || ets_is_std_tuple<T>::value;
+inline bool ets_is_array(const T& value) {
+    if constexpr (requires { std::variant_size<std::remove_cvref_t<decltype(value.data)>>::value; }) return std::visit([](const auto& part) { return ets_is_array(part); }, value.data); // una unión: la alternativa que haya
+    else if constexpr (requires { typename T::element_type; *value; }) return ets_is_array(*value);
+    else return ets_is_vector<T>::value || ets_is_std_tuple<T>::value;
 }
 template <typename R, typename... Items>
 inline R ets_array_of(Items&&... items) {

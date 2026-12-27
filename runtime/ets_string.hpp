@@ -426,6 +426,11 @@ template <InspectInterface T> struct inspect_custom<T> : std::true_type {
         return std::visit([&](const auto& box) -> std::string { if constexpr (std::is_same_v<std::remove_cvref_t<decltype(box)>, std::monostate>) return "undefined"; else return inspect_value(ctx, box.get(), depth); }, value.data);
     }
 };
+// Una unión (string | number): su alternativa, con las comillas que le tocan dentro de otro valor.
+template <typename T> concept InspectSum = !InspectRecord<T> && !InspectInterface<T> && requires(const T& value) { std::variant_size<std::remove_cvref_t<decltype(value.data)>>::value; };
+template <InspectSum T> struct inspect_custom<T> : std::true_type {
+    static std::string show(InspectContext& ctx, const T& value, int depth) { return std::visit([&](const auto& part) -> std::string { return inspect_value(ctx, part, depth); }, value.data); }
+};
 template <InspectShared T> struct inspect_custom<T> : std::true_type {
     static std::string show(InspectContext& ctx, const T& value, int depth) {
         if (!value) return "undefined";
@@ -449,6 +454,7 @@ template <typename T>
 inline void display(std::ostream& out, const T& value) {
     if constexpr (std::is_same_v<T, bool>) out << (value ? "true" : "false");
     else if constexpr (std::is_floating_point_v<T>) out << js_number(static_cast<double>(value));
+    else if constexpr (InspectSum<T>) std::visit([&](const auto& part) { display(out, part); }, value.data);
     else if constexpr (inspect_custom<T>::value || inspect_container<T> || inspect_boxed_bool<T>::value) { InspectContext ctx; out << inspect_value(ctx, value, 0); }
     else if constexpr (inspect_optional<T>::value) { if (value.isPresent()) display(out, value.value()); else out << (value.isNull() ? "null" : "undefined"); }
     else out << value;
