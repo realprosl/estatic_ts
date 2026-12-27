@@ -608,6 +608,13 @@ inline std::vector<T> ets_splice_vec(std::vector<T>& vec, double start, double c
     const std::size_t from = ets_relative_index(start, vec.size());
     return ets_splice_items_vec(vec, from, ets_splice_count(vec, from, count), std::forward<Items>(items)...);
 }
+// lista.length = n
+template <typename T>
+inline void ets_set_length(std::vector<T>& vec, double length) {
+    if (length < 0 || length != std::floor(length) || length > 4294967295.0) { std::fflush(stdout); std::fputs("RangeError: Invalid array length\n", stderr); std::exit(1); }
+    if (length > static_cast<double>(vec.size())) { std::fflush(stdout); std::fputs("lista.length = n solo puede acortar la lista: alargarla dejaría huecos\n", stderr); std::exit(1); }
+    vec.erase(vec.begin() + static_cast<std::ptrdiff_t>(length), vec.end());
+}
 template <typename T, typename... Items>
 inline std::vector<T> ets_to_spliced_vec(const std::vector<T>& vec, Items&&... args) {
     std::vector<T> copy = vec;
@@ -658,9 +665,11 @@ template <typename S, typename F>
 inline void ets_array_source(const S& source, F&& visit) {
     std::size_t index = 0;
     if constexpr (std::is_same_v<S, std::string>) {
-        for (std::size_t at = 0; at < source.size();) visit(string_next(source, at), index++);
+        for (std::size_t at = 0; at < source.size();) visit(ets::string_next(source, at), index++);
     } else if constexpr (ets_is_vector<S>::value) {
         for (const auto& item : source) visit(item, index++);
+    } else if constexpr (requires { source.at(std::size_t{0}); source.size(); }) {
+        for (std::size_t at = 0; at < source.size(); ++at) visit(static_cast<double>(source.at(at)), index++); // un typed array
     } else if constexpr (requires(S& running) { running.advance(); }) {
         for (S running = source; running.advance();) visit(running.value(), index++); // un generador
     } else if constexpr (requires { source.data().begin()->second; }) {

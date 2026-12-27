@@ -98,8 +98,13 @@ function hasExtension(file: string): boolean {
   }
   return dot > base;
 }
+// La ruta de un fichero que quizá no existe todavía: la de su carpeta y su nombre (#491).
+export function placedFile(file: string): string {
+  const direct: string = canonicalFile(file); if (direct != "") return direct;
+  const slash: number = file.lastIndexOf("/"); const folder: string = canonicalFile(slash < 0 ? "." : slash == 0 ? "/" : file.slice(0, slash)); return folder == "" ? "" : (folder == "/" ? "" : folder) + "/" + file.slice(slash + 1, file.length);
+}
 export function resolveSourceFile(requested: string): string {
-  if (hasExtension(requested)) { const direct: string = canonicalFile(requested); if (direct != "") return direct; }
+  if (hasExtension(requested)) { const direct: string = canonicalFile(requested); if (direct != "") return direct; if (overrideFile != "" && placedFile(requested) == overrideFile) return overrideFile; }
   const ts: string = canonicalFile(requested + ".ts"); if (ts != "") return ts;
   return canonicalFile(requested + ".ets");
 }

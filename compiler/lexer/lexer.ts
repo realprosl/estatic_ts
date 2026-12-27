@@ -65,6 +65,14 @@ export class Lexer {
   identifierStart(c: string): boolean {
     return c != "" && "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_$".includes(c, 0);
   }
+  // ¿Empieza ahí una letra? Fuera de ASCII, cualquier carácter que no sea un signo o un espacio (año, ñ, 日本).
+  letterAt(ahead: number): boolean {
+    const c: string = this.peek(ahead); if (this.identifierStart(c)) return true; const at: number = this.byteOffset + ahead; if (c == "") return false; const lead: number = this.source.charCodeAt(at); if (lead < 194 || lead > 244) return false;
+    const size: number = lead < 224 ? 2 : lead < 240 ? 3 : 4; if (at + size > this.source.length) return false; let code: number = size == 2 ? lead - 192 : size == 3 ? lead - 224 : lead - 240;
+    for (let k: number = 1; k < size; k = k + 1) code = code * 64 + this.source.charCodeAt(at + k) - 128;
+    if (code < 192) return code == 170 || code == 181 || code == 186; if (code == 215 || code == 247) return false;
+    return !(code >= 8192 && code <= 8303) && !(code >= 8352 && code <= 11263) && !(code >= 12288 && code <= 12292) && !(code >= 12296 && code <= 12320) && !(code >= 65280 && code <= 65312) && !(code >= 57344 && code <= 63743) && code != 65279 && code < 126976;
+  }
   digit(c: string): boolean { return c != "" && "0123456789".includes(c, 0); }
   identifierPart(c: string): boolean { return this.identifierStart(c) || this.digit(c); }
   keywordKind(word: string): string {
@@ -138,7 +146,7 @@ export class Lexer {
   }
   identifier(offset: number, line: number, column: number): void {
     const start: number = this.byteOffset;
-    while (this.identifierPart(this.peek(0))) this.advance();
+    while (this.letterAt(0) || this.digit(this.peek(0))) this.advance();
     const value: string = this.source.slice(start, this.byteOffset);
     this.emit(this.keywordKind(value), value, offset, line, column);
   }
@@ -340,9 +348,9 @@ export class Lexer {
       if (!this.atEnd()) {
         const offset: number = this.offset; const line: number = this.line; const column: number = this.column;
         const c: string = this.peek(0);
-        if (this.identifierStart(c)) this.identifier(offset, line, column);
+        if (this.letterAt(0)) this.identifier(offset, line, column);
         // #nombre, privado de una clase: el parser le pone el nombre de la clase (privateNames).
-        else if (c == "#" && this.identifierStart(this.peek(1))) { this.advance(); const from: number = this.byteOffset; while (this.identifierPart(this.peek(0))) this.advance(); this.emit("identifier", "#" + this.source.slice(from, this.byteOffset), offset, line, column); }
+        else if (c == "#" && this.letterAt(1)) { this.advance(); const from: number = this.byteOffset; while (this.letterAt(0) || this.digit(this.peek(0))) this.advance(); this.emit("identifier", "#" + this.source.slice(from, this.byteOffset), offset, line, column); }
         else if (this.digit(c)) this.scanNumber(offset, line, column);
         else if (c == "\"" || c == "'") this.scanString(offset, line, column);
         else if (c == "`") this.scanTemplate(offset, line, column);
