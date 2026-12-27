@@ -16,6 +16,7 @@
 #pragma once
 
 #include "runtime/ets_clock.hpp"
+#include <deque>
 #include <coroutine>
 #include <cstdint>
 #include <functional>
@@ -183,7 +184,7 @@ private:
     std::mutex postedMutex_;
     std::vector<std::coroutine_handle<>> posted_;
     std::vector<std::coroutine_handle<>> ready_;
-    std::vector<std::coroutine_handle<>> turns_;
+    std::deque<std::coroutine_handle<>> turns_;
     bool drainTurns();
     std::vector<std::coroutine_handle<>> detached_to_reap_;
     // V26: stop() solicita al run() terminar.

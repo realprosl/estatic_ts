@@ -482,11 +482,12 @@ void LibuvEventLoop::drainReady() {
 
 bool LibuvEventLoop::drainTurns() {
     const bool any = !turns_.empty();
-    for (std::size_t at = 0; at < turns_.size(); ++at) {
-        const auto handle = turns_[at];
+    // Se saca antes de seguir: lo que se reanuda puede volver a entrar aquí.
+    while (!turns_.empty()) {
+        const auto handle = turns_.front(); turns_.pop_front();
         if (handle && !handle.done()) handle.resume();
     }
-    turns_.clear(); return any;
+    return any;
 }
 
 void LibuvEventLoop::onPoll(uv_poll_t* h, int status, int events) {
