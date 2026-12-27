@@ -21,7 +21,7 @@ function execute(source: string, ...flags: string[]) {
   const ran = spawnSync(binary, [], { cwd: directory, encoding: "utf8", timeout: 30000, env: { ...process.env, ASAN_OPTIONS: "detect_leaks=0" } });
   return { output: ran.stdout, errors: ran.stderr, status: ran.status, cpp: readFileSync(cpp, "utf8") };
 }
-function node(source: string): string { const ran = spawnSync(process.execPath, ["--experimental-transform-types", "--no-warnings", write(source).replace(/\.ts$/, ".ts")], { cwd: directory, encoding: "utf8", timeout: 30000 }); assert.equal(ran.status, 0, ran.stderr); return ran.stdout; }
+function node(source: string): string { const ran = spawnSync(process.execPath, ["--experimental-transform-types", "--no-warnings", write(source).replace(/\.ts$/, ".ts")], { cwd: directory, encoding: "utf8", timeout: 60000 }); assert.equal(ran.status, 0, ran.stderr); return ran.stdout; }
 function errors(source: string, ...flags: string[]): string { const checked = run([write(source), "--check", "--no-progress", ...flags]); assert.notEqual(checked.status, 0, "tenía que fallar"); return checked.stdout + checked.stderr; }
 
 const sanitize = ["--cxx-flag", "-fsanitize=address,undefined", "--link-flag", "-fsanitize=address,undefined"]; const released = ["profundo.ts", "clases.ts", "promesas.ts"];

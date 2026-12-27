@@ -15,6 +15,7 @@
 #include <cstring>
 #include <deque>
 #include <exception>
+#include <iostream>
 #include <memory>
 #include <span>
 #include <string>
