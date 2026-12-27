@@ -30,7 +30,12 @@ let analyzedFiles:string[]=[];
 // Un programa que falla por varias cosas propias de Node (o por un import de Node) no está mal escrito: le falta
 // --node. Se dice una vez, al final. Con alguno de sus modos ya puesto se supone que se han elegido a mano.
 let nodeAdvice:boolean=true;let nodeSigns:string[]=[];
-function nodeSign(code:string,message:string):void{let sign="";if(code=="E1002"||code=="E4501")sign=code;else if(code=="E2101"&&message.includes("--node-imports"))sign="import";if(sign!=""&&!nodeSigns.includes(sign))nodeSigns.push(sign);}
+function nodeSign(code:string,message:string,file:string):void{
+ let sign="";if(code=="E1002"||code=="E4501")sign=code;else if(code=="E2101"&&message.includes("--node-imports"))sign="import";
+ // E1002 sale al analizar la sintaxis, antes que los imports: se miran en el texto.
+ if(sign=="E1002"&&exists(file)){const text=readText(file);for(const name of ["node:","fs\"","path\"","os\"","http\"","child_process\""])if(text.includes("from \""+name))sign="import";}
+ if(sign!=""&&!nodeSigns.includes(sign))nodeSigns.push(sign);
+}
 function nodeHint():string{return nodeAdvice&&(nodeSigns.length>1||nodeSigns.includes("import"))?(environment("ESTC_LANG")=="en"?"\nhelp: this looks like Node code: try --node (or \"compiler\": { \"node\": true } in estatic.config.json)":"\nayuda: parece código de Node: prueba con --node (o \"compiler\": { \"node\": true } en estatic.config.json)"):"";}
 // --node no hace nada por sí misma: activa cada modo que necesita el código de Node.
 function enableNode(options:ref<LoaderOptions>):void{options.exceptions=true;options.refObjects=true;options.inferReturns=true;options.nodeImports=true;}
@@ -66,7 +71,7 @@ function printWarnings():void{const notices:IrIssue[]=warnings;for(const d of no
 function emitModuleInterface(entry:string,options:LoaderOptions):void{
  let loader=new ModuleLoader(options);const graph=loader.load(entry);const project=analyzeProject(graph,false);
  let diagnostics=project.graph.diagnostics;for(const d of project.binding.diagnostics)diagnostics.push(d);for(const d of project.checked.diagnostics)diagnostics.push(d);
- if(diagnostics.length>0){progressFinish(false);for(const d of diagnostics){nodeSign(d.code,d.message);printError(renderDiagnostic(d.code,d.message,d.file,d.token.offset,d.endToken.endOffset));printError("");}driverError(renderSummary(diagnostics.length)+nodeHint());}
+ if(diagnostics.length>0){progressFinish(false);for(const d of diagnostics){printError(renderDiagnostic(d.code,d.message,d.file,d.token.offset,d.endToken.endOffset));printError("");}driverError(renderSummary(diagnostics.length));}
  const file=canonicalFile(entry);for(const record of project.checked.moduleRecords)if(record.file==file||canonicalFile(record.file)==file){print(formatModuleInterface(record));return;}
  driverError("No se encontró la interfaz de "+entry);
 }
@@ -127,7 +132,7 @@ function sourceIr(entry:string,options:LoaderOptions,verbose:boolean,needIr:bool
   if(irWriter<0){formattedIr=formatIr(ir);publishIr(irCachePath(options,entry),irKey,formattedIr);}
  }
  if(jsonDiagnostics){progressFinish(ir.success&&ir.diagnostics.length==0);printJsonDiagnostics(ir);exitProcess(0);}
- if(!ir.success||ir.diagnostics.length>0){progressFinish(false);for(const d of ir.diagnostics){printError(renderDiagnostic(d.code,d.message,d.source.file,d.source.start,d.source.end));printError("");}driverError(renderSummary(ir.diagnostics.length));}return ir;
+ if(!ir.success||ir.diagnostics.length>0){progressFinish(false);for(const d of ir.diagnostics){nodeSign(d.code,d.message,d.source.file);printError(renderDiagnostic(d.code,d.message,d.source.file,d.source.start,d.source.end));printError("");}driverError(renderSummary(ir.diagnostics.length)+nodeHint());}return ir;
 }
 // Escribe un fichero de tipos del editor, guardando el anterior como `.bak`.
 // Las declaraciones de los modulos del runtime (`estatic:*`) van en otro
