@@ -162,3 +162,14 @@ test("lexer: /patrón/flags frente a la división", () => {
   assert.deepEqual(kinds("x = /a[/]b\\/c/gi;"), ["identifier", "=", "regex:/a[/]b\\/c/gi", ";", "eof"]);
   assert.deepEqual(kinds("f(/\\d+/, (n) / 2)"), ["identifier", "(", "regex:/\\d+/", ",", "(", "identifier", ")", "/", "number", ")", "eof"]);
 });
+test("lexer: identificadores Unicode (#492)", () => {
+  const result = native("const año: number = 1; const número = año + π + 変数;");
+  assert.deepEqual(result.diagnostics, []);
+  const ids = (result.tokens as any[]).filter((t: any) => t.kind === "identifier").map((t: any) => t.lexeme);
+  assert.deepEqual(ids, ["año", "número", "año", "π", "変数"]);
+  for (const sym of ["×", "÷", "¡", "🙂"]) {
+    const bad = native(sym);
+    assert.equal(bad.diagnostics.length, 1, sym);
+    assert.equal(bad.diagnostics[0].message, `Carácter inesperado '${sym}'`);
+  }
+});

@@ -117,7 +117,6 @@ implementación: se mantienen aunque el resto de TypeScript se incorpore.
 - Si se sale de un `for…of` porque algo lanza, el generador guardado en una variable no se cierra; al
   cerrarlo (`break`, `return`) no se ejecutan sus `finally`.
 - `string.length` y los índices cuentan **bytes UTF-8**: `"año".length` es 4.
-- Los identificadores solo admiten ASCII.
 - `RegExp` usa `std::regex`: sin lookbehind, grupos con nombre ni flags `s u v d`. Un grupo
   que no participa en el match es `""`, no `undefined` (`m[1] === undefined` no compila; `m[1] || "x"` sí
   vale): el resultado es un `string[]`, y tampoco tiene `index` ni `groups`.
@@ -132,8 +131,6 @@ implementación: se mantienen aunque el resto de TypeScript se incorpore.
 - Un tipo de objeto que se contiene a sí mismo por valor, también dentro de un array
   (`interface N { hijos: N[] }`), falla al generar: usa `rc<N>[]`, y en una unión
   recursiva `rc<A> | rc<B>`.
-- Un valor por defecto al desestructurar un campo que el literal no tiene
-  (`const { a, b = 2 } = { a: 1 }`) da error; anota el tipo del objeto.
 - El spread que añade campos que no están en ninguno de los objetos necesita el tipo anotado; sin él,
   `{ ...a, ...b }` tiene el tipo del que los tenga todos, o el del primero.
 
