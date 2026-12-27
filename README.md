@@ -1038,6 +1038,22 @@ if (!r.isOk()) print(r.error().message);
 Si lo que se pasa es la función como valor (`xs.map(parse)`), no se convierte: su error pasa
 de largo y, si nadie lo captura, termina el programa.
 
+## Promesas encadenadas, asignación si falta e iteradores
+
+```ts
+leer("a.txt").then((t) => t.length).then((n) => { console.log(n); }).finally(() => { console.log("fin"); });
+opciones.puerto ??= 3000;                     // también ||= y &&=
+const primera = lineas?.[0];                  // string | undefined
+const m = new Map([["a", 1], ["b", 2]]); const vieja = m.keys().next().value;
+switch (valor) { case null: return "nada"; case undefined: return "falta"; default: return valor.trim(); }
+console.log({ id: 1, tags: ["x"] }, new Punto());   // { id: 1, tags: [ 'x' ] } Punto { x: 0, y: 0 }
+```
+
+`.catch` necesita [`--exceptions`](#excepciones---exceptions). En una función `async`, `return promesa` la espera.
+`parseInt`, `parseFloat`, `isNaN`, `isFinite`, `n.toFixed(2)` y `n.toString(16)` no necesitan import. En
+`{ ...a, ...b }`, un campo opcional que falta en `b` deja el de `a`. Las diferencias con Node están en
+[`LIMITATIONS.md`](./LIMITATIONS.md).
+
 ## Imports de Node: `--node-imports`
 
 Con `etsc build --node-imports --exceptions` (o `"compiler": { "nodeImports": true, "exceptions": true }`)

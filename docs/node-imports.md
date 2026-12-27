@@ -45,9 +45,14 @@ que puede fallar devuelve `Result<T, Error>` y las opciones son las de esas libr
 | `buffer` | `Buffer.from`, `concat`, `byteLength`; `toString`, `length`, `equals` |
 | `timers/promises` | `setTimeout` |
 | `dns/promises` | `lookup` (la primera dirección IPv4) |
+| `events` | `EventEmitter`: `on`, `once`, `off`, `prependListener`, `emit` (hasta 4 valores), `listenerCount`, `eventNames`, `removeAllListeners`; `class X extends EventEmitter` |
+| `crypto` | `createHash` y `createHmac` (`md5`, `sha1`, `sha256`, `sha512`), `randomBytes`, `randomInt`, `randomUUID`, `timingSafeEqual` |
+| `util` | `inspect` (sin opciones), `format`, `promisify` (funciones de 0 a 2 argumentos y un callback), `isDeepStrictEqual` |
+| `assert`, `assert/strict` | `assert(x)`, `ok`, `equal`, `strictEqual`, `deepEqual`, `deepStrictEqual` y sus contrarios, `throws`, `doesNotThrow`, `rejects`, `match`, `doesNotMatch`, `fail` |
+| `readline` | `createInterface`: `for await`, `on("line" \| "close")`, `question`, `close`. `readline/promises`: `question` |
 | `worker_threads` | El de [`estatic:worker_threads`](./workers.md) |
 
-Sin import están `process`, `Buffer` y `JSON`. `url` y `dns/promises` necesitan `--exceptions`. Otro
+Sin import están `process`, `Buffer` y `JSON`. `url`, `dns/promises`, `events`, `crypto`, `util` y `assert` necesitan `--exceptions`. Otro
 módulo de Node da `E2112`, y un nombre que falte dentro de uno, un error que dice cuál.
 
 ## Diferencias con Node
@@ -56,16 +61,22 @@ módulo de Node da `E2112`, y un nombre que falte dentro de uno, un error que di
   (`b[0]`), no se concatena a un string sin `toString()` y no se imprime.
 - `process.argv[0]` y `process.argv[1]` son el ejecutable, como en un programa empaquetado con Node.
   `process.argv[2]` es `string | undefined` si el código pregunta si está (`??`, `||`, `!x`, `if (x)`);
-  si no, un argumento que falta termina el programa.
+  si solo se imprime, sale `undefined`; en los demás casos un argumento que falta termina el programa.
+  Lo mismo con `const [, , archivo] = process.argv`.
 - `mkdirSync` no devuelve la primera carpeta creada.
-- En `spawnSync`, `status` y `signal` son `undefined` donde Node da `null`.
+- En `events`, cada oyente escribe el tipo de lo que recibe (`e.on("x", (n: number) => …)`), o se toma de
+  `new EventEmitter<{ x: [number] }>()`. Que encaje con lo que pasa `emit` se comprueba al ejecutar: si no,
+  el programa termina con un mensaje. `off` necesita una función guardada en una constante o declarada con
+  `function` en el mismo fichero. En una clase que extiende `EventEmitter`, `on` y `off` no se encadenan.
+- `assert.strictEqual` de dos objetos falla salvo que sean el mismo `rc<T>`: usa `deepStrictEqual`, cuyo
+  mensaje enseña los dos valores en vez de las líneas que cambian. `throws(f, MiError)` con una clase no compila.
+- `readline` solo lee la entrada estándar, y mientras espera una línea no avanzan los temporizadores.
 - Los trozos de `stdout.on("data")` de `spawn`, de `process.stdin` y del cuerpo de una petición son
   strings, no `Buffer`. El cuerpo se lee entero antes de llamar al servidor.
 - `JSON.parse` comprueba que el texto encaja con el tipo pedido, y si no lanza un `SyntaxError`; el
   mensaje no es el de Node.
 - `res.writeHead` no devuelve la respuesta: `res.writeHead(200).end()` se escribe en dos líneas.
-- Lo que limita al dialecto limita también aquí: `for (const x of lista) x.campo = 1` modifica una copia, y
-  `{ ...a, ...b }` no compila si un campo es opcional en `b` y obligatorio en el resultado.
+- Lo que limita al dialecto limita también aquí: `for (const x of lista) x.campo = 1` modifica una copia.
 - No están las versiones con callback de `fs` ni de `child_process`, los streams, ni el cliente de `http`.
 
 Por dentro, la tabla de módulos y los ajustes del árbol están en

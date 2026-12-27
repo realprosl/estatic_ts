@@ -462,6 +462,67 @@ Task<T> task_reject(E error) {
 }
 #endif
 
+// p.then(f), p.catch(f) y p.finally(f). f se llama siempre después del código que está en marcha,
+// aunque la promesa ya esté resuelta, y lo que devuelve, si es otra promesa, se espera.
+struct ReactionTurn {
+    bool await_ready() const noexcept { return false; }
+    void await_suspend(std::coroutine_handle<> handle) const { defaultEventLoop.resumeLater(handle); }
+    void await_resume() const noexcept {}
+};
+template <typename V> struct IsTask : std::false_type {};
+template <typename V> struct IsTask<Task<V>> : std::true_type {};
+template <typename R, typename T, typename F>
+Task<R> task_then(Task<T> task, F reaction) {
+#if defined(ETS_EXCEPTIONS)
+    task.handled();
+#endif
+    auto call = [&reaction](auto&&... value) -> decltype(auto) { if constexpr (std::is_invocable_v<F&, decltype(value)...>) return reaction(std::forward<decltype(value)>(value)...); else return reaction(); };
+    if constexpr (std::is_void_v<T>) {
+        co_await task; co_await ReactionTurn{};
+        if constexpr (IsTask<decltype(call())>::value) { if constexpr (std::is_void_v<R>) co_await call(); else co_return co_await call(); }
+        else if constexpr (std::is_void_v<R>) call(); else co_return R(call());
+    } else {
+        T value = co_await task; co_await ReactionTurn{};
+        if constexpr (IsTask<decltype(call(std::move(value)))>::value) { if constexpr (std::is_void_v<R>) co_await call(std::move(value)); else co_return co_await call(std::move(value)); }
+        else if constexpr (std::is_void_v<R>) (void)call(std::move(value)); else co_return R(call(std::move(value)));
+    }
+}
+#if defined(ETS_EXCEPTIONS)
+template <typename R, typename V>
+R reaction_result(V&& value) { if constexpr (std::is_constructible_v<R, V&&> || std::is_convertible_v<V&&, R>) return R(std::forward<V>(value)); else return R::some(std::forward<V>(value)); }
+template <typename R, typename E, typename T, typename F>
+Task<R> task_catch(Task<T> task, F reaction) {
+    task.handled(); std::exception_ptr failure;
+    try { if constexpr (std::is_void_v<T>) { co_await task; co_return; } else co_return reaction_result<R>(co_await task); } catch (...) { failure = std::current_exception(); }
+    co_await ReactionTurn{};
+    auto call = [&]() -> decltype(auto) {
+        if constexpr (std::is_invocable_v<F&>) return reaction();
+        else { std::optional<E> error; try { std::rethrow_exception(failure); } catch (E& caught) { error.emplace(std::move(caught)); } return reaction(std::move(*error)); }
+    };
+    using Returned = decltype(call());
+    if constexpr (IsTask<Returned>::value) {
+        using Value = decltype(std::declval<Returned>().await_resume());
+        if constexpr (std::is_void_v<Value>) { co_await call(); if constexpr (std::is_void_v<R>) co_return; else co_return R{}; } else if constexpr (std::is_void_v<R>) (void)co_await call(); else co_return reaction_result<R>(co_await call());
+    } else if constexpr (std::is_void_v<Returned>) { call(); if constexpr (std::is_void_v<R>) co_return; else co_return R{}; }
+    else if constexpr (std::is_void_v<R>) (void)call(); else co_return reaction_result<R>(call());
+}
+#endif
+template <typename T, typename F>
+Task<T> task_finally(Task<T> task, F reaction) {
+#if defined(ETS_EXCEPTIONS)
+    task.handled(); std::exception_ptr failure;
+    std::optional<std::conditional_t<std::is_void_v<T>, bool, T>> value;
+    try { if constexpr (std::is_void_v<T>) co_await task; else value.emplace(co_await task); } catch (...) { failure = std::current_exception(); }
+    co_await ReactionTurn{};
+    if constexpr (IsTask<decltype(reaction())>::value) (void)co_await reaction(); else (void)reaction();
+    if (failure) std::rethrow_exception(failure);
+    if constexpr (!std::is_void_v<T>) co_return std::move(*value);
+#else
+    if constexpr (std::is_void_v<T>) { co_await task; co_await ReactionTurn{}; if constexpr (IsTask<decltype(reaction())>::value) (void)co_await reaction(); else (void)reaction(); }
+    else { T value = co_await task; co_await ReactionTurn{}; if constexpr (IsTask<decltype(reaction())>::value) (void)co_await reaction(); else (void)reaction(); co_return value; }
+#endif
+}
+
 // Promise.resolve(valor): una Task ya resuelta.
 template <typename T>
 Task<std::decay_t<T>> task_resolve(T value) {

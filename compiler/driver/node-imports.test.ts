@@ -29,7 +29,7 @@ function rejects(source: string, pattern: RegExp, ...flags: string[]): void {
 }
 const node = ["--node-imports", "--exceptions"]; const sanitize = ["--cxx-flag", "-fsanitize=address,undefined", "--link-flag", "-fsanitize=address,undefined"];
 
-for (const [name, flags] of [["ficheros", sanitize], ["ficheros", ["--release", "--tree", "--auto-ref"]], ["promesas", sanitize], ["proceso", sanitize], ["rutas", []], ["servidor", sanitize], ["json", []]] as [string, string[]][]) test(`--node-imports: ${name} hace lo mismo que Node (${flags[0] ?? "sin más opciones"})`, () => {
+for (const [name, flags] of [["ficheros", sanitize], ["ficheros", ["--release", "--tree", "--auto-ref"]], ["promesas", sanitize], ["proceso", sanitize], ["rutas", []], ["servidor", sanitize], ["json", []], ["eventos", sanitize], ["eventos", ["--release", "--tree", "--auto-ref"]], ["cripto", sanitize], ["utilidades", sanitize], ["comprobaciones", sanitize], ["estricto", []], ["argumentos", sanitize]] as [string, string[]][]) test(`--node-imports: ${name} hace lo mismo que Node (${flags[0] ?? "sin más opciones"})`, () => {
   const file = join(directory, name + ".ts"); copyFileSync(join(root, `test/node-imports/${name}.ts`), file); same(file, build(file, ...node, ...flags));
 });
 test("los argumentos empiezan en process.argv[2], y readFileSync(0) lee la entrada", () => {
@@ -39,6 +39,16 @@ console.log(first, second, process.argv.length, process.argv[4] ?? "-"); console
   const binary = build(file, ...node); same(file, binary, ["uno"]);
   const read = (command: string, args: string[]) => spawnSync(command, args, { ...options, input: "hola\n" }).stdout;
   assert.equal(read(binary, ["a", "b"]), "a b 4 -\nhola\n"); assert.equal(read(process.execPath, ["--experimental-strip-types", "--no-warnings", file, "a", "b"]), "a b 4 -\nhola\n");
+});
+test("readline: for await, question y on(\"line\")", () => {
+  for (const name of ["lineas", "lineas-eventos", "pregunta"]) {
+    const file = join(directory, name + ".ts"); copyFileSync(join(root, `test/node-imports/${name}.ts`), file); const binary = build(file, ...node, ...sanitize);
+    for (const input of ["a\nfin\nb\n", "ana\r\nuno\ndos"]) { const wanted = spawnSync(process.execPath, ["--experimental-transform-types", "--no-warnings", file], { ...options, input }); const ran = spawnSync(binary, [], { ...options, input }); assert.equal(ran.stdout, wanted.stdout, ran.stderr); assert.equal(ran.status, wanted.status, ran.stderr); }
+  }
+});
+test("un oyente que espera otro tipo lo dice al ejecutar", () => {
+  const ran = spawnSync(build(write('import { EventEmitter } from "node:events"; const e = new EventEmitter(); e.on("x", (n: number) => { console.log(n); }); e.emit("x", "texto");'), ...node), [], options);
+  assert.equal(ran.status, 1); assert.match(ran.stderr, /El evento 'x' lleva en el argumento 1 un valor que no encaja/);
 });
 test("lo que nadie captura termina el programa con el mensaje de Node", () => {
   const ran = spawnSync(build(write('import fs from "node:fs"; console.log("antes"); fs.readFileSync("/no/existe", "utf8");'), ...node), [], options);
@@ -54,7 +64,7 @@ test("sin la opción nada cambia, y el error la menciona", () => {
   rejects("print(process.argv.length);", /process/); assert.doesNotMatch(run([write('import x from "libreria";\nprint(1);'), "--check", "--no-progress"]).stderr, /--node-imports/);
 });
 test("lo que no hay en Estatic se dice por su nombre", () => {
-  rejects('import zlib from "node:zlib";\nconsole.log(1);', /E2112[^]*node:zlib/, ...node); rejects('import { EventEmitter } from "events";\nconsole.log(1);', /E2112[^]*events/, ...node);
+  rejects('import zlib from "node:zlib";\nconsole.log(1);', /E2112[^]*node:zlib/, ...node); rejects('import vm from "node:vm";\nconsole.log(1);', /E2112[^]*vm/, ...node); rejects('import { createCipheriv } from "node:crypto";\nconsole.log(1);', /no exporta 'createCipheriv'/, ...node); rejects('import { EventEmitter } from "events";\nconsole.log(1);', /E2112[^]*--exceptions/, "--node-imports");
   rejects('import net from "node:net";\nconsole.log(1);', /E2112[^]*estatic:net/, ...node); rejects('import { fileURLToPath } from "node:url";\nconsole.log(fileURLToPath("file:///a"));', /E2112[^]*--exceptions/, "--node-imports");
   rejects('import { createReadStream } from "node:fs";\nconsole.log(1);', /'node:fs' no exporta 'createReadStream'/, ...node); rejects('import fs from "node:fs";\nfs.watch("/");', /no exporta 'watch'/, ...node);
 });

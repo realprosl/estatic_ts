@@ -312,7 +312,7 @@ export class Lexer {
   }
   symbol(offset: number, line: number, column: number): void {
     const three: string = this.peek(0) + this.peek(1) + this.peek(2);
-    if (three == "..." || three == "**=" || three == "<<=" || three == ">>=") {
+    if (three == "..." || three == "**=" || three == "<<=" || three == ">>=" || three == "??=" || three == "||=" || three == "&&=") {
       this.advance(); this.advance(); this.advance(); this.emit(three, three, offset, line, column); return;
     }
     // === y !== son == y != (el dialecto no convierte tipos al comparar).

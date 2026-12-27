@@ -13,4 +13,6 @@ export function setEnv(name: string, value: string): void { nativeSetEnv(name, v
 export function unsetEnv(name: string): void { nativeUnsetEnv(name); }
 // process.argv[n], cuando el código pregunta si está
 export function argument(index: number): string | undefined { const all: string[] = nativeArgv(); return index >= 0 && index < all.length ? all[index] : undefined; }
+// const [, , x] = process.argv, si el código da por hecho que está
+export function neededArgument(index: number): string { const all: string[] = nativeArgv(); if (index >= all.length) printError("Falta el argumento " + numberToString(index - 1) + " del programa"); return all[index]; }
 export function setExitCode(code: number): void { nativeSetExitCode(code); }

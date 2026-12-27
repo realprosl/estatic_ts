@@ -45,6 +45,8 @@ ETS_API double string_charCodeAt(const std::string& value, double index = 0.0);
 // at(i): byte en i como string; i negativo cuenta desde el final. Fuera de
 // rango, undefined (Optional vacío).
 ETS_API Optional<std::string> string_at(const std::string& value, double index);
+// s?.[i]: como s[i], sin contar desde el final si i es negativo.
+inline Optional<std::string> string_item(const std::string& value, double index) { return index >= 0 && index == static_cast<double>(static_cast<std::size_t>(index)) ? string_at(value, index) : Optional<std::string>::none(); }
 
 // codePointAt(i): código Unicode del carácter UTF-8 que empieza en el byte i.
 // En un byte de continuación devuelve el byte. Fuera de rango, undefined.
@@ -335,6 +337,74 @@ std::string inspect_value(InspectContext& ctx, const T& value, int depth) {
         return text.str();
     }
 }
+
+// console.log de un objeto: `Dog { name: 'Toby' }` y `{ a: 1 }`, como Node. El código generado da los
+// campos (ets_fields), el nombre de la clase (ets_class) y qué campos son opcionales (ets_optional).
+struct InspectField { template <typename F> void operator()(const char*, const F&) const {} };
+template <typename T> concept InspectRecord = requires(const T& value) { value.ets_fields(InspectField{}); };
+// Una interfaz con métodos guarda una caja por cada clase que la cumple.
+template <typename T> struct inspect_boxes : std::false_type {};
+template <typename... A> struct inspect_boxes<std::variant<A...>> : std::bool_constant<(... && (std::is_same_v<A, std::monostate> || requires(const A& box) { box.get(); }))> {};
+template <typename T> concept InspectInterface = !InspectRecord<T> && requires(const T& value) { value.data; } && inspect_boxes<std::remove_cvref_t<decltype(std::declval<const T&>().data)>>::value;
+// Un rc<T> o un ptr<T>: se ve el objeto, y un objeto dentro de sí mismo, como [Circular *1].
+template <typename T> concept InspectShared = requires(const T& value) { *value; static_cast<bool>(value); value.get(); typename T::element_type; };
+// current: el objeto compartido que se va a mostrar, hasta que inspect_object lo recoge.
+struct InspectOpen { std::vector<const void*> open; std::vector<const void*> circular; const void* current = nullptr; };
+inline thread_local InspectOpen inspect_open;
+template <typename T> std::string inspect_object(InspectContext& ctx, const T& value, int depth) {
+    const void* self = std::exchange(inspect_open.current, nullptr);
+    std::string name; if constexpr (requires { T::ets_class; }) name = T::ets_class;
+    constexpr bool failure = requires { T::ets_error; };
+    std::string label;
+    if constexpr (failure) {
+        std::string message;
+        value.ets_fields([&](const char* key, const auto& field) { if constexpr (std::is_same_v<std::remove_cvref_t<decltype(field.get())>, std::string>) { if (std::string_view(key) == "name") label = field.get(); if (std::string_view(key) == "message") message = field.get(); } });
+        if (label == "Error" && name != "BaseError") label = name;
+        label = "[" + label + (message.empty() ? "" : ": " + message) + "]";
+    } else if (depth > 2) return "[" + (name.empty() ? std::string("Object") : name) + "]"; else label = name;
+    ctx.currentDepth = depth; std::vector<std::string> output;
+    const auto add = [&](std::string_view key, const auto& field, bool optional) {
+        using V = std::remove_cvref_t<decltype(field)>;
+        // Un campo opcional que nadie ha escrito no existe en el objeto de JavaScript.
+        if constexpr (inspect_optional<V>::value) if (optional && !field.isPresent() && !field.isNull()) return;
+        bool plain = !key.empty() && !(key[0] >= '0' && key[0] <= '9'); for (const char c : key) if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '$')) plain = false;
+        std::string text = plain ? std::string(key) : inspect_string(std::string(key)); if (key == "[cause]") text = key;
+        if constexpr (requires { typename V::result_type; }) output.push_back(text + ": [Function: " + std::string(key) + "]"); else output.push_back(text + ": " + inspect_entry(ctx, field, depth + 1));
+    };
+    value.ets_fields([&](const char* key, const auto& field) {
+        const std::string_view plain = key; bool optional = false;
+        if constexpr (failure) { if (plain == "name" || plain == "message") return; if (plain == "cause") { add("[cause]", field.get(), true); return; } }
+        if constexpr (requires { T::ets_optional; }) optional = std::string_view(T::ets_optional).find("," + std::string(plain) + ",") != std::string_view::npos;
+        if constexpr (inspect_keyed<std::remove_cvref_t<decltype(field.get())>>::value) if (plain == "#resto") { for (const auto& pair : field.get().data()) if constexpr (std::is_same_v<std::remove_cvref_t<decltype(pair.first)>, std::string>) add(pair.first, pair.second, false); return; }
+        add(plain, field.get(), optional);
+    });
+    if (output.empty()) return failure ? label : label.empty() ? "{}" : label + " {}";
+    // Una referencia circular se marca antes de decidir si cabe en una línea, como Node.
+    std::string mark; const auto& circular = inspect_open.circular; for (std::size_t at = 0; self && at < circular.size(); ++at) if (circular[at] == self) mark = "<ref *" + std::to_string(at + 1) + ">";
+    return inspect_join(ctx, output, mark, label.empty() ? "{" : label + " {", "}", false, false, false, depth);
+}
+template <InspectRecord T> struct inspect_custom<T> : std::true_type { static std::string show(InspectContext& ctx, const T& value, int depth) { return inspect_object(ctx, value, depth); } };
+// Lo que da it.next().
+template <typename T> requires requires(const T& value) { value.done; value.value.isPresent(); } struct inspect_custom<T> : std::true_type {
+    static std::string show(InspectContext& ctx, const T& value, int depth) { ctx.currentDepth = depth; return inspect_join(ctx, {"value: " + inspect_entry(ctx, value.value, depth + 1), std::string("done: ") + (value.done ? "true" : "false")}, "", "{", "}", false, false, false, depth); }
+};
+template <InspectInterface T> struct inspect_custom<T> : std::true_type {
+    static std::string show(InspectContext& ctx, const T& value, int depth) {
+        return std::visit([&](const auto& box) -> std::string { if constexpr (std::is_same_v<std::remove_cvref_t<decltype(box)>, std::monostate>) return "undefined"; else return inspect_value(ctx, box.get(), depth); }, value.data);
+    }
+};
+template <InspectShared T> struct inspect_custom<T> : std::true_type {
+    static std::string show(InspectContext& ctx, const T& value, int depth) {
+        if (!value) return "undefined"; const void* object = static_cast<const void*>(value.get()); auto& seen = inspect_open;
+        for (const void* open : seen.open) if (open == object) {
+            std::size_t at = 0; while (at < seen.circular.size() && seen.circular[at] != object) ++at;
+            if (at == seen.circular.size()) seen.circular.push_back(object); return "[Circular *" + std::to_string(at + 1) + "]";
+        }
+        seen.open.push_back(object); seen.current = object; std::string text = inspect_value(ctx, *value, depth); seen.current = nullptr; seen.open.pop_back();
+        for (std::size_t at = 0; at < seen.circular.size(); ++at) if (seen.circular[at] == object && !text.starts_with("<ref *" + std::to_string(at + 1) + ">")) text = "<ref *" + std::to_string(at + 1) + "> " + text;
+        if (seen.open.empty()) seen.circular.clear(); return text;
+    }
+};
 
 // Escribe un valor como lo mostraría JavaScript: true/false y números con
 // js_number (#204, #208), contenedores como util.inspect (#214); el resto con

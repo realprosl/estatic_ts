@@ -13,15 +13,15 @@ export type StdioOption = "pipe" | "inherit" | "ignore";
 export interface SpawnOptions { cwd?: string; env?: Record<string, string>; input?: string; stdio?: StdioOption; shell?: boolean }
 export interface SpawnTextOptions { encoding: BufferEncoding; cwd?: string; env?: Record<string, string>; input?: string; stdio?: StdioOption; shell?: boolean }
 
-// status es undefined si lo mató una señal o no arrancó (en Node, null).
+// status es null si lo mató una señal o no arrancó; signal, si terminó por sí solo.
 export class SpawnSyncReturns<T> {
-  readonly status: number | undefined; readonly signal: string | undefined; readonly stdout: T; readonly stderr: T; readonly error: NodeError | undefined;
-  constructor(status: number | undefined, signal: string | undefined, stdout: T, stderr: T, error: NodeError | undefined) { this.status = status; this.signal = signal; this.stdout = stdout; this.stderr = stderr; this.error = error; }
+  readonly status: number | null; readonly signal: string | null; readonly stdout: T; readonly stderr: T; readonly error: NodeError | undefined;
+  constructor(status: number | null, signal: string | null, stdout: T, stderr: T, error: NodeError | undefined) { this.status = status; this.signal = signal; this.stdout = stdout; this.stderr = stderr; this.error = error; }
 }
 class Finished {
-  status: number | undefined; signal: string | undefined; stdout: string; stderr: string; error: NodeError | undefined;
+  status: number | null; signal: string | null; stdout: string; stderr: string; error: NodeError | undefined;
   constructor(parts: string[]) {
-    this.stdout = parts[1]; this.stderr = parts[2]; this.status = undefined; this.signal = undefined; this.error = undefined;
+    this.stdout = parts[1]; this.stderr = parts[2]; this.status = null; this.signal = null; this.error = undefined;
     if (parts[0] != "") this.status = __toNumber(parts[0]); if (parts[3] != "") this.signal = parts[3]; if (parts[4] != "") this.error = __nodeFailure(parts[4]);
   }
 }
@@ -46,7 +46,7 @@ export function spawnSync(command: string, args: string[], options: SpawnTextOpt
 function checked(r: Finished, shown: string, options: SpawnOptions): string {
   if (options.stdio === undefined && r.stderr != "") nativeWriteError(r.stderr);
   if (r.error !== undefined) throw r.error;
-  if ((r.status ?? 1) != 0) { const failure: NodeError = new NodeError("Command failed: " + shown + (r.stderr == "" ? "" : "\n" + r.stderr)); failure.status = r.status; throw failure; }
+  if ((r.status ?? 1) != 0) { const failure: NodeError = new NodeError("Command failed: " + shown + (r.stderr == "" ? "" : "\n" + r.stderr)); if (r.status !== null) failure.status = r.status; throw failure; }
   return r.stdout;
 }
 function execute(command: string, options: SpawnOptions): string { return checked(launch("/bin/sh", ["-c", command], options), command, options); }
