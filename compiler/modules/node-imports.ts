@@ -91,7 +91,7 @@ function mentions(text: string, word: string): boolean {
   }
   return false;
 }
-function wordCode(code: number): boolean { return (code >= 48 && code <= 57) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code == 95 || code == 36 || code >= 128; }
+function wordCode(code: number): boolean { return code >= 128 || (code >= 48 && code <= 57) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code == 95 || code == 36; }
 
 // class Bus extends EventEmitter: no hay herencia; la clase guarda su EventEmitter y tiene sus métodos.
 const emitterMembers: string = [
@@ -130,12 +130,22 @@ class NodeAdapter {
   uses(name: string): boolean {
     for (let id: number = 0; id < this.count; id = id + 1) {
       const n: rc<AstNode> = this.node(id); if (n.kind == NodeKind.IdentifierExpression && n.get(AttributeKind.Name) == name) return true;
-      if (n.kind == NodeKind.NewExpression && n.get(AttributeKind.ClassName) == name) return true;
+      if ((n.kind == NodeKind.NewExpression && n.get(AttributeKind.ClassName) == name) || (n.kind == NodeKind.CallExpression && n.get(AttributeKind.Callee) == name)) return true;
       for (const attribute of n.attributes) if (typeAttributes.includes(attribute.name) && mentions(attribute.value, name)) return true;
     }
     return false;
   }
   add(kind: NodeKind, token: rc<ParserToken>): number { this.source.result.ast.nodes.push(new AstNode(kind, token, token)); return this.source.result.ast.nodes.length - 1; }
+  usesDate(): boolean {
+    if (!this.uses("Date")) return false;
+    for (let id: number = 0; id < this.count; id = id + 1) {
+      const n: rc<AstNode> = this.node(id); if (n.kind == NodeKind.NewExpression && n.get(AttributeKind.ClassName) == "Date") return true;
+      if (n.kind == NodeKind.BinaryExpression && n.get(AttributeKind.Operator) == "instanceof") return true;
+      if (n.kind == NodeKind.MemberCallExpression && ["parse", "UTC"].includes(n.get(AttributeKind.Method))) return true;
+      for (const attribute of n.attributes) if (typeAttributes.includes(attribute.name) && mentions(attribute.value, "Date")) return true;
+    }
+    return false;
+  }
   inject(specifier: string, imported: string[], locals: string[], form: string): void {
     const root: number = this.source.result.ast.root; const token: rc<ParserToken> = this.node(root).start; const load: number = this.add(NodeKind.ImportDeclaration, token); this.node(load).attr(AttributeKind.Source, specifier);
     for (let k: number = 0; k < imported.length; k = k + 1) {
@@ -408,6 +418,11 @@ class NodeAdapter {
       this.json(); if (exceptions) this.inject(facade + "json", ["JSON"], ["JSON"], "named"); else this.inject("estatic:json", ["default"], ["JSON"], "default");
     }
     if (this.uses("process") && !this.declares("process")) { this.processNames.push("process"); this.inject("node:process", ["*"], ["process"], "namespace"); }
+    // Date.now() suelto sigue siendo el del runtime; new Date(…) y Date como tipo son la clase de estatic:date.
+    if (this.usesDate() && !this.declares("Date")) this.inject("estatic:date", ["default"], ["Date"], "default");
+    if (exceptions) for (const name of ["URL", "URLSearchParams"]) if (this.uses(name) && !this.declares(name)) this.inject("node:url", [name], [name], "named");
+    if (exceptions && this.uses("fetch") && !this.declares("fetch")) this.inject(facade + "fetch", ["fetch"], ["fetch"], "named");
+    if (this.uses("structuredClone") && !this.declares("structuredClone")) this.inject(facade + "clone", ["structuredClone"], ["structuredClone"], "named");
     if (this.uses("Buffer") && !this.declares("Buffer")) this.inject("node:buffer", ["Buffer"], ["Buffer"], "named");
   }
   finish(): void {

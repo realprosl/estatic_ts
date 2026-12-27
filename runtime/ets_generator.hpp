@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "ets_optional.hpp"
+#include "ets_string.hpp"
 
 namespace ets {
 
@@ -124,4 +125,14 @@ IteratorResult<T> generator_next(const Generator<T, N>& generator) { return cons
 template <typename T, typename N, typename V>
 IteratorResult<T> generator_next(const Generator<T, N>& generator, V&& sent) { return const_cast<Generator<T, N>&>(generator).step(std::forward<V>(sent)); }
 
+// Una lista, un Set, un Map o un string donde se pide un Iterable<T>.
+namespace ir {
+template <typename T, typename C>
+Generator<T> iterate(C source) {
+    if constexpr (std::is_same_v<C, std::string>) { for (std::size_t at = 0; at < source.size();) co_yield string_next(source, at); }
+    else if constexpr (requires { source.data().begin()->second; }) { for (const auto& pair : source.data()) co_yield T(pair.first, pair.second); }
+    else if constexpr (requires { source.data().begin(); }) { for (const auto& item : source.data()) co_yield T(item); }
+    else for (const auto& item : source) co_yield T(item);
+}
+}  // namespace ir
 }  // namespace ets

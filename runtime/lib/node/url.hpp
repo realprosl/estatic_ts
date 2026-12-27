@@ -20,4 +20,22 @@ inline std::string percentEncodePath(std::string path) {
     return out;
 }
 
+// application/x-www-form-urlencoded, el formato de URLSearchParams.
+inline std::string formEncode(std::string text) {
+    std::string out; const char* digits = "0123456789ABCDEF";
+    for (const unsigned char c : text) {
+        if ((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '*' || c == '-' || c == '.' || c == '_') out += static_cast<char>(c);
+        else if (c == ' ') out += '+';
+        else { out += '%'; out += digits[c >> 4]; out += digits[c & 15]; }
+    }
+    return out;
+}
+inline std::string formDecode(std::string text) { for (char& c : text) if (c == '+') c = ' '; return percentDecode(text); }
+// Lo que new URL codifica: controles, espacio, comillas, < > y lo que no es ASCII; en la ruta también # ? ` { }.
+inline std::string urlEncode(std::string text, std::string extra) {
+    std::string out; const char* digits = "0123456789ABCDEF";
+    for (const unsigned char c : text) if (c <= 32 || c >= 127 || extra.find(static_cast<char>(c)) != std::string::npos) { out += '%'; out += digits[c >> 4]; out += digits[c & 15]; } else out += static_cast<char>(c);
+    return out;
+}
+
 }  // namespace ets_node

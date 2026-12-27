@@ -43,7 +43,8 @@ Cada librería usa los modos de su propio `estatic.config.json`.
 Y hay código que compila, pero se comporta distinto:
 
 - **Leer una lista más allá del final** (`tokens[i]` con `i` fuera) termina el programa con un mensaje. En
-  Node da `undefined`. Usa `tokens.at(i)`, que es `T | undefined`. Lo mismo con `registro[clave]` donde hace
+  Node da `undefined`. Usa `tokens.at(i)`, que es `T | undefined`. También es `T | undefined` donde ese es el tipo
+  escrito (`const t: Token | undefined = tokens[i]`, un `return` con ese tipo, `tokens[i] ?? otro`). Lo mismo con `registro[clave]` donde hace
   falta un valor y la clave no está.
 - **Dos objetos que se apuntan entre sí** no se liberan hasta que acaba el programa.
 - Las diferencias de cada modo están en su guía: [objetos](./ref-objects.md#diferencias-con-typescript),

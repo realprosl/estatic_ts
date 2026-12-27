@@ -84,8 +84,21 @@ implementación: se mantienen aunque el resto de TypeScript se incorpore.
 
 ### Sintaxis y tipos
 
-- `do … while` y etiquetas (`continue outer`).
-- Getters y setters; clases `abstract`.
+- Etiquetas (`continue outer`); `get` y `set` en un literal de objeto (en una clase y en una interfaz, sí);
+  clases como expresión (`static B = class { … }`); métodos genéricos en un literal; `this` en un método de un literal.
+- `any`, `unknown` y `object` como tipo de un parámetro.
+- Sobre un tipo genérico: `Partial<T>` y mapped types `{ [K in keyof T]: … }` con `T` un parámetro de una clase o
+  función (con un tipo concreto, sí; `keyof T` y `T[K]`, también). Comparar dos `T[keyof T]` con `<`.
+- `o[clave]` con una clave `"a" | "b"` o un enum necesita que los campos que puede elegir tengan el mismo tipo.
+- Una flecha genérica solo como `const f = <T>(x: T) => …`.
+- `p.then(f, g)` con `f` que no sea el `resolve` de un `new Promise`: usa `.catch(g)`. `o.promesa.then(…)` sobre un
+  campo que se vuelve a usar (`E4102`): `await o.promesa`. `p.then` sobre un método `async` de un objeto sin
+  `--ref-objects` (`o.leer().then(…)`): `E4204`.
+- `const m = a && b` con `a` un boolean y `b` otra cosa: usa `a ? b : null`.
+- Un resto o un valor por defecto en un parámetro con patrón a la vez: `({ a, ...r }: T = {}) => …`.
+- Un `for` que declara varias variables y crea funciones en su cuerpo.
+- `RegExp.exec(…).index`, `Object.is`, `Object.isFrozen`, `Object.assign` sobre un objeto que ya existe,
+  `Object.values` de un enum numérico, `normalize("NFKC")`, `(await fetch(…)).json()` y `Headers`.
 - Un literal de objeto como valor de una interfaz con métodos (`{ run: (n) => … }`): usa una
   clase, o declara el miembro como función (`run: (n: number) => string`).
 - `await` sobre el elemento de un `for…of` (`for (const t of tareas) await t.run()`): recorre
@@ -96,8 +109,6 @@ implementación: se mantienen aunque el resto de TypeScript se incorpore.
 - Usar un `rc<rc<Dog>[]>` como `rc<rc<Animal>[]>` (con
   [`--ref-objects`](./docs/ref-objects.md), un `Dog[]` sí vale como `Animal[]`).
 - `const x = null` sin tipo. `x ??= y`, `||=` y `&&=` con una llamada o `++` a la izquierda.
-- `x += 1` y `(x ??= []).push(1)` con `x` un `T | undefined`: `x = x + 1`, o primero `x ??= []`.
-- `p.then(f, g)`: usa `.catch(g)`. `p.then` sobre un método `async` de un objeto (`o.leer().then(…)`): `E4204`.
 - Guardar o devolver el generador de un método (`const l = [o.walk()]`, `return o.walk()`) y
   modificar su objeto mientras se recorre: se recorre en el momento (`E4204`, `E4207`).
 - `new Promise(async (resolve) => …)`, y `resolve(otraPromesa)`: espera antes su valor.
@@ -116,7 +127,12 @@ implementación: se mantienen aunque el resto de TypeScript se incorpore.
 - Lo que se modifica con `r["k"]?.push(x)` es una copia: `r["k"]` es un `T | undefined` que se lee del `Map`.
 - Si se sale de un `for…of` porque algo lanza, el generador guardado en una variable no se cierra; al
   cerrarlo (`break`, `return`) no se ejecutan sus `finally`.
-- `string.length` y los índices cuentan **bytes UTF-8**: `"año".length` es 4.
+- `string.length` y los índices cuentan **bytes UTF-8**: `"año".length` es 4. `for…of`, `[...s]` y `split("")` van
+  carácter a carácter, y un emoji es uno solo (en Node, `split("")` lo parte en dos).
+- `lista.length = n` solo acorta; alargarla termina el programa con un mensaje. `Object.freeze(x)` devuelve `x` sin congelarlo.
+- Los `#privados` no se ven en `console.log`, JSON ni `Object.keys`, como en Node. `toJSON()` de una clase tuya no lo usa
+  `JSON.stringify` (el de `Date`, sí).
+- Una función `(…) => void | Promise<void>` se trata como `async`: lo que lanza llega a su promesa.
 - `RegExp` usa `std::regex`: sin lookbehind, grupos con nombre ni flags `s u v d`. Un grupo
   que no participa en el match es `""`, no `undefined` (`m[1] === undefined` no compila; `m[1] || "x"` sí
   vale): el resultado es un `string[]`, y tampoco tiene `index` ni `groups`.

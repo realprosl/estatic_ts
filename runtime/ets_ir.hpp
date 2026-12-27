@@ -85,6 +85,8 @@ inline bool required(bool present, const char* message) {
   if (!present) { std::fflush(stdout); std::fprintf(stderr, "%s\n", message); std::exit(1); }
   return present;
 }
+// o[clave] con una clave que el tipo no admite (un `as` que miente).
+[[noreturn]] inline void missing_field() { required(false, "TypeError: el objeto no tiene un campo con esa clave"); std::abort(); }
 // Variable compartida entre una función y las closures que le sobreviven: copiar la celda
 // copia la referencia. drop() suelta la de este marco; las closures conservan la suya.
 template<class T> struct Cell {

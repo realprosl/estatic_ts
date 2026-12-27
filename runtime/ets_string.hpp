@@ -354,6 +354,24 @@ std::string inspect_value(InspectContext& ctx, const T& value, int depth) {
 
 // console.log de un objeto: `Dog { name: 'Toby' }` y `{ a: 1 }`, como Node. El código generado da los
 // campos (ets_fields), el nombre de la clase (ets_class) y qué campos son opcionales (ets_optional).
+// El carácter (punto de código) que empieza en at, que avanza hasta el siguiente: for (const c of texto).
+template <typename I> std::string string_next(const std::string& text, I& at) {
+    const auto from = static_cast<std::size_t>(at); const auto lead = static_cast<unsigned char>(text.at(from)); std::size_t size = lead < 0xC0 ? 1 : lead < 0xE0 ? 2 : lead < 0xF0 ? 3 : 4; size = std::min(size, text.size() - from);
+    at = static_cast<I>(from + size); return text.substr(from, size);
+}
+// Un Date de estatic:date guarda sus milisegundos en __date: se ve (y se escribe en JSON) como en Node.
+inline std::string date_text(double time) {
+    if (time != time) return "Invalid Date";
+    const double days = std::floor(time / 86400000.0); long long rest = static_cast<long long>(time - days * 86400000.0); const long long z = static_cast<long long>(days) + 719468;
+    const long long era = (z >= 0 ? z : z - 146096) / 146097; const long long doe = z - era * 146097; const long long yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    const long long doy = doe - (365 * yoe + yoe / 4 - yoe / 100); const long long mp = (5 * doy + 2) / 153; const long long day = doy - (153 * mp + 2) / 5 + 1; const long long month = mp < 10 ? mp + 3 : mp - 9; const long long year = yoe + era * 400 + (month <= 2 ? 1 : 0);
+    char out[64]; std::snprintf(out, sizeof out, year < 0 || year > 9999 ? "%+07lld-%02lld-%02lldT%02lld:%02lld:%02lld.%03lldZ" : "%04lld-%02lld-%02lldT%02lld:%02lld:%02lld.%03lldZ", year, month, day, rest / 3600000, rest / 60000 % 60, rest / 1000 % 60, rest % 1000);
+    return out;
+}
+template <typename T> bool date_value(const T& value, double& time) {
+    bool found = false; value.ets_fields([&](const char* key, const auto& field) { if constexpr (requires { field.get(); }) if constexpr (std::is_same_v<std::remove_cvref_t<decltype(field.get())>, double>) if (std::string_view(key) == "__date") { time = field.get(); found = true; } });
+    return found;
+}
 struct InspectField { template <typename F> void operator()(const char*, const F&) const {} };
 template <typename T> concept InspectRecord = requires(const T& value) { value.ets_fields(InspectField{}); };
 // Una interfaz con métodos guarda una caja por cada clase que la cumple.
@@ -366,6 +384,7 @@ template <typename T> concept InspectShared = requires(const T& value) { *value;
 struct InspectOpen { std::vector<const void*> open; std::vector<const void*> circular; const void* current = nullptr; };
 inline thread_local InspectOpen inspect_open;
 template <typename T> std::string inspect_object(InspectContext& ctx, const T& value, int depth) {
+    if (double time = 0; date_value(value, time)) return date_text(time);
     const void* self = std::exchange(inspect_open.current, nullptr);
     std::string name; if constexpr (requires { T::ets_class; }) name = T::ets_class;
     constexpr bool failure = requires { T::ets_error; };
@@ -407,6 +426,11 @@ template <InspectInterface T> struct inspect_custom<T> : std::true_type {
         return std::visit([&](const auto& box) -> std::string { if constexpr (std::is_same_v<std::remove_cvref_t<decltype(box)>, std::monostate>) return "undefined"; else return inspect_value(ctx, box.get(), depth); }, value.data);
     }
 };
+// Una unión (string | number): su alternativa, con las comillas que le tocan dentro de otro valor.
+template <typename T> concept InspectSum = !InspectRecord<T> && !InspectInterface<T> && requires(const T& value) { std::variant_size<std::remove_cvref_t<decltype(value.data)>>::value; };
+template <InspectSum T> struct inspect_custom<T> : std::true_type {
+    static std::string show(InspectContext& ctx, const T& value, int depth) { return std::visit([&](const auto& part) -> std::string { return inspect_value(ctx, part, depth); }, value.data); }
+};
 template <InspectShared T> struct inspect_custom<T> : std::true_type {
     static std::string show(InspectContext& ctx, const T& value, int depth) {
         if (!value) return "undefined";
@@ -430,9 +454,11 @@ template <typename T>
 inline void display(std::ostream& out, const T& value) {
     if constexpr (std::is_same_v<T, bool>) out << (value ? "true" : "false");
     else if constexpr (std::is_floating_point_v<T>) out << js_number(static_cast<double>(value));
+    else if constexpr (InspectSum<T>) std::visit([&](const auto& part) { display(out, part); }, value.data);
     else if constexpr (inspect_custom<T>::value || inspect_container<T> || inspect_boxed_bool<T>::value) { InspectContext ctx; out << inspect_value(ctx, value, 0); }
     else if constexpr (inspect_optional<T>::value) { if (value.isPresent()) display(out, value.value()); else out << (value.isNull() ? "null" : "undefined"); }
-    else out << value;
+    else if constexpr (requires { out << value; }) out << value;
+    else out << "undefined"; // never: no llega a haber ninguno
 }
 template <typename T>
 inline std::string stringify_any(const T& value) {

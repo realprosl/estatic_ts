@@ -132,7 +132,7 @@ ETS_API std::vector<std::string> string_split(const std::string& value, const st
     else if (std::isnan(limit)) max = 0;
     if (max == 0) return result;
     if (separator.empty()) {
-        for (std::size_t at = 0; at < value.size() && result.size() < max; ++at) result.push_back(std::string(1, value[at]));
+        for (std::size_t at = 0; at < value.size() && result.size() < max;) result.push_back(string_next(value, at));
         return result;
     }
     std::size_t start = 0;

@@ -385,11 +385,11 @@ export class Binder {
         while (at < text.length && text.charAt(at) != quote) { if (text.charAt(at) == "\\") at = at + 1; at = at + 1; }
         at = at + 1; continue;
       }
-      if ((code >= 65 && code <= 90) || (code >= 97 && code <= 122) || c == "_" || c == "$" || code >= 128) {
+      if (code >= 128 || (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || c == "_" || c == "$") {
         const start: number = at; at = at + 1;
         while (at < text.length) {
           const b: number = text.charCodeAt(at); const character: string = text.charAt(at);
-          if (!((b >= 65 && b <= 90) || (b >= 97 && b <= 122) || (b >= 48 && b <= 57) || character == "_" || character == "$" || (c == "$" && character == "#") || b >= 128)) break;
+          if (!(b >= 128 || (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || (b >= 48 && b <= 57) || character == "_" || character == "$" || (c == "$" && character == "#"))) break;
           at = at + 1;
         }
         const firstName: boolean = first;
@@ -421,7 +421,7 @@ export class Binder {
           at = at + 1; const begin: number = at;
           while (at < text.length) {
             const b: number = text.charCodeAt(at);
-            if (!((b >= 65 && b <= 90) || (b >= 97 && b <= 122) || (b >= 48 && b <= 57) || text.charAt(at) == "_" || text.charAt(at) == "$" || b >= 128)) break;
+            if (!(b >= 128 || (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || (b >= 48 && b <= 57) || text.charAt(at) == "_" || text.charAt(at) == "$")) break;
             at = at + 1;
           }
           const member: string = text.slice(begin, at); const origin: number = this.origin(receiver);

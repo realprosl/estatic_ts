@@ -39,7 +39,7 @@ declare module "estatic:date" {
   export function UTC(year: number, month?: number, date?: number, hours?: number, minutes?: number, seconds?: number, ms?: number): number;
   export function now(): number;
   export default class Date {
-  time: number;
+  __date: number;
   constructor(value?: number | string, month?: number, date?: number, hours?: number, minutes?: number, seconds?: number, ms?: number);
   static now(): number;
   static parse(text: string): number;
