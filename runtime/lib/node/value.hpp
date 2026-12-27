@@ -102,7 +102,8 @@ template <typename P> bool value_as(const Value& value, P& out) {
             if (fits) out = std::move(made);
             return fits;
         } else if constexpr (ets::inspect_vector<P>::value) {
-            if (value.kind != Value::Array) return false; P made; for (const Value& item : value.items()) { typename P::value_type part{}; if (!value_as(item, part)) return false; made.push_back(std::move(part)); }
+            if (value.kind != Value::Array) return false;
+            P made; for (const Value& item : value.items()) { typename P::value_type part{}; if (!value_as(item, part)) return false; made.push_back(std::move(part)); }
             out = std::move(made); return true;
         } else return false;
     }

@@ -21,7 +21,8 @@ template <typename T> std::string assertText(const T& value) { return inspect_te
 template <typename E> std::vector<std::string> assertExpected(const E& expected) {
     const Value seen = value_of(expected); if (seen.kind != Value::Object) return {}; std::vector<std::string> out{"f"}; std::string source, flags; bool pattern = false;
     for (const auto& field : seen.fields()) { if (field.first == "source") source = field.second.text; else if (field.first == "flags") flags = field.second.text; else if (field.first == "lastIndex") pattern = true; else if (field.second.kind == Value::String) { out.push_back(field.first); out.push_back(field.second.text); } else if (field.second.kind != Value::Undefined) { out.push_back(field.first); out.push_back(""); } }
-    if (pattern) return {"re", source, flags}; return out;
+    if (pattern) return {"re", source, flags};
+    return out;
 }
 
 }  // namespace ets_node
