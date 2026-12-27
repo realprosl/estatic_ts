@@ -22,7 +22,7 @@ for (const name of readdirSync(join(root, "test/node")).filter((file) => file.en
   assert.equal(ran.status, 0, ran.stderr); assert.equal(ran.stdout, node(file));
 });
 // Los programas de los demás modos, con todos a la vez.
-for (const name of ["node-gaps/imprimir", "node-gaps/null", "node-gaps/then", "node-imports/comprobaciones", "node-imports/eventos", "node-imports/utilidades", "node-imports/proceso"]) test(`--node: ${name} hace lo mismo que Node`, () => {
+for (const name of ["node-gaps/imprimir", "node-gaps/null", "node-gaps/then", "node-imports/comprobaciones", "node-imports/eventos", "node-imports/utilidades", "node-imports/rutas"]) test(`--node: ${name} hace lo mismo que Node`, () => {
   const file = join(root, "test", name + ".ts"); const base = join(directory, name.replace("/", "-"));
   const ran = run(["run", file, "--node", "--no-progress", "-o", base + ".cpp", "--binary", base + ".bin"]); assert.equal(ran.status, 0, ran.stderr); assert.equal(ran.stdout, node(file));
 });

@@ -13,6 +13,8 @@
 #include "runtime/ets_ir.hpp"
 #include "runtime/ets_string.hpp"
 
+namespace ets::ir { template<class T> struct ObjectClass; }  // ets_ref.hpp, solo con --ref-objects
+
 namespace ets_node {
 
 struct Value {

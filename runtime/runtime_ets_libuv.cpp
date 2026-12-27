@@ -49,7 +49,7 @@ LibuvEventLoop::~LibuvEventLoop() {
         if (d.handle) d.handle.destroy();
     }
     detached_.clear();
-    ready_.clear();
+    ready_.clear(); turns_.clear();
     {
         std::lock_guard lock(postedMutex_);
         posted_.clear();
@@ -200,7 +200,7 @@ void LibuvEventLoop::drainDetached() {
     while ((!detached_.empty() || !detached_to_reap_.empty() || !userWatches_.empty()) &&
            !stop_.load(std::memory_order_acquire) && !stalled()) {
         // Sin tareas pendientes solo quedan watchFs: se espera sin consumir CPU.
-        blockWhenIdle_ = detached_.empty() && detached_to_reap_.empty() && ready_.empty();
+        blockWhenIdle_ = detached_.empty() && detached_to_reap_.empty() && ready_.empty() && turns_.empty();
         runOne();
     }
     blockWhenIdle_ = false;
@@ -339,7 +339,7 @@ void LibuvEventLoop::closeUserWatch(UserWatch* watch) noexcept {
 void LibuvEventLoop::runTimers() {
     while ((!userTimers_.empty() || !userWatches_.empty() || !detached_.empty() || !detached_to_reap_.empty()) &&
            !stop_.load(std::memory_order_acquire) && !stalled()) {
-        blockWhenIdle_ = ready_.empty();
+        blockWhenIdle_ = ready_.empty() && turns_.empty();
         runOne();
     }
     blockWhenIdle_ = false;
@@ -348,7 +348,7 @@ void LibuvEventLoop::runTimers() {
 bool LibuvEventLoop::stalled() {
     if (promiseWaits_ == 0 || externalWake_ || externalJobs_.load() > 0) return false;
     { std::lock_guard lock(postedMutex_); if (!posted_.empty()) return false; }
-    if (!ready_.empty() || !timers_.empty() || !polls_.empty() || !userTimers_.empty() || !userWatches_.empty()) return false;
+    if (!ready_.empty() || !turns_.empty() || !timers_.empty() || !polls_.empty() || !userTimers_.empty() || !userWatches_.empty()) return false;
     if (std::any_of(detached_.begin(), detached_.end(), [](const auto& entry) { return entry.handle.done(); })) return false;
     // Lo demás (procesos, sockets, DNS) son handles o peticiones de libuv; wake_ siempre lo está.
     uv_unref(reinterpret_cast<uv_handle_t*>(&wake_));
@@ -362,7 +362,7 @@ bool LibuvEventLoop::hasPendingWork() {
     { std::lock_guard lock(postedMutex_); if (!posted_.empty()) return true; }
     const bool timers = std::any_of(timers_.begin(), timers_.end(),
         [](const auto& timer) { return !timer->closing; });
-    return timers || !ready_.empty() || !polls_.empty() || !userTimers_.empty() ||
+    return timers || !ready_.empty() || !turns_.empty() || !polls_.empty() || !userTimers_.empty() ||
            !userWatches_.empty() || !detached_.empty() || !detached_to_reap_.empty();
 }
 
@@ -372,7 +372,7 @@ void LibuvEventLoop::abandon() noexcept {
     for (auto& timer : timers_) closeTimer(timer.get());
     while (!polls_.empty()) closePoll(polls_.begin()->first, polls_.begin()->second.get());
     { std::lock_guard lock(postedMutex_); posted_.clear(); }
-    ready_.clear();
+    ready_.clear(); turns_.clear();
     // Destruir un marco puede soltar otras tareas sin acabar, que vuelven aquí.
     for (auto handle : detached_to_reap_) detached_.push_back({handle, false});
     detached_to_reap_.clear();
@@ -393,6 +393,7 @@ uv_async_t* LibuvEventLoop::raw_wake() noexcept { return &wake_; }
 void LibuvEventLoop::runOne() {
     // La cancelacion puede haberse solicitado antes de entrar al loop. Hay
     // que procesarla antes de bloquear en uv_run.
+    const bool turned = drainTurns();
     processCancellations();
     cleanupFiredPollEntries();
 
@@ -402,7 +403,9 @@ void LibuvEventLoop::runOne() {
         [](const auto& timer) { return !timer->closing; });
     bool hasPolls = !polls_.empty();
     // Si se espera a un resolve, o hay un setTimeout, algo del bucle avisará: se duerme.
-    if ((promiseWaits_ > 0 || !userTimers_.empty()) && !hasPosted && ready_.empty()) {
+    if (turned) {
+        uv_run(&loop_, UV_RUN_NOWAIT);  // quien espera puede tener ya lo suyo
+    } else if ((promiseWaits_ > 0 || !userTimers_.empty()) && !hasPosted && ready_.empty()) {
         uv_run(&loop_, UV_RUN_ONCE);
     } else if (!blockWhenIdle_ && (hasPosted || !ready_.empty() || (!hasTimers && !hasPolls && !externalWake_))) {
         uv_run(&loop_, UV_RUN_NOWAIT);
@@ -472,7 +475,18 @@ void LibuvEventLoop::drainReady() {
     ready.swap(ready_);
     for (auto handle : ready) {
         if (handle && !handle.done()) handle.resume();
+        drainTurns();
     }
+    drainTurns();
+}
+
+bool LibuvEventLoop::drainTurns() {
+    const bool any = !turns_.empty();
+    for (std::size_t at = 0; at < turns_.size(); ++at) {
+        const auto handle = turns_[at];
+        if (handle && !handle.done()) handle.resume();
+    }
+    turns_.clear(); return any;
 }
 
 void LibuvEventLoop::onPoll(uv_poll_t* h, int status, int events) {
