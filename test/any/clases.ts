@@ -1,0 +1,6 @@
+class Money { constructor(public n: number, public cur: string = "EUR") {} toString() { return this.n.toFixed(2) + this.cur; } toJSON() { return { m: this.n }; } }
+class Animal { name = "x"; speak(): string { return this.name + " ..."; } } class Cat extends Animal { lives = 9; speak(): string { return super.speak() + " miau"; } }
+const m: any = new Money(5); console.log(`${m}`, m + "", JSON.stringify({ m }), [m].join()); const pets: any[] = [new Animal(), new Cat()]; for (const p of pets) console.log(p.speak(), p instanceof Cat, p instanceof Animal, p.lives, p);
+const an: Animal = pets[1]; console.log(an.speak()); an.name = "Mia"; console.log(pets[1].name, pets.indexOf(an));
+function isCat(x: any): x is Cat { return x instanceof Cat; } console.log(pets.filter(isCat).length, pets.find(isCat)?.lives); const u: unknown = pets; if (u instanceof Array) console.log(u.length); const e: unknown = new RangeError("r"); if (e instanceof Error) console.log(e.name, e.message); console.log(e instanceof TypeError, e instanceof RangeError);
+const s = new Set<any>([1, "1", m, m]); console.log(s.size, s.has(m)); const mm = new Map<any, any>([[m, 1], ["k", 2]]); console.log(mm.get(m), [...mm.values()], [...mm.keys()].length); mm.delete("k"); console.log(mm.size);

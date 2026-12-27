@@ -1,0 +1,6 @@
+let i: any = 5n; console.log(i + 1n, i * 2n, typeof i, i > 3, i == 5); const nn: any = NaN; console.log(nn === nn, [nn].includes(nn), nn || "x", 0 || nn);
+const c: any = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]; console.log(c, c.splice(1, 2), c, c.at(-1), c.lastIndexOf(3), c.concat([1], 2), c.fill(0, 7)); c.length = 2; console.log(c); c[4] = 1; console.log(c.length);
+console.log([10, 9, 1].map((x: any) => x).sort(), (["b", undefined, "a"] as any).map((x: any) => x).sort()); const big: any = { nested: { deep: { deeper: { x: 1 } } }, arr: [[[[1]]]] }; console.log(big); const cyc: any = { n: 1 }; cyc.me = cyc; console.log(cyc);
+const keys: any = { "2": "b", "1": "a", z: 1 }; console.log(keys, Object.keys(keys)); console.log(JSON.stringify({ a: undefined as any, b: [undefined as any, (() => 1) as any] }), JSON.stringify([1, { a: "\n\"" }] as any, null, 2));
+const f: any = (x: any) => x; console.log(f.call(null, 3), f.apply(null, [4]), f.bind(null, 7)()); const num: any = 3.14159; console.log(num.toFixed(2), num.toString()); if (num > 3 && num < 4) console.log("ok"); console.log(num ? 1 : 2, !num, !!num);
+const sw = (x: any) => { switch (x) { case 1: return "uno"; case "1": return "txt"; case null: return "nulo"; case true: return "si"; default: return "otro"; } }; console.log(sw(1), sw("1"), sw(null), sw(true), sw({}));
