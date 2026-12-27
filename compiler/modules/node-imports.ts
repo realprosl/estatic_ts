@@ -100,19 +100,23 @@ const emitterMembers: string = [
   "  on<F>(event: string, fn: F, id: number = 0): void { this.__emitter.on<F>(event, fn, id); }",
   "  addListener<F>(event: string, fn: F, id: number = 0): void { this.__emitter.on<F>(event, fn, id); }",
   "  once<F>(event: string, fn: F, id: number = 0): void { this.__emitter.once<F>(event, fn, id); }",
+  "  prependListener<F>(event: string, fn: F, id: number = 0): void { this.__emitter.prependListener<F>(event, fn, id); }",
+  "  prependOnceListener<F>(event: string, fn: F, id: number = 0): void { this.__emitter.prependOnceListener<F>(event, fn, id); }",
   "  off<F>(event: string, fn: F, id: number): void { this.__emitter.off<F>(event, fn, id); }",
   "  removeListener<F>(event: string, fn: F, id: number): void { this.__emitter.off<F>(event, fn, id); }",
   "  removeAllListeners(event?: string): void { this.__emitter.removeAllListeners(event); }",
   "  listenerCount(event: string): number { return this.__emitter.listenerCount(event); }",
+  "  listeners(event: string): (() => void)[] { return this.__emitter.listeners(event); }",
   "  eventNames(): string[] { return this.__emitter.eventNames(); }",
   "  emit(event: string): boolean { return this.__emitter.emit(event); }",
   "  emit<A>(event: string, a: A): boolean { return this.__emitter.emit<A>(event, a); }",
   "  emit<A, B>(event: string, a: A, b: B): boolean { return this.__emitter.emit<A, B>(event, a, b); }",
   "  emit<A, B, C>(event: string, a: A, b: B, c: C): boolean { return this.__emitter.emit<A, B, C>(event, a, b, c); }",
+  "  emit<A, B, C, D>(event: string, a: A, b: B, c: C, d: D): boolean { return this.__emitter.emit<A, B, C, D>(event, a, b, c, d); }",
   "}"
 ].join("\n");
 const strictNames: string[] = ["equal","deepEqual","notEqual","notDeepEqual"]; const strictTargets: string[] = ["strictEqual","deepStrictEqual","notStrictEqual","notDeepStrictEqual"];
-const adding: string[] = ["on","once","addListener","prependListener"]; const removing: string[] = ["off","removeListener"];
+const adding: string[] = ["on","once","addListener","prependListener","prependOnceListener"]; const removing: string[] = ["off","removeListener"];
 
 class NodeAdapter {
   source: rc<CachedSource>; count: number; processNames: string[]; envNames: string[]; argvNames: string[]; helpers: string[]; http: boolean;

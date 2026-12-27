@@ -61,7 +61,12 @@ template<class T> struct Slot {
     std::optional<T> value;
     T& get() { if (!value) std::abort(); return *value; }
     const T& get() const { if (!value) std::abort(); return *value; }
-    template<class U> void set(U&& next) { value.emplace(std::forward<U>(next)); }
+    template<class U> void set(U&& next) {
+        if constexpr (std::is_assignable_v<T&, U&&>) {
+            if (value) { *value = std::forward<U>(next); return; }
+        }
+        value.emplace(std::forward<U>(next));
+    }
     T take() { T next = std::move(get()); value.reset(); return next; }
     void drop() noexcept { value.reset(); }
     bool operator==(const Slot&) const = default;
@@ -267,6 +272,10 @@ template<class T> inline std::size_t subscript(T value) {
         // El asm vacío oculta el valor al optimizador: con una constante, GCC
         // calcula el intrínseco al compilar y convierte NaN en 0.
         double x = static_cast<double>(value);
+        if (__builtin_constant_p(x)) {
+            if (!(x > -1.0 && x < 9223372036854775808.0)) return static_cast<std::size_t>(-1);
+            return static_cast<std::size_t>(static_cast<std::int64_t>(x));
+        }
         __asm__("" : "+x"(x));
         return static_cast<std::size_t>(_mm_cvttsd_si64(_mm_set_sd(x)));
 #else
