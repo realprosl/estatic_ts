@@ -31,7 +31,7 @@ function plain(source: string): string {
   return source;
 }
 const sanitize = ["--cxx-flag", "-fsanitize=address,undefined"]; const release = ["--release", "--tree", "--auto-ref"];
-const programs = ["conversiones", "math", "generadores", "generadores-async", "generadores-interfaz", "arbol", "cache", "campos", "regexp", "anadir-texto", "null", "null-undefined", "null-listas", "longitud", "mezcla", "turnos", "spread-opcional", "asignar-si-falta", "asignar-campos", "map-iterador", "then", "catch", "numeros", "return-promesa", "yield-async", "imprimir", "imprimir-rc", "flecha-sin-retorno"];
+const programs = ["conversiones", "math", "generadores", "generadores-async", "generadores-interfaz", "arbol", "cache", "campos", "regexp", "anadir-texto", "null", "null-undefined", "null-listas", "longitud", "mezcla", "turnos", "turnos-await", "accesores", "do-while", "array-fill", "callbacks-cortos", "spread-opcional", "asignar-si-falta", "asignar-campos", "map-iterador", "then", "catch", "numeros", "return-promesa", "yield-async", "imprimir", "imprimir-rc", "flecha-sin-retorno"];
 for (const [name, flags] of [...programs.map(name => [name, sanitize]), ["generadores", release], ["null", release], ["then", release], ["catch", release], ["imprimir", release], ["map-iterador", release]] as [string, string[]][]) test(`node-gaps: ${name} hace lo mismo que Node (${flags[0]})`, () => {
   const source = readFileSync(join(root, `test/node-gaps/${name}.ts`), "utf8"); const file = join(directory, name + ".mts"); writeFileSync(file, plain(source));
   const node = spawnSync(process.execPath, ["--experimental-transform-types", "--no-warnings", file], { encoding: "utf8", timeout: 30000 }); assert.equal(node.status, 0, node.stderr);

@@ -100,7 +100,11 @@ struct TaskFailure {
 struct FinalAwaiter {
     bool await_ready() const noexcept { return false; }
     template <typename Promise>
-    std::coroutine_handle<> await_suspend(std::coroutine_handle<Promise> current) const noexcept { return current.promise().continuation; }
+    std::coroutine_handle<> await_suspend(std::coroutine_handle<Promise> current) const noexcept {
+        const auto waiting = current.promise().continuation;
+        if (waiting != std::noop_coroutine()) defaultEventLoop.resumeLater(waiting);
+        return std::noop_coroutine();
+    }
     void await_resume() const noexcept {}
 };
 
@@ -135,11 +139,13 @@ public:
         if (handle_.done()) { handle_.destroy(); return; }
         defaultEventLoop.detach(std::exchange(handle_, {}));
     }
-    bool await_ready() const noexcept { return !handle_ || handle_.done(); }
+    // Aunque la tarea ya haya acabado, quien la espera sigue en el siguiente turno, como en JavaScript.
+    bool await_ready() const noexcept { return !handle_; }
     // La tarea empezó al crearla (#365): esperar solo apunta quién la espera; la
     // reanudará su propio evento y, al terminar, FinalAwaiter salta a la espera.
     std::coroutine_handle<> await_suspend(std::coroutine_handle<> continuation) const noexcept {
-        handle_.promise().continuation = continuation; return std::noop_coroutine();
+        if (handle_.done()) defaultEventLoop.resumeLater(continuation); else handle_.promise().continuation = continuation;
+        return std::noop_coroutine();
     }
 #if defined(ETS_EXCEPTIONS)
     T await_resume() const { handle_.promise().rethrow(); return std::move(*handle_.promise().value); }
@@ -191,11 +197,13 @@ public:
         if (handle_.done()) { handle_.destroy(); return; }
         defaultEventLoop.detach(std::exchange(handle_, {}));
     }
-    bool await_ready() const noexcept { return !handle_ || handle_.done(); }
+    // Aunque la tarea ya haya acabado, quien la espera sigue en el siguiente turno, como en JavaScript.
+    bool await_ready() const noexcept { return !handle_; }
     // La tarea empezó al crearla (#365): esperar solo apunta quién la espera; la
     // reanudará su propio evento y, al terminar, FinalAwaiter salta a la espera.
     std::coroutine_handle<> await_suspend(std::coroutine_handle<> continuation) const noexcept {
-        handle_.promise().continuation = continuation; return std::noop_coroutine();
+        if (handle_.done()) defaultEventLoop.resumeLater(continuation); else handle_.promise().continuation = continuation;
+        return std::noop_coroutine();
     }
 #if defined(ETS_EXCEPTIONS)
     void await_resume() const { if (handle_) handle_.promise().rethrow(); }
@@ -465,11 +473,6 @@ Task<T> task_reject(E error) {
 
 // p.then(f), p.catch(f) y p.finally(f). f se llama siempre después del código que está en marcha,
 // aunque la promesa ya esté resuelta, y lo que devuelve, si es otra promesa, se espera.
-struct ReactionTurn {
-    bool await_ready() const noexcept { return false; }
-    void await_suspend(std::coroutine_handle<> handle) const { defaultEventLoop.resumeLater(handle); }
-    void await_resume() const noexcept {}
-};
 template <typename V> struct IsTask : std::false_type {};
 template <typename V> struct IsTask<Task<V>> : std::true_type {};
 template <typename R, typename T, typename F>
@@ -479,11 +482,11 @@ Task<R> task_then(Task<T> task, F reaction) {
 #endif
     auto call = [&reaction](auto&&... value) -> decltype(auto) { if constexpr (std::is_invocable_v<F&, decltype(value)...>) return reaction(std::forward<decltype(value)>(value)...); else return reaction(); };
     if constexpr (std::is_void_v<T>) {
-        co_await task; co_await ReactionTurn{};
+        co_await task;
         if constexpr (IsTask<decltype(call())>::value) { if constexpr (std::is_void_v<R>) co_await call(); else co_return co_await call(); }
         else if constexpr (std::is_void_v<R>) call(); else co_return R(call());
     } else {
-        T value = co_await task; co_await ReactionTurn{};
+        T value = co_await task;
         if constexpr (IsTask<decltype(call(std::move(value)))>::value) { if constexpr (std::is_void_v<R>) co_await call(std::move(value)); else co_return co_await call(std::move(value)); }
         else if constexpr (std::is_void_v<R>) (void)call(std::move(value)); else co_return R(call(std::move(value)));
     }
@@ -495,7 +498,6 @@ template <typename R, typename E, typename T, typename F>
 Task<R> task_catch(Task<T> task, F reaction) {
     task.handled(); std::exception_ptr failure;
     try { if constexpr (std::is_void_v<T>) { co_await task; co_return; } else co_return reaction_result<R>(co_await task); } catch (...) { failure = std::current_exception(); }
-    co_await ReactionTurn{};
     auto call = [&]() -> decltype(auto) {
         if constexpr (std::is_invocable_v<F&>) return reaction();
         else { std::optional<E> error; try { std::rethrow_exception(failure); } catch (E& caught) { error.emplace(std::move(caught)); } return reaction(std::move(*error)); }
@@ -514,16 +516,16 @@ Task<T> task_finally(Task<T> task, F reaction) {
     task.handled(); std::exception_ptr failure;
     std::optional<std::conditional_t<std::is_void_v<T>, bool, T>> value;
     try { if constexpr (std::is_void_v<T>) co_await task; else value.emplace(co_await task); } catch (...) { failure = std::current_exception(); }
-    co_await ReactionTurn{};
     if constexpr (IsTask<decltype(reaction())>::value) (void)co_await reaction(); else (void)reaction();
     if (failure) std::rethrow_exception(failure);
     if constexpr (!std::is_void_v<T>) co_return std::move(*value);
 #else
-    if constexpr (std::is_void_v<T>) { co_await task; co_await ReactionTurn{}; if constexpr (IsTask<decltype(reaction())>::value) (void)co_await reaction(); else (void)reaction(); }
-    else { T value = co_await task; co_await ReactionTurn{}; if constexpr (IsTask<decltype(reaction())>::value) (void)co_await reaction(); else (void)reaction(); co_return value; }
+    if constexpr (std::is_void_v<T>) { co_await task; if constexpr (IsTask<decltype(reaction())>::value) (void)co_await reaction(); else (void)reaction(); }
+    else { T value = co_await task; if constexpr (IsTask<decltype(reaction())>::value) (void)co_await reaction(); else (void)reaction(); co_return value; }
 #endif
 }
 
+template <typename V = void> Task<V> task_resolve() { co_return; }
 // Promise.resolve(valor): una Task ya resuelta.
 template <typename T>
 Task<std::decay_t<T>> task_resolve(T value) {
