@@ -78,7 +78,7 @@
 
   "E2101/node": {
     "mensaje": "No se encuentra el módulo '{modulo}'",
-    "ayuda": "es un módulo de Node: compila con --node-imports (o pon \"compiler\": { \"nodeImports\": true } en estatic.config.json)"
+    "ayuda": "es un módulo de Node: compila con --node, o solo con --node-imports (o pon \"compiler\": { \"nodeImports\": true } en estatic.config.json)"
   },
   "E2112": {
     "mensaje": "Estatic no tiene el módulo de Node '{modulo}'",

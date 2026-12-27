@@ -12,6 +12,7 @@ Qué no se soporta: [`LIMITATIONS.md`](./LIMITATIONS.md).
 |---|---|
 | [`INSTALL.md`](./INSTALL.md) | Instalación y trabajo con `etsc` |
 | [`docs/TUTORIAL.md`](./docs/TUTORIAL.md) | El dialecto paso a paso |
+| [`docs/node.md`](./docs/node.md) | Si vienes de Node o Bun |
 | [`docs/README.md`](./docs/README.md) | Índice de guías |
 | [`LIMITATIONS.md`](./LIMITATIONS.md) | Límites y fallos conocidos |
 | [`PROJECT.md`](./PROJECT.md) | Guía para desarrollar el compilador |
@@ -985,6 +986,13 @@ print(http.toString() + " " + http.status);    // HttpError: no está 404
 `super(message, { cause })` va antes de usar `this`. Solo se puede extender `Error`, no
 `TypeError` ni otra clase tuya. `new Error(…)` construye la implementación base. Están
 escritas en ETS en `runtime/prelude/error.ts`.
+
+## Código de Node: `--node`
+
+`etsc run app.ts --node` compila TypeScript escrito para Node sin cambiarlo. Activa `--exceptions`,
+`--ref-objects`, `--infer-returns`, `--node-imports` e `--inheritance`; en `estatic.config.json` es
+`"compiler": { "node": true }`, y `etsc init --node` crea el proyecto así. Qué compila y qué no, en
+[`docs/node.md`](./docs/node.md).
 
 ## Excepciones: `--exceptions`
 

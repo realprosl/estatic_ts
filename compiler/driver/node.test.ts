@@ -1,0 +1,42 @@
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { spawnSync } from "node:child_process";
+import { root } from "../modules/build.ts";
+import { buildNativeCompiler } from "../build/native-compiler.ts";
+
+// --node (#535): activa los modos que necesita el código de Node, sin nada propio.
+let etsc = process.env.ESTATIC_NATIVE_BUILD ?? "";
+const directory = mkdtempSync(join(tmpdir(), "ets-node-"));
+before(async () => { if (etsc === "") etsc = await buildNativeCompiler(); });
+after(() => rmSync(directory, { recursive: true, force: true }));
+function run(args: string[], cwd = directory, env = {}) { return spawnSync(etsc, args, { cwd, encoding: "utf8", timeout: 600000, env: { ...process.env, ASAN_OPTIONS: "detect_leaks=0", ESTC_ROOT: root, ...env } }); }
+const node = (file: string) => { const ran = spawnSync(process.execPath, ["--experimental-strip-types", "--experimental-transform-types", "--no-warnings", file], { encoding: "utf8", timeout: 30000 }); assert.equal(ran.status, 0, ran.stderr); return ran.stdout; };
+const program = `import { basename } from "node:path";\nfunction f(n: number) { if (n < 0) throw new RangeError("malo"); return { n }; }\nconst a = f(1); const b = a; b.n = 7;\ntry { f(-1); } catch (e) { if (e instanceof RangeError) console.log(e.message, a.n, basename("/x/y")); }\n`;
+
+for (const name of readdirSync(join(root, "test/node")).filter((file) => file.endsWith(".ts")).sort()) for (const flags of [["--cxx-flag", "-fsanitize=address,undefined"], ["--release", "--tree", "--auto-ref"]]) test(`--node: ${name} hace lo mismo que Node (${flags[0]})`, () => {
+  const file = join(root, "test/node", name); const base = join(directory, name + flags.length);
+  const ran = run(["run", file, "--node", "--no-progress", "-o", base + ".cpp", "--binary", base + ".bin", ...flags]);
+  assert.equal(ran.status, 0, ran.stderr); assert.equal(ran.stdout, node(file));
+});
+test("en la configuración, y quitando un modo", () => {
+  const project = join(directory, "proyecto"); mkdirSync(join(project, "src"), { recursive: true }); writeFileSync(join(project, "src/main.ts"), program);
+  const config = (compiler: object) => writeFileSync(join(project, "estatic.config.json"), JSON.stringify({ entry: "src/main.ts", output: { cpp: "build/a.cpp", binary: "build/a" }, compiler: { enabled: true, command: "g++", flags: ["-std=c++20", "-pthread"], ...compiler } }));
+  config({ node: true }); let ran = run(["run", "--no-progress"], project); assert.equal(ran.status, 0, ran.stderr); assert.equal(ran.stdout, "malo 7 y\n");
+  config({ node: true, refObjects: false }); ran = run(["run", "--no-progress"], project); assert.equal(ran.status, 0, ran.stderr); assert.equal(ran.stdout, "malo 1 y\n");
+  config({ node: true, exceptions: false }); ran = run(["--check", "--no-progress"], project); assert.notEqual(ran.status, 0); assert.match(ran.stderr, /E4501/); assert.doesNotMatch(ran.stderr, /parece código de Node/);
+});
+test("sin --node, un programa de Node lo sugiere una vez; otro con un error suelto, no", () => {
+  const file = join(directory, "sugiere.ts"); writeFileSync(file, program);
+  const ran = run([file, "--check", "--no-progress"]); assert.notEqual(ran.status, 0); assert.equal(ran.stderr.split("parece código de Node: prueba con --node").length, 2, ran.stderr);
+  assert.match(run([file, "--check", "--no-progress"], directory, { ESTC_LANG: "en" }).stderr, /this looks like Node code: try --node/);
+  writeFileSync(file, 'throw new Error("x");'); assert.doesNotMatch(run([file, "--check", "--no-progress"]).stderr, /parece código de Node/);
+});
+test("init --node crea un proyecto que compila", () => {
+  const project = join(directory, "nuevo"); let ran = run(["init", project, "--node"]); assert.equal(ran.status, 0, ran.stderr);
+  assert.equal(JSON.parse(readFileSync(join(project, "estatic.config.json"), "utf8")).compiler.node, true);
+  assert.deepEqual(JSON.parse(readFileSync(join(project, "tsconfig.json"), "utf8")).compilerOptions.types, ["node"]);
+  ran = run(["run", "--no-progress", "--", "Ana"], project); assert.equal(ran.status, 0, ran.stderr); assert.equal(ran.stdout, "Hola, Ana\n");
+});
