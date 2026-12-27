@@ -28,12 +28,10 @@ export function pathToFileURL(path: string): FileUrl { const whole: string = res
 
 export class URLSearchParams {
   names: string[]; items: string[]; changed: boolean;
-  constructor(init: string | Record<string, string> = "") {
+  constructor(init: string = "") {
     this.names = []; this.items = []; this.changed = false;
-    if (typeof init == "string") {
-      const text: string = init.startsWith("?") ? init.slice(1) : init;
-      for (const part of text.split("&")) if (part != "") { const equal: number = part.indexOf("="); this.names.push(formDecode(equal < 0 ? part : part.slice(0, equal))); this.items.push(equal < 0 ? "" : formDecode(part.slice(equal + 1))); }
-    } else for (const [name, value] of init) { this.names.push(name); this.items.push(value); }
+    const text: string = init.startsWith("?") ? init.slice(1) : init;
+    for (const part of text.split("&")) if (part != "") { const equal: number = part.indexOf("="); this.names.push(formDecode(equal < 0 ? part : part.slice(0, equal))); this.items.push(equal < 0 ? "" : formDecode(part.slice(equal + 1))); }
   }
   get size(): number { return this.names.length; }
   get(name: string): string | null { const at: number = this.names.indexOf(name); return at < 0 ? null : this.items[at]; }
