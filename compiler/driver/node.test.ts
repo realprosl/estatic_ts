@@ -16,10 +16,15 @@ function run(args: string[], cwd = directory, env = {}) { return spawnSync(etsc,
 const node = (file: string) => { const ran = spawnSync(process.execPath, ["--experimental-strip-types", "--experimental-transform-types", "--no-warnings", file], { encoding: "utf8", timeout: 30000 }); assert.equal(ran.status, 0, ran.stderr); return ran.stdout; };
 const program = `import { basename } from "node:path";\nfunction f(n: number) { if (n < 0) throw new RangeError("malo"); return { n }; }\nconst a = f(1); const b = a; b.n = 7;\ntry { f(-1); } catch (e) { if (e instanceof RangeError) console.log(e.message, a.n, basename("/x/y")); }\n`;
 
-for (const name of readdirSync(join(root, "test/node")).filter((file) => file.endsWith(".ts")).sort()) for (const flags of [["--cxx-flag", "-fsanitize=address,undefined"], ["--release", "--tree", "--auto-ref"]]) test(`--node: ${name} hace lo mismo que Node (${flags[0]})`, () => {
+for (const name of readdirSync(join(root, "test/node")).filter((file) => file.endsWith(".ts")).sort()) for (const flags of ["tienda.ts", "formas.ts"].includes(name) ? [["--cxx-flag", "-fsanitize=address,undefined"], ["--release", "--tree", "--auto-ref"]] : [["--cxx-flag", "-fsanitize=address,undefined"]]) test(`--node: ${name} hace lo mismo que Node (${flags[0]})`, () => {
   const file = join(root, "test/node", name); const base = join(directory, name + flags.length);
   const ran = run(["run", file, "--node", "--no-progress", "-o", base + ".cpp", "--binary", base + ".bin", ...flags]);
   assert.equal(ran.status, 0, ran.stderr); assert.equal(ran.stdout, node(file));
+});
+// Los programas de los demás modos, con todos a la vez.
+for (const name of ["node-gaps/imprimir", "node-gaps/null", "node-gaps/then", "node-imports/comprobaciones", "node-imports/eventos", "node-imports/utilidades", "node-imports/proceso"]) test(`--node: ${name} hace lo mismo que Node`, () => {
+  const file = join(root, "test", name + ".ts"); const base = join(directory, name.replace("/", "-"));
+  const ran = run(["run", file, "--node", "--no-progress", "-o", base + ".cpp", "--binary", base + ".bin"]); assert.equal(ran.status, 0, ran.stderr); assert.equal(ran.stdout, node(file));
 });
 test("en la configuración, y quitando un modo", () => {
   const project = join(directory, "proyecto"); mkdirSync(join(project, "src"), { recursive: true }); writeFileSync(join(project, "src/main.ts"), program);

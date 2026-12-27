@@ -51,6 +51,8 @@ struct Count {
 
 // Identidad de cada clase: el código generado la especializa con id y nombre.
 template<class T> struct ObjectClass { static constexpr std::uint32_t id = 0; static constexpr const char* name = ""; };
+// ¿Un objeto con ese id es un T? El generador añade covers() a las clases con hijas (--inheritance).
+template<class T> constexpr bool class_covers(std::uint32_t id) { if constexpr (requires { ObjectClass<T>::covers(id); }) return ObjectClass<T>::covers(id); else return false; }
 // Lo comprobado con !== undefined puede haber cambiado desde otra referencia.
 template<class O> auto& present(O& value) { if (!value.isPresent()) [[unlikely]] required(false, "TypeError: se usa un valor que ahora es undefined"); return value.value(); }
 [[noreturn]] inline void wrong_class() { required(false, "Se usa un objeto como si fuera de otra clase"); std::abort(); }
@@ -103,7 +105,9 @@ public:
     static Ref adopt(Head* head) { return Ref(head); }
     template<class T> static Ref make(T value) { return Ref(new Block<T>(std::move(value))); }
     std::uint32_t id() const { return head->id; }
-    template<class T> T& as() const { if (head->id != ObjectClass<T>::id) [[unlikely]] wrong_class(); return static_cast<Block<T>*>(head)->value; }
+    template<class T> T& as() const { if (head->id != ObjectClass<T>::id && !class_covers<T>(head->id)) [[unlikely]] wrong_class();
+        // En una hija, la parte de T va al principio (herencia simple): está en el mismo sitio.
+        static_assert(alignof(T) <= alignof(Head)); return static_cast<Block<T>*>(head)->value; }
     // ¿Es de alguna de estas clases?
     template<class... T> bool is() const { return ((head->id == ObjectClass<T>::id) || ...); }
     bool operator==(const Ref& other) const { return head == other.head; }
@@ -248,32 +252,45 @@ template<class Show> std::string inspect_shared(const void* object, Show&& show)
         return "[Circular *" + std::to_string(at + 1) + "]";
     }
     inspect_seen.open.push_back(object); std::string text = show(); inspect_seen.open.pop_back();
-    for (std::size_t at = 0; at < inspect_seen.circular.size(); ++at) if (inspect_seen.circular[at] == object) text = "<ref *" + std::to_string(at + 1) + "> " + text;
+    for (std::size_t at = 0; at < inspect_seen.circular.size(); ++at) if (inspect_seen.circular[at] == object) { const std::string mark = "<ref *" + std::to_string(at + 1) + "> "; if (text.compare(0, mark.size(), mark) != 0) text = mark + text; }
     if (inspect_seen.open.empty()) inspect_seen.circular.clear();
     return text;
 }
-template<class T> std::string inspect_record(InspectContext& ctx, const T& value, int depth) {
-    const std::string name = ir::ObjectClass<T>::name;
+template<class T> std::string inspect_record(InspectContext& ctx, const T& value, int depth, const void* object = nullptr) {
+    std::string name = ir::ObjectClass<T>::name;
     if (depth > 2) return "[" + (name.empty() ? std::string("Object") : name) + "]";
     ctx.currentDepth = depth; std::vector<std::string> output;
     value.ets_fields([&](const char* key, const auto& field) {
         // Un campo opcional que nadie ha escrito no existe en el objeto de JavaScript.
         using V = std::remove_cvref_t<decltype(field.get())>;
-        if constexpr (inspect_optional<V>::value) if (!field.get().isPresent() && name.empty()) return;
+        if constexpr (inspect_optional<V>::value) if (!field.get().isPresent() && !field.get().isNull() && name.empty()) {
+            if constexpr (requires { T::ets_optional; }) { if (std::string(T::ets_optional).find("," + std::string(key) + ",") != std::string::npos) return; }
+        }
         bool plain = key[0] != 0 && !(key[0] >= '0' && key[0] <= '9'); for (const char* c = key; *c; ++c) if (!((*c >= 'a' && *c <= 'z') || (*c >= 'A' && *c <= 'Z') || (*c >= '0' && *c <= '9') || *c == '_' || *c == '$')) plain = false;
-        output.push_back((plain ? std::string(key) : inspect_string(key)) + ": " + inspect_entry(ctx, field.get(), depth + 1));
+        output.push_back((plain ? std::string(key) : inspect_string(key)) + ": " + (ir::is_fn<V>::value ? "[Function: " + std::string(key) + "]" : inspect_entry(ctx, field.get(), depth + 1)));
     });
     if (output.empty()) return name.empty() ? "{}" : name + " {}";
+    // Si algo de dentro vuelve a este objeto, la marca cuenta para el ancho de la línea.
+    if (object) for (std::size_t at = 0; at < inspect_seen.circular.size(); ++at) if (inspect_seen.circular[at] == object) name = "<ref *" + std::to_string(at + 1) + ">" + (name.empty() ? "" : " " + name);
     return inspect_join(ctx, output, name, "{", "}", false, false, false, depth);
 }
 template<> struct inspect_custom<ir::Ref> : std::true_type {
     static std::string show(InspectContext& ctx, const ir::Ref& value, int depth) {
         if (!value) return "undefined";
-        return inspect_shared(value.get(), [&] { std::string text; ir::visit_object(value, [&](const auto& object) { text = inspect_record(ctx, object, depth); }); return text; });
+        return inspect_shared(value.get(), [&] { std::string text; ir::visit_object(value, [&](const auto& object) { text = inspect_record(ctx, object, depth, value.get()); }); return text; });
     }
 };
 template<class T> struct inspect_custom<ir::Rc<T>> : std::true_type {
     static std::string show(InspectContext& ctx, const ir::Rc<T>& value, int depth) { if (!value) return "undefined"; return inspect_shared(value.get(), [&] { return inspect_value(ctx, *value, depth); }); }
 };
 template<class S> struct inspect_custom<ir::Fn<S>> : std::true_type { static std::string show(InspectContext&, const ir::Fn<S>&, int) { return "[Function (anonymous)]"; } };
+// Lo que nadie captura: "TypeError: mensaje".
+inline std::string uncaught_text(const ir::Ref& error) {
+    std::string name, message; if (error) visit_object(error, [&](const auto& object) { object.ets_fields([&](const char* key, const auto& field) {
+        if constexpr (std::is_same_v<std::remove_cvref_t<decltype(field.get())>, std::string>) { if (std::string(key) == "name") name = field.get(); else if (std::string(key) == "message") message = field.get(); }
+    }); });
+    return name.empty() ? "Error" : name + ": " + message;
+}
+// Un error que sale de un módulo que copia viaja compartido, como los demás.
+struct SharedError { template<class E> auto operator()(const E& error) const { if constexpr (ir::handle<E>) return error; else return ir::own_object(error); } };
 }  // namespace ets

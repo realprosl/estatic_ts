@@ -38,6 +38,15 @@ Cada librería usa los modos de su propio `estatic.config.json`.
 - **Los módulos de Node que faltan** en [la tabla](./node-imports.md#módulos): dan `E2112`.
 - Lo demás está en [LIMITATIONS.md](../LIMITATIONS.md).
 
+Y hay código que compila, pero se comporta distinto:
+
+- **Leer una lista más allá del final** (`tokens[i]` con `i` fuera) termina el programa con un mensaje. En
+  Node da `undefined`. Usa `tokens.at(i)`, que es `T | undefined`. Lo mismo con `registro[clave]` donde hace
+  falta un valor y la clave no está.
+- **Dos objetos que se apuntan entre sí** no se liberan hasta que acaba el programa.
+- Las diferencias de cada modo están en su guía: [objetos](./ref-objects.md#diferencias-con-typescript),
+  [imports](./node-imports.md#diferencias-con-node) y [herencia](./inheritance.md).
+
 ## Dos caminos
 
 - **Dejar el código como está** y compilar con `--node`. Sigue funcionando también en Node.

@@ -351,12 +351,13 @@ Task<T> promise_task(std::shared_ptr<PromiseState<T>> state) {
 #endif
     if constexpr (std::is_void_v<T>) co_return; else co_return std::move(*state->value);
 }
-template <typename T, typename Function>
+struct SameError { template <typename E> const E& operator()(const E& error) const { return error; } };
+template <typename T, typename Form = SameError, typename Function>
 Task<T> new_promise(const Function& executor) {
     auto state = std::make_shared<PromiseState<T>>();
     auto resolve = [state] { if constexpr (std::is_void_v<T>) return [state] { state->resolve(true); }; else return [state](auto&& value) { state->resolve(std::forward<decltype(value)>(value)); }; }();
 #if defined(ETS_EXCEPTIONS)
-    auto reject = [state](const auto& error) { state->reject(std::make_exception_ptr(error)); };
+    auto reject = [state](const auto& error) { state->reject(std::make_exception_ptr(Form{}(error))); };
     try {
         if constexpr (std::is_invocable_v<const Function&, decltype(resolve), decltype(reject)>) executor(resolve, reject);
         else if constexpr (std::is_invocable_v<const Function&, decltype(resolve)>) executor(resolve);
@@ -454,9 +455,9 @@ Task<R> task_settle(Task<T> task) {
 
 #if defined(ETS_EXCEPTIONS)
 // Promise.reject(error): una Task que falla al esperarla. El co_return no se alcanza; la hace corrutina.
-template <typename T, typename E>
+template <typename T, typename Form = SameError, typename E>
 Task<T> task_reject(E error) {
-    throw error;
+    throw Form{}(error);
     if constexpr (std::is_void_v<T>) co_return;
     else co_return std::move(*static_cast<T*>(nullptr));
 }

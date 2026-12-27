@@ -290,6 +290,13 @@ inline std::string inspect_entry(InspectContext& ctx, const T& value, int depth)
     return text;
 }
 
+// La clave de un objeto: sin comillas si es un identificador.
+template <typename K> std::string inspect_key(InspectContext& ctx, const K& key) {
+    std::string text; if constexpr (std::is_convertible_v<const K&, std::string>) text = key; else text = inspect_value(ctx, key, 0);
+    bool name = !text.empty() && !(text[0] >= '0' && text[0] <= '9');
+    for (const char c : text) if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '$')) name = false;
+    return name ? text : inspect_string(text);
+}
 template <typename T>
 std::string inspect_value(InspectContext& ctx, const T& value, int depth) {
     if constexpr (inspect_custom<T>::value) return inspect_custom<T>::show(ctx, value, depth);
@@ -303,6 +310,7 @@ std::string inspect_value(InspectContext& ctx, const T& value, int depth) {
         const std::string kind = inspect_keyed<T>::value ? "Map" : inspect_set<T>::value ? "Set" : "Array";
         std::string base;
         if constexpr (inspect_keyed<T>::value || inspect_set<T>::value) base = kind + "(" + std::to_string(value.size()) + ")";
+        if constexpr (requires { value.record; }) if (depth > 2 && value.record) return "[Object]";
         if (depth > 2) return "[" + kind + "]";
         ctx.currentDepth = depth;
         std::vector<std::string> output;
@@ -323,6 +331,12 @@ std::string inspect_value(InspectContext& ctx, const T& value, int depth) {
             std::apply([&](const auto&... item) { (output.push_back(inspect_entry(ctx, item, depth + 1)), ...); }, value);
             if (output.empty()) return "[]";
         } else if constexpr (inspect_keyed<T>::value) {
+            bool plain = false; if constexpr (requires { value.record; }) plain = value.record;
+            if (plain) {
+                base.clear(); if (value.size() == 0) return "{}";
+                for (const auto& pair : value.data()) output.push_back(inspect_key(ctx, pair.first) + ": " + inspect_entry(ctx, pair.second, depth + 1));
+                return inspect_join(ctx, output, base, "{", "}", false, false, false, depth);
+            }
             if (value.size() == 0) return base + " {}";
             for (const auto& pair : value.data()) output.push_back(inspect_entry(ctx, pair.first, depth + 1) + " => " + inspect_entry(ctx, pair.second, depth + 1));
         } else {

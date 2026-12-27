@@ -1,0 +1,8 @@
+// Contratos con tipo this, defaults de clase genérica, getters como métodos y Object.keys / spread / desestructurar.
+class Query<T = string> { protected parts: string[] = []; protected max: number | undefined = undefined; where(p: string): this { this.parts.push(p); return this; } limit(n: number): this { this.max = n; return this; } build(): string { return this.parts.join(" AND ") + (this.max !== undefined ? " LIMIT " + this.max : ""); } wrap(x: T): T[] { return [x]; } }
+class Sql extends Query { private cols: string[] = ["*"]; select(...cols: string[]): this { this.cols = cols; return this; } build(): string { return "SELECT " + this.cols.join(",") + " WHERE " + super.build(); } }
+class Paged extends Sql { page: number = 0; next(): this { this.page += 1; return this.limit(this.page * 10); } }
+const p = new Paged().where("a=1").select("a", "b").next().where("b=2").next(); console.log(p.build(), p.wrap("x")); const qs: Query[] = [new Query(), p]; for (const q of qs) console.log(q.where("z").build());
+class Cfg { host: string = "h"; port: number = 1; } class Dev extends Cfg { debug: boolean = true; port: number = 2; } const d = new Dev(); const { host, debug, port } = d; console.log(host, debug, port, Object.keys(d).join());
+const plain: { host: string; port: number; debug: boolean } = { ...d, port: 9 }; console.log(plain, JSON.stringify(d)); interface HasPort { port: number; } const hp: HasPort = d; hp.port = 77; console.log(d.port); function k(c: Cfg): number { return c.port; } console.log([d, new Cfg()].map(k), d);
+let maybe: Cfg | null = null; maybe = d; console.log(maybe instanceof Dev ? maybe.debug : "no"); const weird: Record<string, Cfg> = { a: d, b: new Cfg() }; for (const key of Object.keys(weird)) console.log(key, weird[key]);

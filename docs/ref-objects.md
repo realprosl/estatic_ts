@@ -45,6 +45,10 @@ console.log(a, dogs === animals, dogs.indexOf(b));   // Dog { name: 'Rex', age: 
 - Asignar por una interfaz un campo opcional que la clase del objeto no declara termina el
   programa con un mensaje.
 
+- `mapa.keys().next()` y `mapa.values().next()` valen; `mapa.entries().next()` no compila: usa
+  `[...mapa][0]` o un `for…of`.
+- `registro[clave].push(x)` y `const n: number = registro[clave]` compilan, como en TypeScript; si la clave no
+  está, termina el programa con un mensaje.
 - A un worker solo se le pasan textos, números y booleanos (`E2113`): envía `JSON.stringify(valor)`.
 - Una función como valor es siempre la misma (`off(f)` encuentra la de `on(f)`), salvo una función
   declarada dentro de otra que captura variables: cada vez que se nombra es otra.

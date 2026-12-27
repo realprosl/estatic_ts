@@ -20,16 +20,17 @@ template <typename P> P eventArgument(std::size_t position) {
     if (!value_as(position < all.size() ? all[position] : missing, out)) eventMismatch(position); return out;
 }
 template <typename Call> struct ListenerShape { static_assert(sizeof(Call) == 0, "on y once necesitan una función: e.on(\"evento\", (x: number) => …)"); };
-template <typename R, typename... P> struct ListenerShape<std::function<R(P...)>> {
-    template <std::size_t... I> static void run(const std::function<R(P...)>& listener, std::index_sequence<I...>) {
+// H es std::function o, con --ref-objects, ets::ir::Fn.
+template <template <typename> class H, typename R, typename... P> struct ListenerShape<H<R(P...)>> {
+    template <std::size_t... I> static void run(const H<R(P...)>& listener, std::index_sequence<I...>) {
         // Las llaves fijan el orden y los sacan antes de llamar: el oyente puede hacer otro emit.
         std::tuple<std::remove_cvref_t<P>...> given{eventArgument<std::remove_cvref_t<P>>(I)...}; (void)listener(std::move(std::get<I>(given))...);
     }
-    static std::function<void()> wrap(std::function<R(P...)> listener) { return [listener = std::move(listener)] { run(listener, std::index_sequence_for<P...>{}); }; }
+    static H<void()> wrap(H<R(P...)> listener) { return [listener = std::move(listener)] { run(listener, std::index_sequence_for<P...>{}); }; }
 };
-template <typename F> std::function<void()> eventListener(const F& listener) { return ListenerShape<F>::wrap(listener); }
+template <typename F> auto eventListener(const F& listener) { return ListenerShape<F>::wrap(listener); }
 
-template <typename... A> void emitEvent(const std::string& event, const std::vector<std::function<void()>>& listeners, const A&... values) {
+template <typename Runs, typename... A> void emitEvent(const std::string& event, const Runs& listeners, const A&... values) {
     std::vector<Value> all; (all.push_back(value_of(values)), ...); const EventCall call{&event, &all};
     struct Restore { const EventCall* outer; ~Restore() { eventCall = outer; } } restore{eventCall};
     for (const auto& listener : listeners) { eventCall = &call; listener(); }

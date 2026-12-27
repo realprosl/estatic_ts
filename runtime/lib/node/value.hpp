@@ -34,6 +34,11 @@ template <typename T> Value value_of(const T& input) {
     else if constexpr (ets::InspectInterface<T>) return std::visit([](const auto& box) -> Value { if constexpr (std::is_same_v<std::remove_cvref_t<decltype(box)>, std::monostate>) return Value{}; else return value_of(box.get()); }, input.data);
     else if constexpr (ValueSum<T>) return std::visit([](const auto& part) { return value_of(part); }, input.data);
     else {
+        // --ref-objects: el objeto mismo, con la forma de lo que hay dentro. visit_object lo da el código generado.
+        if constexpr (requires { T::shared_object; }) {
+            if (!input) return out;
+            visit_object(input, [&](const auto& object) { using O = std::remove_cvref_t<decltype(object)>; out = value_of(object); out.name = ets::ir::ObjectClass<O>::name; }); out.held = input; return out;
+        } else if constexpr (requires { T::shared_body; }) { if (!input) return out; out = value_of(*input); out.held = input; return out; }
         if constexpr (std::is_copy_constructible_v<T>) out.held = input;
         if constexpr (std::is_same_v<T, bool>) { out.kind = Value::Boolean; out.boolean = input; }
         else if constexpr (std::is_arithmetic_v<T>) { out.kind = Value::Number; out.number = static_cast<double>(input); }
@@ -81,6 +86,7 @@ template <typename P> bool value_as(const Value& value, P& out) {
     } else {
         if constexpr (std::is_copy_constructible_v<P>) if (const P* exact = std::any_cast<P>(&value.held)) { out = *exact; return true; }
         if constexpr (std::is_same_v<P, bool>) { if (value.kind != Value::Boolean) return false; out = value.boolean; return true; }
+        else if constexpr (requires { P::shared_body; }) { typename P::element_type made{}; if (!value_as(value, made)) return false; out = P::make(std::move(made)); return true; }
         else if constexpr (std::is_arithmetic_v<P>) { if (value.kind != Value::Number) return false; out = static_cast<P>(value.number); return true; }
         else if constexpr (requires { out.data; } && !ets::InspectRecord<P>) return value_alternative(value, out, static_cast<const decltype(out.data)*>(nullptr));
         else if constexpr (ets::InspectRecord<P>) {

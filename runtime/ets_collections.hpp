@@ -488,16 +488,22 @@ inline bool ets_includes_from_vec(const std::vector<T>& vec, const T& value, dou
 }
 
 // push(...items) / unshift(...items): devuelven la nueva longitud.
+// push(a, ...lista): la lista se copia antes, por si es la misma (xs.push(...xs)).
+template <typename T, typename Item>
+inline void ets_append_vec(std::vector<T>& vec, Item&& item) {
+    if constexpr (std::is_same_v<std::remove_cvref_t<Item>, std::vector<T>>) { std::vector<T> added(std::forward<Item>(item)); vec.insert(vec.end(), std::make_move_iterator(added.begin()), std::make_move_iterator(added.end())); }
+    else vec.push_back(std::forward<Item>(item));
+}
 template <typename T, typename... Items>
 inline double ets_push_all_vec(std::vector<T>& vec, Items&&... items) {
-    (vec.push_back(std::forward<Items>(items)), ...);
+    (ets_append_vec<T>(vec, std::forward<Items>(items)), ...);
     return static_cast<double>(vec.size());
 }
 template <typename T, typename... Items>
 inline double ets_unshift_vec(std::vector<T>& vec, Items&&... items) {
     std::vector<T> front;
     front.reserve(sizeof...(items));
-    (front.push_back(std::forward<Items>(items)), ...);
+    (ets_append_vec<T>(front, std::forward<Items>(items)), ...);
     vec.insert(vec.begin(), std::make_move_iterator(front.begin()), std::make_move_iterator(front.end()));
     return static_cast<double>(vec.size());
 }

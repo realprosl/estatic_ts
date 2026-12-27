@@ -232,6 +232,9 @@ public:
         for (const auto& entry : source) result.set(std::get<0>(entry), std::get<1>(entry));
         return result;
     }
+    // Un Record escrito como { … }: igual que un Map, pero se imprime como un objeto.
+    bool record = false;
+    template <typename Source> static Map object(const Source& source) { Map result = from(source); result.record = true; return result; }
     std::vector<K> keys() const { std::vector<K> out; out.reserve(this->size()); for (const auto& e : this->data()) out.push_back(e.first); return out; }
     std::vector<V> values() const { std::vector<V> out; out.reserve(this->size()); for (const auto& e : this->data()) out.push_back(e.second); return out; }
     std::vector<std::tuple<K, V>> entries() const { std::vector<std::tuple<K, V>> out; out.reserve(this->size()); for (const auto& e : this->data()) out.emplace_back(e.first, e.second); return out; }
