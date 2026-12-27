@@ -101,3 +101,18 @@ test("nodeImports en estatic.config.json: cada librería con su modo", () => {
   put("main.ts", 'import { read } from "lib/leer"; import fs from "node:fs"; print(1);'); assert.match(run(["main.ts", "--config", "estatic.config.json", "--check", "--no-progress"], base).stderr, /E2101[^]*--node-imports/);
   put("estatic.config.json", JSON.stringify({ aliases: { lib: "lib/src" }, compiler: { nodeImports: true, exceptions: true } })); assert.equal(run(["main.ts", "--config", "estatic.config.json", "--check", "--no-progress"], base).status, 0);
 });
+test("readdirSync recursivo no entra en bucle con enlaces simbólicos cíclicos", () => {
+  const file = write(`import fs from "node:fs"; import * as path from "node:path"; import { tmpdir } from "node:os";
+const root = fs.mkdtempSync(path.join(tmpdir(), "ets-loop-"));
+const sub = path.join(root, "sub");
+fs.mkdirSync(sub);
+fs.writeFileSync(path.join(sub, "f.txt"), "ok");
+fs.symlinkSync(root, path.join(sub, "bucle"));
+console.log(fs.readdirSync(sub, { recursive: true }).sort().join(","));
+console.log(fs.readdirSync(sub, { recursive: true, withFileTypes: true }).map((e) => e.name + ":" + e.isSymbolicLink() + ":" + e.isDirectory()).sort().join(","));
+fs.rmSync(root, { recursive: true, force: true });`);
+  const binary = build(file, ...node, ...sanitize);
+  const ran = spawnSync(binary, [], { ...options, env: { ...process.env, ASAN_OPTIONS: "detect_leaks=1" } });
+  assert.equal(ran.status, 0, ran.stderr);
+  assert.equal(ran.stdout, "bucle,f.txt\nbucle:true:false,f.txt:false:false\n");
+});

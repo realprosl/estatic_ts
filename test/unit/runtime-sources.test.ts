@@ -84,3 +84,16 @@ test("HTTP headers: lookup normaliza el nombre igual que el adaptador", () => {
   assert.match(helper, /tolower\(static_cast<unsigned char>\(c\)\)/);
   assert.match(helper, /req\.headers\.find\(lower\)/);
 });
+
+test("TLS async: SSL* usa RAII unique_ptr en acceptTls y connectTls", () => {
+  const source = readFileSync("runtime/ets_tls_async.cpp", "utf8");
+  assert.match(source, /std::unique_ptr<SSL,\s*decltype\(&::SSL_free\)>\s+ssl/);
+  assert.doesNotMatch(source, /SSL\*\s+ssl\s*=/);
+});
+
+test("node:crypto: timingSafeEqual compara todos los bytes en tiempo constante", () => {
+  const source = readFileSync("runtime/lib/node/crypto.hpp", "utf8");
+  const helper = source.slice(source.indexOf("timingSafeEqual"));
+  assert.match(helper, /volatile unsigned char diff/);
+  assert.match(helper, /\^/);
+});

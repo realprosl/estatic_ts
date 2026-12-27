@@ -85,3 +85,19 @@ UBSAN_OPTIONS="halt_on_error=1:print_stacktrace=1" \
 ASAN_OPTIONS="detect_leaks=1:halt_on_error=1" \
 UBSAN_OPTIONS="halt_on_error=1:print_stacktrace=1" \
   "${build_dir}/test_race_lifetime_asan"
+
+if printf '#include <openssl/ssl.h>\n' | "${cxx}" -x c++ -E - >/dev/null 2>&1; then
+  "${cxx}" \
+    -std=c++20 -O1 -g -fno-exceptions \
+    -fsanitize=address,undefined -fno-omit-frame-pointer \
+    -I"${root_dir}" -I"${root_dir}/runtime" \
+    "${root_dir}/runtime/tests/test_tls_cancel.cpp" \
+    "${root_dir}/runtime/runtime_ets_libuv.cpp" \
+    "${root_dir}/runtime/runtime_ets_net_libuv.cpp" \
+    -luv -lssl -lcrypto -pthread \
+    -o "${build_dir}/test_tls_cancel_asan"
+
+  ASAN_OPTIONS="detect_leaks=1:halt_on_error=1" \
+  UBSAN_OPTIONS="halt_on_error=1:print_stacktrace=1" \
+    "${build_dir}/test_tls_cancel_asan"
+fi

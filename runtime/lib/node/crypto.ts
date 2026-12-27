@@ -6,6 +6,7 @@ import { Buffer, BufferEncoding } from "./buffer";
 @cpp_native("ets_node::hashBytes") function nativeHash(name: string, bytes: string): string;
 @cpp_native("ets_node::hmacBytes") function nativeHmac(name: string, key: string, bytes: string): string;
 @cpp_native("ets_node::randomBytes") function nativeRandom(count: number): string;
+@cpp_native("ets_node::timingSafeEqual") function nativeTimingSafeEqual(a: string, b: string): boolean;
 
 function algorithm(name: string): string {
   const plain: string = name.toLowerCase().replaceAll("-", ""); if (nativeKnown(plain)) return plain;
@@ -45,5 +46,5 @@ export function randomUUID(): string {
 }
 export function timingSafeEqual(a: Buffer, b: Buffer): boolean {
   if (a.length != b.length) { const error: NodeError = new NodeError("Input buffers must have the same byte length"); error.name = "RangeError"; error.code = "ERR_CRYPTO_TIMING_SAFE_EQUAL_LENGTH"; throw error; }
-  return a.equals(b);
+  return nativeTimingSafeEqual(a.__bytes, b.__bytes);
 }
