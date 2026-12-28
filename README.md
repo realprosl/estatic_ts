@@ -398,13 +398,17 @@ descarta secciones y bibliotecas no usadas.
 ## Librerías: `etsc install`
 
 ```bash
+etsc install sqlite                                         # busca en github.com/estatic-lib/sqlite
+etsc install webview 0.1.0                                  # etiqueta v0.1.0 (o rama) en estatic-lib
 etsc install https://github.com/usuario/mi-libreria 1.2.0   # etiqueta v1.2.0 (o 1.2.0, o una rama)
-etsc install https://gitlab.com/usuario/otra                # sin versión: la última vX.Y.Z
+etsc install https://gitlab.com/usuario/otra                # sin versión: la última vX.Y.Z (o main)
 etsc install https://github.com/usuario/comun 2.0.0 -g      # en la carpeta global
 etsc install                                                # descarga lo que falte (otra máquina, CI)
 ```
 
-Vale cualquier servidor git (GitHub, GitLab, Gitea, propio, `file://`). La
+Un nombre corto (`sqlite`, `webview`, `raylib`, `whatsapp`…) se resuelve en la organización
+oficial [`github.com/estatic-lib/<nombre>`](https://github.com/estatic-lib) (y `propietario/repo`
+en GitHub). También vale cualquier servidor git (GitHub, GitLab, Gitea, propio, `file://`). La
 librería se descarga en `.build/deps/<nombre>@<versión>/` del proyecto o, con
 `-g`/`--global`, en `~/.local/share/estatic/deps/` (`$XDG_DATA_HOME`), y se
 apunta en `estatic.config.json`:
@@ -802,11 +806,11 @@ terminal.columns(); terminal.isTTY(); terminal.moveTo(0, 0); terminal.hideCursor
 
 La ventana de escritorio con vista web (webview sobre WebKitGTK, solo Linux) ya
 no forma parte del runtime: es una librería externa,
-[estatic-lib-webview](https://github.com/realprosl/estatic-lib-webview), que se
+[estatic-lib/webview](https://github.com/estatic-lib/webview), que se
 instala como cualquier dependencia (ver [Librerías: `etsc install`](#librerías-etsc-install)):
 
 ```sh
-etsc install https://github.com/realprosl/estatic-lib-webview
+etsc install webview
 ```
 
 ```ts
