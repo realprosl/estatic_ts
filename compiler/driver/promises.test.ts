@@ -50,3 +50,12 @@ test("donde se espera () => void vale una flecha que devuelve algo", () => {
 test("esperar a una función guardada en una constante no es opaco", () => {
   const ran = execute("const wait = (ms: number): Promise<void> => sleep(ms);\nconst p = sleep(1); await wait(1); await p; print(1);"); assert.equal(ran.stdout, "1\n", ran.stderr);
 });
+test("Promise.any lanza AggregateError cuando fallan todas o la lista está vacía", () => {
+  const source = `async function fail(msg: string): Promise<number> { await sleep(1); throw new Error(msg); }
+try { await Promise.any([fail("a"), fail("b")]); console.log("no"); } catch (e) { console.log(e.name, e.message); }
+const empty: Promise<number>[] = [];
+try { await Promise.any(empty); console.log("no2"); } catch (e) { console.log(e.name, e.message); }`;
+  const ran = execute(source, "--node", ...sanitize, "--link-flag", "-fsanitize=address,undefined");
+  assert.equal(ran.status, 0, ran.stderr);
+  assert.equal(ran.stdout, "AggregateError All promises were rejected\nAggregateError All promises were rejected\n", ran.stderr);
+});

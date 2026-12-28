@@ -112,3 +112,15 @@ fi
 ASAN_OPTIONS="detect_leaks=1:halt_on_error=1" \
 UBSAN_OPTIONS="halt_on_error=1:print_stacktrace=1" \
   "${build_dir}/test_weak_purge_asan"
+
+"${cxx}" \
+  -std=c++20 -O1 -g -DETS_EXCEPTIONS -DETS_ATOMIC_REFS \
+  -fsanitize=address,undefined -fno-omit-frame-pointer \
+  -I"${root_dir}" -I"${root_dir}/runtime" \
+  "${root_dir}/runtime/tests/test_worker_unwind.cpp" \
+  "${root_dir}/runtime/runtime_ets_libuv.cpp" \
+  -luv -pthread -o "${build_dir}/test_worker_unwind_asan"
+
+ASAN_OPTIONS="detect_leaks=1:halt_on_error=1" \
+UBSAN_OPTIONS="halt_on_error=1:print_stacktrace=1" \
+  "${build_dir}/test_worker_unwind_asan"

@@ -150,6 +150,18 @@ template<class T> struct ScopedCell : Cell<T> {
 private:
     void clear() noexcept { if (this->box) { std::optional<T> last = std::move(this->box->slot.value); this->box->slot.value.reset(); } }
 };
+// Closure const autorrecursiva sin ciclo fuerte (para std::function sin --ref-objects).
+template<class FnType, class F> struct SelfFunction;
+template<class R, class... A, class F> struct SelfFunction<std::function<R(A...)>, F> {
+    std::shared_ptr<F> fn;
+    R operator()(A... args) const {
+        std::function<R(A...)> self(*this);
+        return (*fn)(std::move(self), std::forward<A>(args)...);
+    }
+};
+template<class FnType, class F> FnType self_fn(F&& fn) {
+    return FnType(SelfFunction<FnType, std::remove_cvref_t<F>>{std::make_shared<std::remove_cvref_t<F>>(std::forward<F>(fn))});
+}
 // Campo de una clase o interfaz. Lo mismo: el checker exige que todos los campos se
 // inicialicen, y una clase de escalares ocupa lo que en C++.
 template<class T, bool = plain_storage<T>> struct Field : Slot<T> { bool operator==(const Field&) const = default; };

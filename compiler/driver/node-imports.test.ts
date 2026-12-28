@@ -176,3 +176,26 @@ server.listen(0, "127.0.0.1", () => {
   assert.match(ran.stdout, /fin: HTTP\/1\.1 200 OK/);
   assert.match(ran.stdout, /cerrado/);
 });
+test("node:buffer paridad ampliada (alloc, subarray, read/write enteros, indexOf, compare, copy, isBuffer)", () => {
+  const file = write(`import { Buffer } from "node:buffer";
+const z = Buffer.alloc(4);
+const f = Buffer.alloc(5, "ab");
+const u = Buffer.allocUnsafe(3);
+console.log(z.toString("hex"), f.toString("utf8"), u.length, Buffer.isBuffer(z), Buffer.isBuffer("no"), Buffer.byteLength(f));
+const b = Buffer.from([0x12, 0x34, 0x56, 0x78, 0xfe, 0x01]);
+console.log(b.at(0), b.at(-1), b.at(99) ?? -1, b.subarray(1, 4).toString("hex"), b.slice(-2).toString("hex"));
+console.log(b.readUInt8(0), b.readInt8(4), b.readUInt16BE(0), b.readUInt16LE(0), b.readInt16BE(4), b.readUInt32BE(0), b.readUInt32LE(0), b.readInt32BE(0));
+const w = Buffer.alloc(8);
+w.writeUInt8(0xaa, 0); w.writeUInt16BE(0x1234, 1); w.writeUInt16LE(0x5678, 3); w.writeUInt32BE(0x010203, 4);
+console.log(w.toString("hex"));
+const dst = Buffer.alloc(6, 0x2e);
+const copied = Buffer.from("hola").copy(dst, 1, 0, 3);
+console.log(copied, dst.toString("utf8"));
+const hay = Buffer.from("abracadabra");
+console.log(hay.indexOf("cad"), hay.indexOf(97, 1), hay.includes("bra"), hay.includes("zzz"), Buffer.from("a").compare(Buffer.from("b")), Buffer.from("b").compare(Buffer.from("b")));`);
+  const binary = build(file, ...node, ...sanitize);
+  const wanted = spawnSync(process.execPath, ["--experimental-transform-types", "--no-warnings", file], options);
+  const ran = spawnSync(binary, [], { ...options, env: { ...process.env, ASAN_OPTIONS: "detect_leaks=1" } });
+  assert.equal(ran.status, 0, ran.stderr);
+  assert.equal(ran.stdout, wanted.stdout, ran.stderr);
+});

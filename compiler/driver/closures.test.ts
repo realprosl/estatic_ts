@@ -51,3 +51,20 @@ test("usar una variable antes de que tenga valor desde una closure lo dice y ter
   const ran = execute("function f(): void { const g = (): void => { h(); }; g(); const h = (): void => { print(1); }; }\nf();", false);
   assert.equal(ran.status, 1); assert.match(ran.errors, /antes de que tenga valor/);
 });
+test("closures const autorrecursivas que escapan no filtran memoria en LSan (Estatic y --node)", { skip: process.platform !== "linux" }, () => {
+  const source = `function makeRecursive(base: number): (n: number) => number {
+  const f = (n: number): number => n <= 0 ? base : 1 + f(n - 1);
+  return f;
+}
+let total = 0;
+for (let i = 0; i < 100; i++) total += makeRecursive(2)(10);
+print(total);`;
+  const plain = execute(source, true, ...sanitize);
+  assert.equal(plain.status, 0, plain.errors);
+  assert.equal(plain.output, "1200\n");
+  assert.match(plain.cpp, /ets::ir::self_fn</);
+  const nodeRun = execute(source, true, "--node", ...sanitize, "--link-flag", "-fsanitize=address,undefined");
+  assert.equal(nodeRun.status, 0, nodeRun.errors);
+  assert.equal(nodeRun.output, "1200\n");
+  assert.match(nodeRun.cpp, /::self\(/);
+});

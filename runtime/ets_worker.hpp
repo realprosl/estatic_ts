@@ -10,6 +10,7 @@
 //
 // terminate() es cooperativo: surte efecto cuando el worker vuelve al bucle
 // (en el siguiente await). No interrumpe un bucle síncrono.
+#include <algorithm>
 #include <atomic>
 #include <coroutine>
 #include <cstddef>
@@ -63,7 +64,7 @@ struct Channel {
     std::function<void(ToParent)> onMessage;
     std::function<void(const std::string&)> onError;
     std::vector<std::function<void(int)>> onExit;
-    std::vector<std::pair<std::coroutine_handle<>, double*>> waiters;
+    std::vector<std::coroutine_handle<>> waiters;
     uv_thread_t thread{};
     uv_async_t parentHandle{};
     std::shared_ptr<Channel> self;  // vivo hasta cerrar parentHandle
@@ -124,7 +125,7 @@ struct Channel {
         onExit.clear(); waiters.clear();
         onOnline = nullptr; onMessage = nullptr; onError = nullptr;  // rompe ciclos
         for (auto& listener : listeners) listener(code);
-        for (auto& [coroutine, result] : waiting) { *result = code; ets::defaultEventLoop.post(coroutine); }
+        for (auto coroutine : waiting) ets::defaultEventLoop.post(coroutine);
         // Quien espera se reanuda en la siguiente vuelta: se mantiene el bucle.
         uv_close(reinterpret_cast<uv_handle_t*>(&parentHandle), [](uv_handle_t* closed) {
             static_cast<Channel*>(closed->data)->self.reset();
@@ -216,12 +217,19 @@ public:
 
 private:
     struct Start { std::shared_ptr<State> state; Entry entry; };
+    struct WorkerExitSignal {};
     struct Exited {
-        State* state;
-        double result = 0;
+        std::shared_ptr<State> state;
+        std::coroutine_handle<> registered{};
         bool await_ready() const noexcept { return state->exited; }
-        void await_suspend(std::coroutine_handle<> handle) { state->waiters.push_back({handle, &result}); }
-        double await_resume() const noexcept { return state->exited ? state->exitCode : result; }
+        void await_suspend(std::coroutine_handle<> handle) { registered = handle; state->waiters.push_back(handle); }
+        double await_resume() noexcept { registered = nullptr; return state->exitCode; }
+        ~Exited() {
+            if (registered && state && !state->exited) {
+                auto& w = state->waiters;
+                w.erase(std::remove(w.begin(), w.end(), registered), w.end());
+            }
+        }
     };
     static ets::Task<double> stop(std::shared_ptr<State> state) {
         if (!state->exited) {
@@ -230,7 +238,7 @@ private:
             std::lock_guard lock(state->mutex);
             if (state->toWorker) uv_async_send(state->toWorker);
         }
-        co_return co_await Exited{state.get()};
+        co_return co_await Exited{state};
     }
 
     // Reparte un mensaje pendiente; false si no había o nadie escucha.
@@ -252,6 +260,7 @@ private:
         { std::lock_guard lock(state.mutex); state.toWorker = nullptr; }
         ets::waitCheck = nullptr; updateExternalWake();
         state.onParentMessage = nullptr;
+        state.onFinish = nullptr;
         uv_close(reinterpret_cast<uv_handle_t*>(&state.workerHandle), nullptr);
         ets::defaultEventLoop.abandon();
         state.emit({State::Event::exit, std::nullopt, {}, code});
@@ -262,9 +271,12 @@ private:
     static void check() {
         State& state = *current;
         if (state.terminating || state.failed) {
-            // No hay excepciones para deshacer la pila: el hilo acaba aquí. Lo que
-            // estuviera en la pila no se destruye; lo global del hilo, sí.
+#if defined(ETS_EXCEPTIONS)
+            throw WorkerExitSignal{};
+#else
+            // Sin excepciones no se puede deshacer la pila: el hilo acaba aquí.
             leave(state); pthread_exit(nullptr);
+#endif
         }
         deliverAll(state);
     }
@@ -283,6 +295,24 @@ private:
         state.emit({State::Event::online, std::nullopt, {}, 0});
         ParentPort<ToWorker, ToParent> port(state);
         current = &state; ets::waitCheck = &check; updateExternalWake();
+#if defined(ETS_EXCEPTIONS)
+        try {
+            if (!state.terminating) entry(port);
+            while (!state.terminating && !state.failed) {
+                if (dispatch(state)) {
+                    if (ets::defaultEventLoop.hasPendingWork()) ets::defaultEventLoop.runOne();
+                    continue;
+                }
+                const bool listening = state.onParentMessage && !state.portClosed;
+                if (!listening && referenced == 0 && !ets::defaultEventLoop.hasPendingWork()) break;
+                // Bloquea hasta un aviso o un temporizador; runOne reanuda lo listo.
+                ets::defaultEventLoop.runOne();
+            }
+            if (state.onFinish && !state.terminating && !state.failed) { auto finish = std::move(state.onFinish); finish(); }
+        } catch (const WorkerExitSignal&) {
+            // Salida cooperativa: toda la pila C++ del worker se ha destruido limpiamente.
+        }
+#else
         if (!state.terminating) entry(port);
         while (!state.terminating && !state.failed) {
             if (dispatch(state)) {
@@ -295,6 +325,7 @@ private:
             ets::defaultEventLoop.runOne();
         }
         if (state.onFinish) { auto finish = std::move(state.onFinish); finish(); }
+#endif
         leave(state);
     }
 
@@ -309,7 +340,13 @@ bool ParentPort<ToWorker, ToParent>::step() {
 }
 template <class ToWorker, class ToParent>
 void ParentPort<ToWorker, ToParent>::exit(int code) {
-    channel_.requestedCode = code; Worker<ToWorker, ToParent>::leave(channel_); pthread_exit(nullptr);
+    channel_.requestedCode = code;
+    channel_.terminating = true;
+#if defined(ETS_EXCEPTIONS)
+    throw typename Worker<ToWorker, ToParent>::WorkerExitSignal{};
+#else
+    Worker<ToWorker, ToParent>::leave(channel_); pthread_exit(nullptr);
+#endif
 }
 
 // Atiende el bucle del hilo actual mientras queden workers referenciados o

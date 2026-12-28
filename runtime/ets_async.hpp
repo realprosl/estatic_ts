@@ -267,7 +267,8 @@ private:
 inline thread_local void (*waitCheck)() = nullptr;
 // Lo que lance un callback del bucle (un temporizador, un oyente) no es de quien espera: sin
 // capturar, como en Node.
-inline void waitOne() noexcept(ETS_LOOP_NOEXCEPT) { if (defaultEventLoop.stalled()) unsettledPromise(); defaultEventLoop.runOne(); if (waitCheck) waitCheck(); }
+inline void loopTurn() noexcept(ETS_LOOP_NOEXCEPT) { if (defaultEventLoop.stalled()) unsettledPromise(); defaultEventLoop.runOne(); }
+inline void waitOne() { loopTurn(); if (waitCheck) waitCheck(); }
 template <typename T>
 T syncWait(Task<T>& task) { task.start(); while (!task.done()) waitOne(); return task.await_resume(); }
 template <typename T>
@@ -471,7 +472,20 @@ Task<std::vector<R>> task_all_settled(std::vector<Task<T>> tasks) {
 #endif
 }
 #if defined(ETS_EXCEPTIONS)
-// Promise.any: la primera que acaba bien; si fallan todas, el error de la primera.
+// Promise.any: la primera que acaba bien; si fallan todas, lanza AggregateError (o el primer error en la sobrecarga de 1 arg).
+template <typename T, typename MakeAggregate>
+Task<T> task_any(std::vector<Task<T>> tasks, MakeAggregate makeAggregate) {
+    if (tasks.empty()) { throw makeAggregate(); }
+    for (const auto& task : tasks) task.handled();
+    for (;; waitOne()) {
+        bool pending = false;
+        for (const auto& task : tasks) {
+            if (!task.done()) pending = true;
+            else if (!task.failed()) co_return task.await_resume();
+        }
+        if (!pending) { throw makeAggregate(); }
+    }
+}
 template <typename T>
 Task<T> task_any(std::vector<Task<T>> tasks) {
     if (tasks.empty()) std::abort();
@@ -533,16 +547,16 @@ template <typename R, typename E, typename T, typename F>
 Task<R> task_catch(Task<T> task, F reaction) {
     task.handled(); std::exception_ptr failure;
     try { if constexpr (std::is_void_v<T>) { co_await task; co_return; } else co_return reaction_result<R>(co_await task); } catch (...) { failure = std::current_exception(); }
-    auto call = [&]() -> decltype(auto) {
+    auto invoke = [&]() -> decltype(auto) {
         if constexpr (std::is_invocable_v<F&>) return reaction();
-        else { std::optional<E> error; try { std::rethrow_exception(failure); } catch (E& caught) { error.emplace(std::move(caught)); } return reaction(std::move(*error)); }
+        else { try { std::rethrow_exception(failure); } catch (E& caught) { return reaction(caught); } }
     };
-    using Returned = decltype(call());
+    using Returned = decltype(invoke());
     if constexpr (IsTask<Returned>::value) {
         using Value = decltype(std::declval<Returned>().await_resume());
-        if constexpr (std::is_void_v<Value>) { co_await call(); if constexpr (std::is_void_v<R>) co_return; else co_return R{}; } else if constexpr (std::is_void_v<R>) (void)co_await call(); else co_return reaction_result<R>(co_await call());
-    } else if constexpr (std::is_void_v<Returned>) { call(); if constexpr (std::is_void_v<R>) co_return; else co_return R{}; }
-    else if constexpr (std::is_void_v<R>) (void)call(); else co_return reaction_result<R>(call());
+        if constexpr (std::is_void_v<Value>) { co_await invoke(); if constexpr (std::is_void_v<R>) co_return; else co_return R{}; } else if constexpr (std::is_void_v<R>) (void)co_await invoke(); else co_return reaction_result<R>(co_await invoke());
+    } else if constexpr (std::is_void_v<Returned>) { invoke(); if constexpr (std::is_void_v<R>) co_return; else co_return R{}; }
+    else if constexpr (std::is_void_v<R>) (void)invoke(); else co_return reaction_result<R>(invoke());
 }
 #endif
 template <typename T, typename F>
