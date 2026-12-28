@@ -29,7 +29,7 @@ template<class T> ets::Task<void> any_settle(ets::Task<T> task, Any promise) {
 #endif
         if constexpr (std::is_void_v<T>) co_await std::move(task); else { T made = co_await std::move(task); as_later(promise).value = any_from_moved<T>(std::move(made)); }
 #if defined(ETS_EXCEPTIONS)
-    } catch (...) { as_later(promise).failure = std::current_exception(); }
+    } catch (...) { if (ets_thread_exiting) throw; as_later(promise).failure = std::current_exception(); }
 #endif
     as_later(promise).finish();
 }
@@ -47,7 +47,7 @@ inline ets::Task<Any> any_all_settled(Any list) {
     for (const Any& item : all) {
         const Any entry = any_dict(); Any made; bool failed = false;
 #if defined(ETS_EXCEPTIONS)
-        try { made = co_await any_await(item); } catch (...) { failed = true; if (any_caught) made = any_caught(std::current_exception()); }
+        try { made = co_await any_await(item); } catch (...) { if (ets_thread_exiting) throw; failed = true; if (any_caught) made = any_caught(std::current_exception()); }
 #else
         made = co_await any_await(item);
 #endif
@@ -59,7 +59,7 @@ inline ets::Task<Any> any_all_settled(Any list) {
 inline ets::Task<void> any_watch(Any item, Any out, std::shared_ptr<std::size_t> left) {
     Any made; std::exception_ptr failure;
 #if defined(ETS_EXCEPTIONS)
-    try { made = co_await any_await(item); } catch (...) { failure = std::current_exception(); }
+    try { made = co_await any_await(item); } catch (...) { if (ets_thread_exiting) throw; failure = std::current_exception(); }
 #else
     made = co_await any_await(item);
 #endif
@@ -74,7 +74,7 @@ template<class T> ets::Task<Any> any_listed(ets::Task<T> task) { T made = co_awa
 inline ets::Task<Any> any_then(Any promise, Any good, Any bad, Any last) {
     Any value; [[maybe_unused]] bool failed = false; [[maybe_unused]] std::exception_ptr failure;
 #if defined(ETS_EXCEPTIONS)
-    try { value = co_await any_await(promise); } catch (...) { failed = true; failure = std::current_exception(); }
+    try { value = co_await any_await(promise); } catch (...) { if (ets_thread_exiting) throw; failed = true; failure = std::current_exception(); }
     if (last.tag() == Tag::Function) { Any answer = any_invoke(last, nullptr, 0); co_await any_await(std::move(answer)); if (failed) std::rethrow_exception(failure);
     co_return value; }
     if (failed) { if (bad.tag() != Tag::Function || !any_caught) std::rethrow_exception(failure);

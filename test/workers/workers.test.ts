@@ -32,6 +32,11 @@ const expected: Record<string, string> = {
 for (const [name, output] of Object.entries(expected)) test(`worker_threads: ${name}`, () => {
   const result = run(name); assert.equal(result.status, 0, result.error); assert.equal(result.output, output);
 });
+// Con excepciones, salir deshace la pila: ni catch ni finally la paran, y no se pierde memoria.
+for (const flags of [[], ["--release", "--tree"], ["--cxx-flag", "-fsanitize=address", "--link-flag", "-fsanitize=address"]]) test(`worker_threads: exitProcess con --exceptions ${flags.join(" ")}`, () => {
+  const result = run("exits", ["--exceptions", ...flags]); assert.equal(result.status, 0, result.error); assert.equal(result.error, "");
+  assert.equal(result.output, [1, 2, 3, 4, 5, 6, 7, 8].map((which) => `exit ${which} ${10 + which}\n`).join(""));
+});
 test("worker_threads: --tree conserva los puntos de entrada de los hilos", () => {
   const result = run("objects", ["--tree", "--release"]); assert.equal(result.status, 0, result.error); assert.equal(result.output, expected["objects"]);
 });

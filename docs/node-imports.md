@@ -42,7 +42,7 @@ que puede fallar devuelve `Result<T, Error>` y las opciones son las de esas libr
 | `os` | `EOL`, `platform`, `type`, `arch`, `release`, `hostname`, `homedir`, `tmpdir`, `userInfo`, `totalmem`, `freemem`, `uptime`, `loadavg`, `availableParallelism`… |
 | `http` | El servidor: `createServer`, `listen`, `close`, `address`; `req.method`, `url`, `headers`, `on("data" \| "end")`; `res.writeHead`, `setHeader`, `statusCode`, `write`, `end`, `on("finish")` |
 | `url` | `fileURLToPath`, `pathToFileURL` |
-| `buffer` | `Buffer.from`, `concat`, `byteLength`; `toString`, `length`, `equals` |
+| `buffer` | `Buffer.from`, `alloc`, `allocUnsafe`, `concat`, `byteLength`, `isBuffer`; `toString`, `length`, `equals`, `compare`, `subarray` y `slice` (vistas de la misma memoria), `copy`, `at`, `indexOf`, `includes`, `readInt`/`readUInt` de 8, 16 y 32 bits, `writeInt8` y `writeUInt` de 8, 16 y 32 bits. Con `--exceptions`, un índice o un valor fuera de rango lanza el `RangeError` de Node; sin ella, termina el programa |
 | `timers/promises` | `setTimeout` |
 | `dns/promises` | `lookup` (la primera dirección IPv4) |
 | `events` | `EventEmitter`: `on`, `once`, `off`, `prependListener`, `emit` (hasta 4 valores), `listenerCount`, `eventNames`, `removeAllListeners`; `class X extends EventEmitter` |
@@ -72,7 +72,8 @@ módulo de Node da `E2112`, y un nombre que falte dentro de uno, un error que di
   mensaje enseña los dos valores en vez de las líneas que cambian. `throws(f, MiError)` con una clase no compila.
 - `readline` solo lee la entrada estándar, y mientras espera una línea no avanzan los temporizadores.
 - Los trozos de `stdout.on("data")` de `spawn`, de `process.stdin` y del cuerpo de una petición son
-  strings, no `Buffer`. El cuerpo se lee entero antes de llamar al servidor.
+  strings, no `Buffer`. El cuerpo se lee entero antes de llamar al servidor, sin límite de tamaño: si el
+  servidor es público, ponle delante un proxy que lo limite.
 - `JSON.parse` comprueba que el texto encaja con el tipo pedido, y si no lanza un `SyntaxError`; el
   mensaje no es el de Node.
 - `res.writeHead` no devuelve la respuesta: `res.writeHead(200).end()` se escribe en dos líneas.

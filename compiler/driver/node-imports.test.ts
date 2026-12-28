@@ -29,7 +29,7 @@ function rejects(source: string, pattern: RegExp, ...flags: string[]): void {
 }
 const node = ["--node-imports", "--exceptions"]; const sanitize = ["--cxx-flag", "-fsanitize=address,undefined", "--link-flag", "-fsanitize=address,undefined"];
 
-for (const [name, flags] of [["ficheros", sanitize], ["ficheros", ["--release", "--tree", "--auto-ref"]], ["promesas", sanitize], ["proceso", sanitize], ["rutas", []], ["servidor", sanitize], ["json", []], ["eventos", sanitize], ["eventos", ["--release", "--tree", "--auto-ref"]], ["cripto", sanitize], ["utilidades", sanitize], ["comprobaciones", sanitize], ["estricto", []], ["argumentos", sanitize]] as [string, string[]][]) test(`--node-imports: ${name} hace lo mismo que Node (${flags[0] ?? "sin más opciones"})`, () => {
+for (const [name, flags] of [["ficheros", sanitize], ["ficheros", ["--release", "--tree", "--auto-ref"]], ["promesas", sanitize], ["proceso", sanitize], ["rutas", []], ["servidor", sanitize], ["json", []], ["eventos", sanitize], ["eventos", ["--release", "--tree", "--auto-ref"]], ["cripto", sanitize], ["memoria", sanitize], ["memoria", ["--release", "--tree"]], ["utilidades", sanitize], ["comprobaciones", sanitize], ["estricto", []], ["argumentos", sanitize]] as [string, string[]][]) test(`--node-imports: ${name} hace lo mismo que Node (${flags[0] ?? "sin más opciones"})`, () => {
   const file = join(directory, name + ".ts"); copyFileSync(join(root, `test/node-imports/${name}.ts`), file); same(file, build(file, ...node, ...flags));
 });
 test("los argumentos empiezan en process.argv[2], y readFileSync(0) lee la entrada", () => {
@@ -142,22 +142,24 @@ rl.on("close", () => { console.log(seen.join(",")); });`);
   assert.equal(ran.status, 0, ran.stderr);
   assert.equal(ran.stdout, "uno,fin\n");
 });
-test("node:http cierra limpio sin fugas en LSan, limita cuerpo a 1 MiB y libera handlers abandonados", () => {
+test("node:http cierra limpio sin fugas en LSan, admite cuerpos grandes y muchas conexiones, y libera handlers abandonados", () => {
   const file = write(`import http from "node:http"; import { spawn } from "node:child_process";
 import type { IncomingMessage, ServerResponse } from "node:http"; interface AddressInfo { address: string; family: string; port: number }
 const server = http.createServer((req: IncomingMessage, res: ServerResponse) => {
   if (req.url === "/abandona") return;
   if (req.url === "/fin") { res.end("bye"); server.close(() => { console.log("cerrado"); }); return; }
-  res.end("ok");
+  let size = 0; req.on("data", (part: string) => { size += part.length; }); req.on("end", () => { res.end("n" + size); });
 });
 server.listen(0, "127.0.0.1", () => {
   const port = (server.address() as AddressInfo).port;
   const script = \`
     const net = require("node:net");
-    const ask = (text) => new Promise((done) => { let all = ""; const s = net.connect(\${port}, "127.0.0.1", () => s.write(text)); s.on("data", (d) => { all += d; }); s.on("close", () => done(all.split("\\\\r\\\\n")[0])); });
+    const ask = (text) => new Promise((done) => { let all = ""; const s = net.connect(\${port}, "127.0.0.1", () => s.write(text)); s.on("data", (d) => { all += d; }); s.on("close", () => done(all.split("\\\\r\\\\n")[0] + " " + all.split("\\\\r\\\\n").pop())); });
     (async () => {
-      console.log("cl413:", await ask("POST /big HTTP/1.1\\\\r\\\\nHost: h\\\\r\\\\nContent-Length: 2000000\\\\r\\\\n\\\\r\\\\n"));
-      console.log("ch413:", await ask("POST /big HTTP/1.1\\\\r\\\\nHost: h\\\\r\\\\nTransfer-Encoding: chunked\\\\r\\\\n\\\\r\\\\n100001\\\\r\\\\n"));
+      const body = "a".repeat(2000000); console.log("largo:", await ask("POST /big HTTP/1.1\\\\r\\\\nHost: h\\\\r\\\\nConnection: close\\\\r\\\\nContent-Length: 2000000\\\\r\\\\n\\\\r\\\\n" + body));
+      console.log("trozos:", await ask("POST /big HTTP/1.1\\\\r\\\\nHost: h\\\\r\\\\nConnection: close\\\\r\\\\nTransfer-Encoding: chunked\\\\r\\\\n\\\\r\\\\n1e8480\\\\r\\\\n" + body + "\\\\r\\\\n0\\\\r\\\\n\\\\r\\\\n"));
+      const idle = []; for (let k = 0; k < 150; k++) idle.push(await new Promise((r) => { const s = net.connect(\${port}, "127.0.0.1", () => r(s)); }));
+      console.log("con 150 abiertas:", await ask("GET /otra HTTP/1.1\\\\r\\\\nHost: h\\\\r\\\\nConnection: close\\\\r\\\\n\\\\r\\\\n")); for (const s of idle) s.destroy();
       await new Promise((done) => { const s = net.connect(\${port}, "127.0.0.1", () => { s.write("GET /abandona HTTP/1.1\\\\r\\\\nHost: h\\\\r\\\\n\\\\r\\\\n"); setTimeout(() => { s.destroy(); setTimeout(done, 120); }, 40); }); });
       const slow = net.connect(\${port}, "127.0.0.1", () => { slow.write("GET /parcial HTTP/1.1\\\\r\\\\n"); });
       await new Promise((r) => setTimeout(r, 40));
@@ -171,8 +173,9 @@ server.listen(0, "127.0.0.1", () => {
   const binary = build(file, ...node, ...sanitize);
   const ran = spawnSync(binary, [], { ...options, timeout: 15000, env: { ...process.env, ASAN_OPTIONS: "detect_leaks=1" } });
   assert.equal(ran.status, 0, ran.stderr);
-  assert.match(ran.stdout, /cl413: HTTP\/1\.1 413 Payload Too Large/);
-  assert.match(ran.stdout, /ch413: HTTP\/1\.1 413 Payload Too Large/);
+  assert.match(ran.stdout, /largo: HTTP\/1\.1 200 OK n2000000/);
+  assert.match(ran.stdout, /trozos: HTTP\/1\.1 200 OK n2000000/);
+  assert.match(ran.stdout, /con 150 abiertas: HTTP\/1\.1 200 OK n0/);
   assert.match(ran.stdout, /fin: HTTP\/1\.1 200 OK/);
   assert.match(ran.stdout, /cerrado/);
 });

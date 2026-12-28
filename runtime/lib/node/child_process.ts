@@ -3,7 +3,7 @@
 @include("runtime/lib/node/child_process.hpp")
 import { spawn } from "../child_process";
 import { NodeError, __nodeFailure, __toNumber } from "./error";
-import { Buffer, BufferEncoding, __decode } from "./buffer";
+import { Buffer, BufferEncoding, __decode } from "./buffer_throws";
 export { spawn };
 
 @cpp_native("ets_node::spawnSync") function nativeSpawnSync(command: string, args: string[], input: string, settings: string[]): string[];
