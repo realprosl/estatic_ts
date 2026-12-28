@@ -140,3 +140,22 @@ test("Hito 4 perf: Slot::set reutiliza capacidad, OrderedTable::firstLive_, EVP 
   assert.match(evTs, /byEvent:\s*Map<string,\s*rc<__EventBucket>>/);
   assert.match(evTs, /export class __RunList/);
 });
+
+test("Hito 5 perf: Head de 16 B, CellBox no atómico por defecto y libuv O(1) con filtro onPoll", () => {
+  const ref = readFileSync("runtime/ets_ref.hpp", "utf8");
+  assert.match(ref, /struct TypeOps/);
+  assert.match(ref, /static_assert\(sizeof\(Head\) == 16/);
+  const ir = readFileSync("runtime/ets_ir.hpp", "utf8");
+  assert.match(ir, /template<class T> struct CellBox/);
+  assert.doesNotMatch(ir, /std::shared_ptr<Slot<T>>/);
+  const uv = readFileSync("runtime/runtime_ets_libuv.cpp", "utf8");
+  const eraseTimer = uv.slice(uv.indexOf("eraseClosedTimer("), uv.indexOf("eraseClosedPoll("));
+  assert.doesNotMatch(eraseTimer, /std::find_if/);
+  const erasePoll = uv.slice(uv.indexOf("eraseClosedPoll("), uv.indexOf("waitFor("));
+  assert.doesNotMatch(erasePoll, /std::find_if/);
+  const closeUser = uv.slice(uv.indexOf("closeUserTimer("), uv.indexOf("onUserTimerClosed("));
+  assert.doesNotMatch(closeUser, /std::find_if/);
+  const onPoll = uv.slice(uv.indexOf("LibuvEventLoop::onPoll("), uv.indexOf("LibuvEventLoop::onTimerForPoll("));
+  assert.match(onPoll, /UV_READABLE/);
+  assert.match(onPoll, /UV_WRITABLE/);
+});

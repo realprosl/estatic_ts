@@ -43,6 +43,8 @@ struct UserTimer {
     LibuvEventLoop* loop = nullptr;
     bool repeat = false;
     bool closing = false;
+    std::list<std::shared_ptr<UserTimer>>::iterator selfIt{};
+    bool hasSelfIt = false;
 };
 
 // Un watchFs en marcha: un handle por directorio (con `recursive`, también los
@@ -140,6 +142,8 @@ private:
         bool closing = false;
         int fd = -1;
         LibuvEventLoop* loop = nullptr;
+        std::list<std::unique_ptr<PollState>>::iterator closingIt{};
+        bool hasClosingIt = false;
     };
     struct TimerEntry {
         uv_timer_t handle{};
@@ -148,6 +152,8 @@ private:
         bool fired = false;
         bool closing = false;
         LibuvEventLoop* loop = nullptr;
+        std::list<std::unique_ptr<TimerEntry>>::iterator selfIt{};
+        bool hasSelfIt = false;
     };
     struct DetachedEntry { std::coroutine_handle<> handle; bool fired; };
 

@@ -2,6 +2,7 @@
 // Storage/CFG adapters for the IR backend. Language services remain in the
 // ordinary runtime headers; this file does not implement another runtime.
 #include <optional>
+#include <atomic>
 #include <memory>
 #include <utility>
 #include <functional>
@@ -93,17 +94,50 @@ inline bool required(bool present, const char* message) {
 // o[clave] con una clave que el tipo no admite (un `as` que miente).
 [[noreturn]] inline void missing_field() { required(false, "TypeError: el objeto no tiene un campo con esa clave"); std::abort(); }
 // Variable compartida entre una función y las closures que le sobreviven: copiar la celda
-// copia la referencia. drop() suelta la de este marco; las closures conservan la suya.
+// copia la referencia. Sin ETS_ATOMIC_REFS evita atómicas y cabe en un único puntero.
+template<class T> struct CellBox {
+#ifdef ETS_ATOMIC_REFS
+    std::atomic<std::uint32_t> refs{1};
+    void up() noexcept { refs.fetch_add(1, std::memory_order_relaxed); }
+    bool down() noexcept { return refs.fetch_sub(1, std::memory_order_acq_rel) == 1; }
+#else
+    std::uint32_t refs{1};
+    void up() noexcept { ++refs; }
+    bool down() noexcept { return --refs == 0; }
+#endif
+    Slot<T> slot;
+    CellBox() = default;
+    explicit CellBox(const Slot<T>& other) : slot(other) {}
+};
 template<class T> struct Cell {
-    std::shared_ptr<Slot<T>> box;
+    CellBox<T>* box = nullptr;
+    Cell() = default;
+    explicit Cell(CellBox<T>* b) noexcept : box(b) { if (box) box->up(); }
+    Cell(const Cell& other) noexcept : box(other.box) { if (box) box->up(); }
+    Cell(Cell&& other) noexcept : box(other.box) { other.box = nullptr; }
+    Cell& operator=(const Cell& other) noexcept {
+        if (other.box) other.box->up();
+        drop();
+        box = other.box;
+        return *this;
+    }
+    Cell& operator=(Cell&& other) noexcept {
+        if (this != &other) { drop(); box = other.box; other.box = nullptr; }
+        return *this;
+    }
+    ~Cell() { drop(); }
     // Para una closure: la misma celda.
-    Cell handle() const { return Cell{box}; }
-    void renew() { box = std::make_shared<Slot<T>>(); }
-    void copy() { box = std::make_shared<Slot<T>>(*box); }
-    T& get() const { required(box && box->value, "Se usa una variable antes de que tenga valor"); return *box->value; }
-    template<class U> void set(U&& next) { if (!box) renew(); T fresh(std::forward<U>(next)); box->set(std::move(fresh)); }
+    Cell handle() const noexcept { return Cell(box); }
+    void renew() { drop(); box = new CellBox<T>(); }
+    void copy() { CellBox<T>* next = new CellBox<T>(box->slot); drop(); box = next; }
+    T& get() const { required(box && box->slot.value, "Se usa una variable antes de que tenga valor"); return *box->slot.value; }
+    template<class U> void set(U&& next) { if (!box) renew(); T fresh(std::forward<U>(next)); box->slot.set(std::move(fresh)); }
     T take() const { return get(); }
-    void drop() noexcept { box.reset(); }
+    void drop() noexcept {
+        CellBox<T>* old = box;
+        box = nullptr;
+        if (old && old->down()) delete old;
+    }
 };
 // La de una closure que se usa a sí misma y no sale de la función: se vacía al terminar.
 template<class T> struct ScopedCell : Cell<T> {
@@ -114,7 +148,7 @@ template<class T> struct ScopedCell : Cell<T> {
     void renew() { clear(); Cell<T>::renew(); }
     void drop() noexcept { clear(); Cell<T>::drop(); }
 private:
-    void clear() noexcept { if (this->box) { std::optional<T> last = std::move(this->box->value); this->box->value.reset(); } }
+    void clear() noexcept { if (this->box) { std::optional<T> last = std::move(this->box->slot.value); this->box->slot.value.reset(); } }
 };
 // Campo de una clase o interfaz. Lo mismo: el checker exige que todos los campos se
 // inicialicen, y una clase de escalares ocupa lo que en C++.

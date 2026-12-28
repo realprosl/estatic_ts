@@ -11,6 +11,8 @@
 #include <memory>
 #include <utility>
 #include <vector>
+#include <poll.h>
+#include <sys/socket.h>
 #include <unistd.h>
 
 #include "ets_event_loop.hpp"
@@ -189,6 +191,50 @@ int main() {
             loop.detach(raw);
         }
         check(handleClosed, "el destructor del loop drena handles cerrados por detached_");
+    }
+
+    std::printf("test 5: onPoll filtra por mascara de eventos sin wakeups espurios\n");
+    {
+        int sv[2];
+        if (socketpair(AF_UNIX, SOCK_STREAM, 0, sv) != 0) return 2;
+        struct PollEventAwaiter {
+            ets::EventLoop& loop;
+            int fd;
+            short events;
+            ets::WaitResult* result;
+            bool await_ready() const noexcept { return false; }
+            void await_suspend(std::coroutine_handle<> h) {
+                loop.waitForUntil(fd, events,
+                    std::chrono::steady_clock::now() + std::chrono::seconds(5),
+                    ets::CancellationToken{}, result, h);
+            }
+            void await_resume() const noexcept {}
+        };
+        auto waitEv = [](ets::EventLoop& loop, int fd, short ev, ets::WaitResult* res, std::atomic<int>& done) -> Task {
+            co_await PollEventAwaiter{loop, fd, ev, res};
+            done.fetch_add(1);
+        };
+        ets::EventLoop loop;
+        std::atomic<int> inDone{0};
+        std::atomic<int> outDone{0};
+        ets::WaitResult inRes = ets::WaitResult::timedOut;
+        ets::WaitResult outRes = ets::WaitResult::timedOut;
+        Task tIn = waitEv(loop, sv[0], POLLIN, &inRes, inDone);
+        Task tOut = waitEv(loop, sv[0], POLLOUT, &outRes, outDone);
+        tIn.start();
+        tOut.start();
+        for (int i = 0; i < 4 && outDone.load() == 0; ++i) loop.runOne();
+        check(outDone.load() == 1 && outRes == ets::WaitResult::ready,
+              "POLLOUT despierta al waiter de escritura");
+        check(inDone.load() == 0,
+              "POLLOUT no despierta espuriamemente al waiter de POLLIN");
+        char b = 'z';
+        static_cast<void>(write(sv[1], &b, 1));
+        for (int i = 0; i < 16 && inDone.load() == 0; ++i) loop.runOne();
+        check(inDone.load() == 1 && inRes == ets::WaitResult::ready,
+              "POLLIN despierta al escribir datos tras rearmar el poll");
+        close(sv[0]);
+        close(sv[1]);
     }
 
     std::printf("\n%d failed\n", failures);

@@ -138,3 +138,29 @@ test("--auto-ref no cambia el resultado aunque el original cambie durante la lla
 test("--auto-ref: --explain-perf solo lista lo que queda por quitar", () => {
   const report = run([write(copies), "--explain-perf", "--auto-ref", "--no-progress"]); assert.equal(report.status, 0, report.stderr); assert.match(report.stdout, /^Sin copias evitables/);
 });
+test("Hito 5 codegen: rangeLoops en --node (Rc<array>, <=, paso invariante, boolean[]), literales i64 y forwarding de loads", () => {
+  const source = `const n = 6;
+const a: number[] = [1, 2, 3, 4, 5, 6];
+let sum = 0;
+for (let j = 0; j < n; j = j + 1) sum += a[j];
+const flags: boolean[] = [false, false, false, false, false, false, false];
+const step = 2;
+for (let j = 0; j <= n; j = j + step) flags[j] = true;
+let marked = 0;
+for (let j = 0; j <= n; j = j + 1) if (flags[j]) marked++;
+const base = "x".repeat(64);
+let cur = "";
+for (let i = 0; i < 1000; i++) cur = base;
+console.log(sum, marked, cur.length);
+`;
+  const ran = build(source, "--node", "--unity");
+  assert.equal(ran.status, 0);
+  assert.equal(ran.output, "21 4 64\n");
+  assert.match(ran.cpp, /ETS_VECTORIZE/);
+  assert.match(ran.cpp, /ets::ir::raw_item\(/);
+  assert.match(ran.cpp, /ets_step>0/);
+  assert.match(ran.cpp, /< 1000LL\)/);
+  assert.doesNotMatch(ran.cpp, /< static_cast<double>\(1000(\.0)?\)\)/);
+  // Forwarding directo de load a store (`cur = base`): sin copia intermedia a temporal vN.
+  assert.match(ran.cpp, /(?:p\d+|ir_g_[0-9a-f]+)\.set\((?:p\d+|ir_g_[0-9a-f]+)\.get\(\)\);/);
+});

@@ -376,7 +376,7 @@ out = Ref::make(std::move(object)); return true; }
 template<class D> bool any_object_into(const Any& value, plain_t<D>& out, Miss& miss) {
     const Any* view = seen_as(value); const Any& it = view ? *view : value; if (it.tag() != Tag::Object) return miss.fail(any_label<D>(), value);
     if (it.type != &dict_type && !it.type->record) {
-        if constexpr (requires { typename D::object_types; }) { bool known = false; [&]<class... C>(std::tuple<C...>*) { ((known = known || it.head->id == ObjectClass<std::remove_pointer_t<C>>::id || class_covers<std::remove_pointer_t<C>>(it.head->id)), ...); }(static_cast<typename D::object_types*>(nullptr)); if (!known) return miss.fail(any_label<D>(), value); }
+        if constexpr (requires { typename D::object_types; }) { bool known = false; [&]<class... C>(std::tuple<C...>*) { ((known = known || it.head->typeId() == ObjectClass<std::remove_pointer_t<C>>::id || class_covers<std::remove_pointer_t<C>>(it.head->typeId())), ...); }(static_cast<typename D::object_types*>(nullptr)); if (!known) return miss.fail(any_label<D>(), value); }
         it.head->strong.up(); out = Ref::adopt(it.head); return true;
     }
     if constexpr (requires { typename D::object_types; }) {
@@ -485,7 +485,7 @@ template<class D> bool any_into(const Any& value, plain_t<D>& out, Miss& miss) {
 template<class D> bool any_instance(const Any& value) {
     const Any* view = seen_as(value); const Any& it = view ? *view : value;
     if constexpr (requires { typename D::object_types; }) { if (it.tag() != Tag::Object || it.type == &dict_type || it.type->record) return false;
-    bool known = false; [&]<class... C>(std::tuple<C...>*) { ((known = known || it.head->id == ObjectClass<std::remove_pointer_t<C>>::id || class_covers<std::remove_pointer_t<C>>(it.head->id)), ...); }(static_cast<typename D::object_types*>(nullptr)); return known; }
+    bool known = false; [&]<class... C>(std::tuple<C...>*) { ((known = known || it.head->typeId() == ObjectClass<std::remove_pointer_t<C>>::id || class_covers<std::remove_pointer_t<C>>(it.head->typeId())), ...); }(static_cast<typename D::object_types*>(nullptr)); return known; }
     else if constexpr (BoxSum<D>) { bool known = false; [&]<class... V>(std::type_identity<std::variant<V...>>) { ([&] { if constexpr (requires { typename V::value_type; std::declval<V&>().get(); }) known = known || (it.heap() && it.type->plain == &plain_id<typename V::value_type>); }(), ...); }(std::type_identity<decltype(std::declval<D&>().data)>{}); return known; }
     else return it.heap() && it.type->plain == &plain_id<plain_t<D>>;
 }

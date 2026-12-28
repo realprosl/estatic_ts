@@ -57,28 +57,39 @@ template<class T> constexpr bool class_covers(std::uint32_t id) { if constexpr (
 template<class O> auto& present(O& value) { if (!value.isPresent()) [[unlikely]] required(false, "TypeError: se usa un valor que ahora es undefined"); return value.value(); }
 [[noreturn]] inline void wrong_class() { required(false, "Se usa un objeto como si fuera de otra clase"); std::abort(); }
 
-struct Head {
-    Count strong{1};
-    Count weak{1};  // las débiles, más una por todas las fuertes
+struct Head;
+struct TypeOps {
     std::uint32_t id;
     void (*destroy)(Head*);
     void (*free)(Head*);
-    Head(std::uint32_t id, void (*destroy)(Head*), void (*free)(Head*)) : id(id), destroy(destroy), free(free) {}
 };
+struct Head {
+    Count strong{1};
+    Count weak{1};  // las débiles, más una por todas las fuertes
+    const TypeOps* ops;
+    explicit Head(const TypeOps* ops) : ops(ops) {}
+    std::uint32_t typeId() const { return ops->id; }
+};
+static_assert(sizeof(Head) == 16, "Head debe ocupar 16 bytes");
 template<class T> struct Block : Head {
     union { T value; };
-    template<class... A> explicit Block(A&&... args) : Head(ObjectClass<T>::id, [](Head* head) { static_cast<Block*>(head)->value.~T(); }, [](Head* head) { delete static_cast<Block*>(head); }) { new (&value) T(std::forward<A>(args)...); }
+    static constexpr TypeOps table{
+        ObjectClass<T>::id,
+        [](Head* head) { static_cast<Block*>(head)->value.~T(); },
+        [](Head* head) { delete static_cast<Block*>(head); }
+    };
+    template<class... A> explicit Block(A&&... args) : Head(&table) { new (&value) T(std::forward<A>(args)...); }
     ~Block() {}
 };
-inline void drop_weak(Head* head) { if (head->weak.down()) head->free(head); }
+inline void drop_weak(Head* head) { if (head->weak.down()) head->ops->free(head); }
 // Soltar una lista enlazada larga libera un nodo dentro de otro: a partir de cierta profundidad se
 // dejan apuntados y se sueltan después, para no agotar la pila.
 struct Releasing { int depth = 0; std::vector<Head*> later; };
 inline thread_local Releasing releasing;
 [[gnu::noinline]] inline void finish(Head* head) {
     if (releasing.depth > 200) { releasing.later.push_back(head); return; }
-    ++releasing.depth; head->destroy(head); --releasing.depth; drop_weak(head);
-    while (releasing.depth == 0 && !releasing.later.empty()) { Head* next = releasing.later.back(); releasing.later.pop_back(); ++releasing.depth; next->destroy(next); --releasing.depth; drop_weak(next); }
+    ++releasing.depth; head->ops->destroy(head); --releasing.depth; drop_weak(head);
+    while (releasing.depth == 0 && !releasing.later.empty()) { Head* next = releasing.later.back(); releasing.later.pop_back(); ++releasing.depth; next->ops->destroy(next); --releasing.depth; drop_weak(next); }
 }
 
 // Lo común a Ref, Rc y Fn.
@@ -104,12 +115,12 @@ public:
     Ref() = default;
     static Ref adopt(Head* head) { return Ref(head); }
     template<class T> static Ref make(T value) { return Ref(new Block<T>(std::move(value))); }
-    std::uint32_t id() const { return head->id; }
-    template<class T> T& as() const { if (head->id != ObjectClass<T>::id && !class_covers<T>(head->id)) [[unlikely]] wrong_class();
+    std::uint32_t id() const { return head->typeId(); }
+    template<class T> T& as() const { const std::uint32_t actual = head->typeId(); if (actual != ObjectClass<T>::id && !class_covers<T>(actual)) [[unlikely]] wrong_class();
         // En una hija, la parte de T va al principio (herencia simple): está en el mismo sitio.
         static_assert(alignof(T) <= alignof(Head)); return static_cast<Block<T>*>(head)->value; }
     // ¿Es de alguna de estas clases?
-    template<class... T> bool is() const { return ((head->id == ObjectClass<T>::id) || ...); }
+    template<class... T> bool is() const { const std::uint32_t actual = head->typeId(); return ((actual == ObjectClass<T>::id) || ...); }
     bool operator==(const Ref& other) const { return head == other.head; }
 };
 template<class T> class Rc : public Handle {
@@ -170,10 +181,15 @@ public:
 // función del programa, que es la misma cada vez que se nombra.
 template<class S> class Fn;
 template<class R, class... A> class Fn<R(A...)> : public Handle {
-    struct Body : Head { const void* same; R (*call)(Body*, A...); Body(const void* same, R (*call)(Body*, A...), void (*destroy)(Head*), void (*free)(Head*)) : Head(0, destroy, free), same(same), call(call) {} };
+    struct Body : Head { const void* same; R (*call)(Body*, A...); Body(const void* same, R (*call)(Body*, A...), const TypeOps* ops) : Head(ops), same(same), call(call) {} };
     template<class F> struct Made : Body {
         union { F value; };
-        Made(F made, const void* same) : Body(same, [](Body* body, A... args) -> R { return static_cast<Made*>(body)->value(std::forward<A>(args)...); }, [](Head* head) { static_cast<Made*>(head)->value.~F(); }, [](Head* head) { delete static_cast<Made*>(head); }) { new (&value) F(std::move(made)); }
+        static constexpr TypeOps table{
+            0,
+            [](Head* head) { static_cast<Made*>(head)->value.~F(); },
+            [](Head* head) { delete static_cast<Made*>(head); }
+        };
+        Made(F made, const void* same) : Body(same, [](Body* body, A... args) -> R { return static_cast<Made*>(body)->value(std::forward<A>(args)...); }, &table) { new (&value) F(std::move(made)); }
         ~Made() {}
     };
     Body* body() const { return static_cast<Body*>(head); }
