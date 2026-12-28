@@ -13,6 +13,7 @@
 //       -std=c++20 -I/path/al/checkout
 //   g++ build/runtime_ets_libuv.o programa.cpp -luv -pthread -o programa
 
+#include "runtime/ets_core.hpp"
 #include "ets_event_loop_libuv_api.hpp"
 
 #include <algorithm>
@@ -223,6 +224,17 @@ void LibuvEventLoop::run() {
     blockWhenIdle_ = false;
 }
 
+// Código del programa llamado desde libuv. Si acaba el worker, la señal no puede cruzar uv_run (dejaría a
+// medias sus listas): se queda aquí, no se llama a nadie más, y el hilo acaba al volver del bucle.
+template <typename F> static void userCallback(F&& call) {
+#if defined(ETS_EXCEPTIONS)
+    if (ets_thread_exiting) return;
+    try { call(); } catch (const ets::workers::WorkerExitSignal&) {}
+#else
+    call();
+#endif
+}
+
 std::shared_ptr<UserTimer> LibuvEventLoop::startUserTimer(std::function<void()> callback, uint64_t ms, bool repeat) {
     auto timer = std::make_shared<UserTimer>();
     if (uv_timer_init(&loop_, &timer->handle) != 0) return nullptr;
@@ -243,7 +255,7 @@ void LibuvEventLoop::onUserTimer(uv_timer_t* h) {
     auto* timer = static_cast<UserTimer*>(h->data);
     // El callback puede cancelar su propio temporizador: la memoria (y la
     // clausura en marcha) viven hasta onUserTimerClosed.
-    if (timer->callback) timer->callback();
+    if (timer->callback) userCallback([&] { timer->callback(); });
     if (!timer->repeat) timer->loop->closeUserTimer(timer);
 }
 
@@ -323,7 +335,7 @@ void LibuvEventLoop::onUserWatch(uv_fs_event_t* h, const char* filename, int eve
             }
         }
     }
-    if (watch->callback) watch->callback(entry->prefix + name, events);
+    if (watch->callback) userCallback([&] { watch->callback(entry->prefix + name, events); });
 }
 
 void LibuvEventLoop::closeWatchEntry(UserWatch::Entry* entry) noexcept {
@@ -495,6 +507,7 @@ void LibuvEventLoop::drainReady() {
     std::vector<std::coroutine_handle<>> ready;
     ready.swap(ready_);
     for (auto handle : ready) {
+        if (ets_thread_exiting) return;  // un worker que acaba no reanuda nada más
         if (handle && !handle.done()) handle.resume();
         drainTurns();
     }
@@ -504,7 +517,7 @@ void LibuvEventLoop::drainReady() {
 bool LibuvEventLoop::drainTurns() {
     const bool any = !turns_.empty();
     // Se saca antes de seguir: lo que se reanuda puede volver a entrar aquí.
-    while (!turns_.empty()) {
+    while (!turns_.empty() && !ets_thread_exiting) {
         const auto handle = turns_.front(); turns_.pop_front();
         if (handle && !handle.done()) handle.resume();
     }

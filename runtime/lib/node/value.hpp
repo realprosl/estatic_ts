@@ -1,6 +1,7 @@
 // Un valor cualquiera del programa, con su forma: lo usan node:events (los argumentos de emit
 // llegan a oyentes que solo se conocen al ejecutar) y node:assert (comparar en profundidad).
 #pragma once
+#include <optional>
 #include <any>
 #include <cmath>
 #include <functional>
@@ -135,6 +136,16 @@ inline bool same_primitive(const Value& a, const Value& b) {
         default: return false;
     }
 }
+// Los bytes de un Buffer (node/buffer.ts), que es una vista: se compara lo que se ve, no la memoria que hay detrás.
+inline std::optional<std::string> buffer_bytes(const Value& value) {
+    std::optional<std::string> bytes; double from = -1, count = -1;
+    for (const auto& [name, field] : value.fields()) {
+        if (name == "__state") { for (const auto& [inner, text] : field.fields ? field.fields() : std::vector<std::pair<std::string, Value>>{}) if (inner == "bytes") bytes = text.text; }
+        else if (name == "__offset") from = field.number; else if (name == "length") count = field.number;
+    }
+    if (!bytes || from < 0 || count < 0) return std::nullopt;
+    return bytes->substr(static_cast<std::size_t>(from), static_cast<std::size_t>(count));
+}
 inline bool same_deep_walk(const Value& a, const Value& b, bool strict, std::vector<std::pair<const void*, const void*>>& seen) {
     if (a.kind <= Value::String || b.kind <= Value::String) {
         if (!strict && a.kind != b.kind) {
@@ -158,6 +169,7 @@ inline bool same_deep_walk(const Value& a, const Value& b, bool strict, std::vec
         ~SeenGuard() { if (active) items.pop_back(); }
     } guard{seen, a.identity && b.identity};
     if (a.kind == Value::Object) {
+        if (a.name == "Buffer" && b.name == "Buffer") { const auto one = buffer_bytes(a), other = buffer_bytes(b); if (one && other) return *one == *other; }
         const auto left = a.fields(), right = b.fields(); if (left.size() != right.size()) return false;
         for (const auto& item : left) { const Value* found = nullptr; for (const auto& other : right) if (other.first == item.first) found = &other.second; if (!found || !same_deep_walk(item.second, *found, strict, seen)) return false; }
         return true;

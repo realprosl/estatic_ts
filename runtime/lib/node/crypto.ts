@@ -2,7 +2,7 @@
 @include("runtime/lib/node/crypto.hpp")
 @link("crypto")
 import { NodeError } from "./error";
-import { Buffer, BufferEncoding } from "./buffer";
+import { Buffer, BufferEncoding } from "./buffer_throws";
 @cpp_native("ets_node::hashKnown") function nativeKnown(name: string): boolean;
 @cpp_native("ets_node::makeHasher") function nativeMakeHasher(name: string, hasKey: boolean, key: string): (chunk: string, finish: boolean) => string;
 @cpp_native("ets_node::randomBytes") function nativeRandom(count: number): string;

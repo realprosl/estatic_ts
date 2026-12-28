@@ -1,4 +1,5 @@
 #pragma once
+#include "runtime/ets_core.hpp"
 #include "runtime/ets_api.hpp"
 
 #include <algorithm>
@@ -84,10 +85,16 @@ auto runBlocking(Function function) {
 #if defined(ETS_EXCEPTIONS)
 #define ETS_MAY_THROW
 #define ETS_LOOP_NOEXCEPT true
+inline void endThread() { if (ets_thread_exiting && std::uncaught_exceptions() == 0) throw workers::WorkerExitSignal{}; }
 struct TaskFailure {
     std::exception_ptr failure; bool handled = false; bool detached = false;
-    void unhandled_exception() noexcept { failure = std::current_exception(); if (detached && !handled) std::rethrow_exception(failure); }
-    void rethrow() { handled = true; if (failure) std::rethrow_exception(failure); }
+    void unhandled_exception() {
+        // Un worker que acaba: la señal no sale de aquí (GCC destruye dos veces el marco si se lanza en el primer
+        // tramo de la tarea). La repite quien recibe la tarea, en su propia pila: endThread().
+        if (ets_thread_exiting) return;
+        failure = std::current_exception(); if (detached && !handled) std::terminate();
+    }
+    void rethrow() { endThread(); handled = true; if (failure) std::rethrow_exception(failure); }
     void abandon() noexcept { if (failure && !handled) std::rethrow_exception(failure); }
 };
 #define ETS_TASK_FAILURE : PooledFrame, TaskFailure
@@ -162,7 +169,11 @@ public:
     explicit Task(handle_type handle) noexcept : handle_(handle) {}
     Task(const Task&) = delete;
     Task& operator=(const Task&) = delete;
+#if defined(ETS_EXCEPTIONS)
+    Task(Task&& other) : handle_(other.handle_) { endThread(); other.handle_ = {}; }
+#else
     Task(Task&& other) noexcept : handle_(std::exchange(other.handle_, {})) {}
+#endif
     // #318: una tarea que nadie espera no se cancela (en JS una promesa sin
     // await sigue ejecutándose): el EventLoop se queda con el frame y lo termina
     // antes de salir (drainDetached).
@@ -220,7 +231,11 @@ public:
     explicit Task(handle_type handle) noexcept : handle_(handle) {}
     Task(const Task&) = delete;
     Task& operator=(const Task&) = delete;
+#if defined(ETS_EXCEPTIONS)
+    Task(Task&& other) : handle_(other.handle_) { endThread(); other.handle_ = {}; }
+#else
     Task(Task&& other) noexcept : handle_(std::exchange(other.handle_, {})) {}
+#endif
     // #318: una tarea que nadie espera no se cancela (en JS una promesa sin
     // await sigue ejecutándose): el EventLoop se queda con el frame y lo termina
     // antes de salir (drainDetached).
@@ -267,7 +282,15 @@ private:
 inline thread_local void (*waitCheck)() = nullptr;
 // Lo que lance un callback del bucle (un temporizador, un oyente) no es de quien espera: sin
 // capturar, como en Node.
-inline void loopTurn() noexcept(ETS_LOOP_NOEXCEPT) { if (defaultEventLoop.stalled()) unsettledPromise(); defaultEventLoop.runOne(); }
+// La salida de un worker desde un callback acaba aquí: waitCheck la repite en la pila de quien espera.
+inline void loopTurn() noexcept(ETS_LOOP_NOEXCEPT) {
+    if (defaultEventLoop.stalled()) unsettledPromise();
+#if defined(ETS_EXCEPTIONS)
+    try { defaultEventLoop.runOne(); } catch (const workers::WorkerExitSignal&) {}
+#else
+    defaultEventLoop.runOne();
+#endif
+}
 inline void waitOne() { loopTurn(); if (waitCheck) waitCheck(); }
 template <typename T>
 T syncWait(Task<T>& task) { task.start(); while (!task.done()) waitOne(); return task.await_resume(); }
@@ -406,7 +429,7 @@ Task<T> new_promise(const Function& executor) {
         if constexpr (std::is_invocable_v<const Function&, decltype(resolve), decltype(reject)>) executor(resolve, reject);
         else if constexpr (std::is_invocable_v<const Function&, decltype(resolve)>) executor(resolve);
         else executor();
-    } catch (...) { state->reject(std::current_exception()); }
+    } catch (...) { if (ets_thread_exiting) throw; state->reject(std::current_exception()); }
 #else
     if constexpr (std::is_invocable_v<const Function&, decltype(resolve)>) executor(resolve); else executor();
 #endif
@@ -546,7 +569,7 @@ R reaction_result(V&& value) { if constexpr (std::is_constructible_v<R, V&&> || 
 template <typename R, typename E, typename T, typename F>
 Task<R> task_catch(Task<T> task, F reaction) {
     task.handled(); std::exception_ptr failure;
-    try { if constexpr (std::is_void_v<T>) { co_await task; co_return; } else co_return reaction_result<R>(co_await task); } catch (...) { failure = std::current_exception(); }
+    try { if constexpr (std::is_void_v<T>) { co_await task; co_return; } else co_return reaction_result<R>(co_await task); } catch (...) { if (ets_thread_exiting) throw; failure = std::current_exception(); }
     auto invoke = [&]() -> decltype(auto) {
         if constexpr (std::is_invocable_v<F&>) return reaction();
         else { try { std::rethrow_exception(failure); } catch (E& caught) { return reaction(caught); } }
@@ -564,7 +587,7 @@ Task<T> task_finally(Task<T> task, F reaction) {
 #if defined(ETS_EXCEPTIONS)
     task.handled(); std::exception_ptr failure;
     std::optional<std::conditional_t<std::is_void_v<T>, bool, T>> value;
-    try { if constexpr (std::is_void_v<T>) co_await task; else value.emplace(co_await task); } catch (...) { failure = std::current_exception(); }
+    try { if constexpr (std::is_void_v<T>) co_await task; else value.emplace(co_await task); } catch (...) { if (ets_thread_exiting) throw; failure = std::current_exception(); }
     if constexpr (IsTask<decltype(reaction())>::value) (void)co_await reaction(); else (void)reaction();
     if (failure) std::rethrow_exception(failure);
     if constexpr (!std::is_void_v<T>) co_return std::move(*value);

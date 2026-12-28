@@ -1,9 +1,16 @@
-// Codificaciones de node/buffer.ts: los bytes van en un std::string.
+// node/buffer.ts: los bytes, en un std::string que comparten las vistas, y sus codificaciones.
 #pragma once
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
+#include <functional>
 #include <string>
+#include <string_view>
+#include <type_traits>
+#include "runtime/ets_string.hpp"
 
 namespace ets_node {
 
@@ -76,97 +83,102 @@ inline std::string encode(const std::string& text, const std::string& encoding) 
     return text;
 }
 
-inline void checkBufferBounds(bool ok, const char* what) {
-    if (!ok) {
-        std::fflush(stdout);
-        std::fprintf(stderr, "RangeError [ERR_OUT_OF_RANGE]: The value of \"%s\" is out of range.\n", what);
-        std::exit(1);
-    }
+// Los bytes de un Buffer son un tramo (desde, cuántos) de un string que comparten todas sus vistas.
+inline std::string_view window(const std::string& bytes, double from, double count) {
+    return std::string_view(bytes).substr(static_cast<std::size_t>(from), static_cast<std::size_t>(count));
 }
+// Un RangeError de Node. Lo que lanza lo pone buffer_throws.ts; sin --exceptions, el programa termina.
+// Dentro de una función: una variable global con constructor obligaría a enlazar también el bucle de eventos.
+inline std::function<void(std::string, std::string)>& bufferFailure() { static thread_local std::function<void(std::string, std::string)> handler; return handler; }
+template <typename F> void onBufferFailure(F handler) { bufferFailure() = [handler](std::string code, std::string message) mutable { handler(std::move(code), std::move(message)); }; }
+[[noreturn]] inline void bufferFail(const std::string& code, const std::string& message) {
+    if (bufferFailure()) bufferFailure()(code, message);
+    std::fflush(stdout);
+    std::fprintf(stderr, "RangeError%s: %s\n", code.empty() ? "" : (" [" + code + "]").c_str(), message.c_str());
+    std::exit(1);
+}
+[[noreturn]] inline void bufferRange(const char* name, const std::string& range, double received) {
+    std::string shown = ets::js_number(received);
+    if (std::trunc(received) == received && std::fabs(received) > 4294967296.0 && !std::isinf(received)) {
+        const std::size_t start = shown[0] == '-' ? 1 : 0;
+        for (std::size_t at = shown.size(); at >= start + 4; at -= 3) shown.insert(at - 3, "_");
+    }
+    bufferFail("ERR_OUT_OF_RANGE", std::string("The value of \"") + name + "\" is out of range. It must be " + range + ". Received " + shown);
+}
+inline double whole(double value) { return std::isnan(value) ? 0 : std::trunc(value); }
+inline double clampIndex(double index, double length) {
+    double at = whole(index); if (at < 0) at += length;
+    return at < 0 ? 0 : at > length ? length : at;
+}
+inline std::size_t allocSize(double size) {
+    if (!(size >= 0 && size <= 9007199254740991.0)) bufferRange("size", ">= 0 && <= 9007199254740991", size);
+    if (size > 4294967296.0) bufferFail("", "Array buffer allocation failed");
+    return static_cast<std::size_t>(size);
+}
+inline char lowByte(double value) { return std::isfinite(value) ? static_cast<char>(static_cast<unsigned char>(static_cast<long long>(std::fmod(value, 256.0)))) : '\0'; }
 inline std::string allocBytes(double size, const std::string& fill) {
-    checkBufferBounds(size >= 0 && size <= 1073741824.0, "size");
-    const std::size_t n = static_cast<std::size_t>(size);
-    if (n == 0) return {};
-    if (fill.empty()) return std::string(n, '\0');
-    if (fill.size() == 1) return std::string(n, fill[0]);
+    const std::size_t n = allocSize(size);
+    if (fill.size() <= 1) return std::string(n, fill.empty() ? '\0' : fill[0]);
     std::string out; out.reserve(n);
     while (out.size() + fill.size() <= n) out.append(fill);
-    if (out.size() < n) out.append(fill.data(), n - out.size());
+    out.append(fill, 0, n - out.size());
     return out;
 }
-inline std::string allocFillByte(double size, double byteVal) {
-    checkBufferBounds(size >= 0 && size <= 1073741824.0, "size");
-    const std::size_t n = static_cast<std::size_t>(size);
-    return std::string(n, static_cast<char>(static_cast<unsigned char>(static_cast<long long>(byteVal) & 0xFF)));
+inline std::string allocFillByte(double size, double value) { return std::string(allocSize(size), lowByte(value)); }
+template <typename List> std::string fromNumbers(const List& values) { std::string out; out.reserve(values.size()); for (const double value : values) out += lowByte(value); return out; }
+inline std::string viewBytes(const std::string& bytes, double from, double count) { return std::string(window(bytes, from, count)); }
+inline std::string viewText(const std::string& bytes, double from, double count, const std::string& encoding) {
+    if (from == 0 && count == static_cast<double>(bytes.size())) return decode(bytes, encoding);
+    return decode(viewBytes(bytes, from, count), encoding);
 }
-inline std::string sliceBytes(const std::string& bytes, double start, double end) {
-    const long long len = static_cast<long long>(bytes.size());
-    long long s = static_cast<long long>(start);
-    long long e = static_cast<long long>(end);
-    if (s < 0) s = len + s;
-    if (e < 0) e = len + e;
-    if (s < 0) s = 0; else if (s > len) s = len;
-    if (e < s) e = s; else if (e > len) e = len;
-    return bytes.substr(static_cast<std::size_t>(s), static_cast<std::size_t>(e - s));
+inline double compareViews(const std::string& a, double aFrom, double aCount, const std::string& b, double bFrom, double bCount) {
+    const int order = window(a, aFrom, aCount).compare(window(b, bFrom, bCount));
+    return order < 0 ? -1 : order > 0 ? 1 : 0;
 }
-inline double compareBytes(const std::string& a, const std::string& b) {
-    const int c = a.compare(b);
-    return c < 0 ? -1.0 : (c > 0 ? 1.0 : 0.0);
+inline double indexOfBytes(const std::string& bytes, double from, double count, const std::string& needle, double offset) {
+    const std::size_t found = window(bytes, from, count).find(needle, static_cast<std::size_t>(clampIndex(offset, count)));
+    return found == std::string_view::npos ? -1 : static_cast<double>(found);
 }
-inline double indexOfBytes(const std::string& haystack, const std::string& needle, double offset) {
-    const long long len = static_cast<long long>(haystack.size());
-    long long start = static_cast<long long>(offset);
-    if (start < 0) start = len + start;
-    if (start < 0) start = 0;
-    if (needle.empty()) return start <= len ? static_cast<double>(start) : static_cast<double>(len);
-    if (start > len) return -1.0;
-    const auto found = haystack.find(needle, static_cast<std::size_t>(start));
-    return found == std::string::npos ? -1.0 : static_cast<double>(found);
+inline double byteAt(const std::string& bytes, double from, double count, double index) {
+    double at = whole(index); if (at < 0) at += count;
+    return at < 0 || at >= count ? -1 : static_cast<double>(static_cast<unsigned char>(bytes[static_cast<std::size_t>(from + at)]));
 }
-inline double byteAt(const std::string& bytes, double index) {
-    const long long len = static_cast<long long>(bytes.size());
-    long long at = static_cast<long long>(index);
-    if (at < 0) at += len;
-    if (at < 0 || at >= len) return -1.0;
-    return static_cast<double>(static_cast<unsigned char>(bytes[static_cast<std::size_t>(at)]));
+// Los mismos errores, y en el mismo orden, que lib/internal/buffer.js.
+inline void checkOffset(double offset, double width, double count) {
+    if (offset >= 0 && offset + width <= count && std::trunc(offset) == offset) return;
+    if (std::floor(offset) != offset) bufferRange("offset", "an integer", offset);
+    if (count < width) bufferFail("ERR_BUFFER_OUT_OF_BOUNDS", "Attempt to access memory outside buffer bounds");
+    bufferRange("offset", ">= 0 and <= " + ets::js_number(count - width), offset);
 }
-inline double readInt(const std::string& bytes, double offset, double width, bool bigEndian, bool isSigned) {
-    const std::size_t w = static_cast<std::size_t>(width);
-    checkBufferBounds(offset >= 0 && static_cast<std::size_t>(offset) + w <= bytes.size(), "offset");
-    const std::size_t off = static_cast<std::size_t>(offset);
+inline double readInt(const std::string& bytes, double from, double count, double offset, double width, bool bigEndian, bool isSigned) {
+    checkOffset(offset, width, count);
+    const std::size_t w = static_cast<std::size_t>(width), at = static_cast<std::size_t>(from + offset);
     std::uint32_t acc = 0;
-    if (bigEndian) {
-        for (std::size_t k = 0; k < w; ++k) acc = (acc << 8) | static_cast<unsigned char>(bytes[off + k]);
-    } else {
-        for (std::size_t k = 0; k < w; ++k) acc |= static_cast<std::uint32_t>(static_cast<unsigned char>(bytes[off + k])) << (8 * k);
-    }
-    if (!isSigned) return static_cast<double>(acc);
-    if (w == 1) return static_cast<double>(static_cast<std::int8_t>(acc));
-    if (w == 2) return static_cast<double>(static_cast<std::int16_t>(acc));
-    return static_cast<double>(static_cast<std::int32_t>(acc));
+    for (std::size_t k = 0; k < w; ++k) acc |= static_cast<std::uint32_t>(static_cast<unsigned char>(bytes[at + k])) << (8 * (bigEndian ? w - 1 - k : k));
+    if (!isSigned) return acc;
+    return w == 1 ? static_cast<std::int8_t>(acc) : w == 2 ? static_cast<std::int16_t>(acc) : static_cast<std::int32_t>(acc);
 }
-inline std::string writeInt(std::string bytes, double value, double offset, double width, bool bigEndian) {
-    const std::size_t w = static_cast<std::size_t>(width);
-    checkBufferBounds(offset >= 0 && static_cast<std::size_t>(offset) + w <= bytes.size(), "offset");
-    const std::size_t off = static_cast<std::size_t>(offset);
-    const std::uint32_t v = static_cast<std::uint32_t>(static_cast<long long>(value));
-    if (bigEndian) {
-        for (std::size_t k = 0; k < w; ++k) bytes[off + k] = static_cast<char>((v >> (8 * (w - 1 - k))) & 0xFF);
-    } else {
-        for (std::size_t k = 0; k < w; ++k) bytes[off + k] = static_cast<char>((v >> (8 * k)) & 0xFF);
-    }
-    return bytes;
+// Un ref<string> del dialecto: lo que se escribe queda en el string de quien llama.
+template <typename Bytes> requires std::is_same_v<std::remove_reference_t<Bytes>, std::string> double writeInt(Bytes&& bytes, double from, double count, double value, double offset, double width, bool bigEndian, bool isSigned) {
+    const double span = std::ldexp(1.0, static_cast<int>(width) * 8), low = isSigned ? -span / 2 : 0, high = isSigned ? span / 2 - 1 : span - 1;
+    if (value < low || value > high) bufferRange("value", ">= " + ets::js_number(low) + " and <= " + ets::js_number(high), value);
+    checkOffset(offset, width, count);
+    const std::size_t w = static_cast<std::size_t>(width), at = static_cast<std::size_t>(from + offset);
+    const std::uint32_t v = static_cast<std::uint32_t>(static_cast<std::int64_t>(whole(value)));
+    for (std::size_t k = 0; k < w; ++k) bytes[at + k] = static_cast<char>(v >> (8 * (bigEndian ? w - 1 - k : k)) & 0xFF);
+    return offset + width;
 }
-inline std::string copyBytes(std::string target, const std::string& source, double targetStart, double sourceStart, double sourceEnd) {
-    const std::size_t ts = targetStart > 0 ? static_cast<std::size_t>(targetStart) : 0;
-    const std::size_t ss = sourceStart > 0 ? static_cast<std::size_t>(sourceStart) : 0;
-    const std::size_t se = sourceEnd > 0 ? static_cast<std::size_t>(sourceEnd) : 0;
-    if (ts >= target.size() || ss >= source.size() || se <= ss) return target;
-    const std::size_t availSrc = (se < source.size() ? se : source.size()) - ss;
-    const std::size_t availDst = target.size() - ts;
-    const std::size_t n = availSrc < availDst ? availSrc : availDst;
-    for (std::size_t k = 0; k < n; ++k) target[ts + k] = source[ss + k];
-    return target;
+// target y source pueden ser vistas de la misma memoria, incluso solapadas.
+template <typename Bytes> requires std::is_same_v<std::remove_reference_t<Bytes>, std::string> double copyBytes(Bytes&& target, double targetFrom, double targetCount, const std::string& source, double sourceFrom, double sourceCount, double targetStart, double sourceStart, double sourceEnd) {
+    const double to = whole(targetStart), start = whole(sourceStart), end = whole(sourceEnd);
+    if (to < 0) bufferRange("targetStart", ">= 0", to);
+    if (start < 0 || start > sourceCount) bufferRange("sourceStart", ">= 0 && <= " + ets::js_number(sourceCount), start);
+    if (end < 0) bufferRange("sourceEnd", ">= 0", end);
+    if (to >= targetCount || start >= end) return 0;
+    const double count = std::min(std::min(end, sourceCount) - start, targetCount - to);
+    if (count <= 0) return 0;
+    std::memmove(target.data() + static_cast<std::size_t>(targetFrom + to), source.data() + static_cast<std::size_t>(sourceFrom + start), static_cast<std::size_t>(count));
+    return count;
 }
 
 }  // namespace ets_node

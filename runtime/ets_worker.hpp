@@ -217,7 +217,6 @@ public:
 
 private:
     struct Start { std::shared_ptr<State> state; Entry entry; };
-    struct WorkerExitSignal {};
     struct Exited {
         std::shared_ptr<State> state;
         std::coroutine_handle<> registered{};
@@ -272,7 +271,7 @@ private:
         State& state = *current;
         if (state.terminating || state.failed) {
 #if defined(ETS_EXCEPTIONS)
-            throw WorkerExitSignal{};
+            ets_thread_exiting = true; throw WorkerExitSignal{};
 #else
             // Sin excepciones no se puede deshacer la pila: el hilo acaba aquí.
             leave(state); pthread_exit(nullptr);
@@ -343,7 +342,7 @@ void ParentPort<ToWorker, ToParent>::exit(int code) {
     channel_.requestedCode = code;
     channel_.terminating = true;
 #if defined(ETS_EXCEPTIONS)
-    throw typename Worker<ToWorker, ToParent>::WorkerExitSignal{};
+    ets_thread_exiting = true; throw WorkerExitSignal{};
 #else
     Worker<ToWorker, ToParent>::leave(channel_); pthread_exit(nullptr);
 #endif

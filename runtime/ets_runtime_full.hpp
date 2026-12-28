@@ -97,7 +97,7 @@ struct ets_process {
         return error ? std::string(".") : current.string();
     }
 
-    [[noreturn]] static void exit(double code) noexcept { exitProcess(code); }
+    [[noreturn]] static void exit(double code) ETS_EXIT_NOEXCEPT { exitProcess(code); }
 };
 
 inline ets_process process{};

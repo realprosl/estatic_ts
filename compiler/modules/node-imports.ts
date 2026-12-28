@@ -26,7 +26,7 @@ const libraries: NodeLibrary[] = [
   new NodeLibrary("os", "", facade + "os", facade + "os"),
   new NodeLibrary("http", "estatic:http", facade + "http", facade + "http"),
   new NodeLibrary("url", "", "", facade + "url", exceptionsOnly),
-  new NodeLibrary("buffer", "", facade + "buffer", facade + "buffer"),
+  new NodeLibrary("buffer", "", facade + "buffer", facade + "buffer_throws"),
   new NodeLibrary("timers/promises", "", facade + "timers_promises", facade + "timers_promises"),
   new NodeLibrary("dns/promises", "", "", facade + "dns_promises", exceptionsOnly),
   new NodeLibrary("worker_threads", "estatic:worker_threads", "estatic:worker_threads", "estatic:worker_threads"),

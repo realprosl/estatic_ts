@@ -43,7 +43,7 @@ trabajo ni escucha mensajes.
 | `workerData as T`, `isMainThread`, `threadId` | |
 | `fail(error)` | Acaba el worker: el programa recibe `error` y luego `exit` con código 1 |
 
-`exitProcess(código)` dentro de un worker acaba solo su hilo, como `process.exit` en Node.
+`exitProcess(código)` dentro de un worker acaba solo su hilo, como `process.exit` en Node: lo que quede por hacer no se ejecuta, tampoco los `catch` ni los `finally`.
 
 ## Mensajes
 

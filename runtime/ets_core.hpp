@@ -36,7 +36,13 @@ ETS_API int ets_run_main(int (*program)());
 // Forward declarations de las primitivas libres; permiten que los structs
 // estilo Node (`ets_process`) las referencien sin importar el orden.
 ETS_API double argumentCount();
-[[noreturn]] inline void exitProcess(double code) noexcept;
+// Con excepciones, salir de un worker deshace su pila con WorkerExitSignal: no puede ser noexcept.
+#if defined(ETS_EXCEPTIONS)
+#define ETS_EXIT_NOEXCEPT
+#else
+#define ETS_EXIT_NOEXCEPT noexcept
+#endif
+[[noreturn]] inline void exitProcess(double code) ETS_EXIT_NOEXCEPT;
 
 // La E/S de libuv (`ets_child_process.hpp`) registra aquí cómo salir sin
 // volver a arrancar el bucle de eventos: si `process.stdin` u otro stream sigue
@@ -44,6 +50,10 @@ ETS_API double argumentCount();
 inline void (*ets_exit_now)(int code) noexcept = nullptr;
 // process.exit() dentro de un worker solo acaba su hilo (#445).
 inline thread_local void (*ets_thread_exit)(int code) = nullptr;
+// Lo que se lanza para acabar el hilo de un worker. No es un error: ni un catch del programa ni una
+// tarea se lo quedan. ets_thread_exiting avisa a quien captura todo (TaskFailure, las reacciones).
+namespace ets::workers { struct WorkerExitSignal {}; }
+inline thread_local bool ets_thread_exiting = false;
 
 // `typeof T` estilo TypeScript. Vive en el namespace `ets::` para que el
 // codegen pueda llamarlo como `ets::typeofOf<T>()` desde cualquier punto
@@ -78,7 +88,7 @@ ETS_API std::vector<std::string> processArgv();
 ETS_API double processArgc();
 } // namespace ets
 
-[[noreturn]] inline void exitProcess(double code) noexcept {
+[[noreturn]] inline void exitProcess(double code) ETS_EXIT_NOEXCEPT {
     if (ets_thread_exit) ets_thread_exit(static_cast<int>(code));
     if (auto exitNow = ets_exit_now) { ets_exit_now = nullptr; exitNow(static_cast<int>(code)); }
     std::exit(static_cast<int>(code));

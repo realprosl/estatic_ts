@@ -105,8 +105,8 @@ test("runtime leaks: ChildProcess, readline, node:http y ~LibuvEventLoop rompen 
   const rl = readFileSync("runtime/lib/node/readline.ts", "utf8");
   assert.match(rl, /state\.lines\s*=\s*\[\];\s*state\.ends\s*=\s*\[\]/);
   const http = readFileSync("runtime/lib/node/http.ts", "utf8");
-  assert.match(http, /bodyLimit:\s*number\s*=\s*1048576/);
-  assert.match(http, /maxConnections:\s*number\s*=\s*128/);
+  // Como en Node, ni el cuerpo, ni las conexiones, ni lo que tarda una respuesta tienen un tope propio.
+  assert.doesNotMatch(http, /bodyLimit|maxConnections|refuse\(connection, (413|503)\)|checks\s*>=/);
   assert.match(http, /state\.handlers\s*=\s*\[\];\s*state\.asyncHandlers\s*=\s*\[\]/);
   const uv = readFileSync("runtime/runtime_ets_libuv.cpp", "utf8");
   const dtor = uv.slice(uv.indexOf("LibuvEventLoop::~LibuvEventLoop()"), uv.indexOf("LibuvEventLoop::TimerEntry*"));
@@ -167,7 +167,7 @@ test("Hito 6: Fn::self/self_fn sin ciclo, workers cooperativos y waiters seguros
   const ir = readFileSync("runtime/ets_ir.hpp", "utf8");
   assert.match(ir, /FnType self_fn\(/);
   const worker = readFileSync("runtime/ets_worker.hpp", "utf8");
-  assert.match(worker, /struct WorkerExitSignal/);
+  assert.match(worker, /throw WorkerExitSignal/);
   assert.match(worker, /state\.onFinish = nullptr;/);
   assert.match(worker, /~Exited\(\)/);
   assert.doesNotMatch(worker, /std::pair<std::coroutine_handle<>,\s*double\*>/);

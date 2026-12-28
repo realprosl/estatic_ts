@@ -2,7 +2,7 @@
 // vista de runtime/lib/node/fs.hpp. Lo que falla lanza un NodeError (code, errno, syscall, path).
 @include("runtime/lib/node/fs.hpp")
 import { Stats, Dirent, EncodingOptions, WriteFileOptions, MakeDirectoryOptions, RmOptions, CopyOptions, ReaddirOptions, ReaddirTypedOptions, FsConstants, __dirents, __flag, __number, __writeArguments } from "./fs_shared";
-import { Buffer, BufferEncoding, __decode, __encode } from "./buffer";
+import { Buffer, BufferEncoding, __decode, __encode } from "./buffer_throws";
 import { __take } from "./throw";
 import { __fsPromises } from "./fs_class";
 export { Stats, Dirent, WriteFlag, WriteFileOptions, MakeDirectoryOptions, RmOptions, CopyOptions } from "./fs_shared";

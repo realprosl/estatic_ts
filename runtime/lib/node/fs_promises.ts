@@ -2,7 +2,7 @@
 // aparte. Lo que falla lanza un NodeError (code, errno, syscall, path), como en Node.
 @include("runtime/lib/node/fs_async.hpp")
 import { Stats, Dirent, EncodingOptions, WriteFileOptions, MakeDirectoryOptions, RmOptions, CopyOptions, ReaddirOptions, ReaddirTypedOptions, FsConstants, __dirents, __flag, __number, __writeArguments } from "./fs_shared";
-import { Buffer, BufferEncoding, __decode, __encode } from "./buffer";
+import { Buffer, BufferEncoding, __decode, __encode } from "./buffer_throws";
 import { __take } from "./throw";
 export { Stats, Dirent, WriteFlag, WriteFileOptions, MakeDirectoryOptions, RmOptions, CopyOptions } from "./fs_shared";
 @cpp_native("ets_node::runAsync") function nativeRunAsync(operation: string, args: string[]): Promise<Result<string[], string>>;
