@@ -35,6 +35,26 @@ export function globalDependencies(): string {
   return normalizePath(data + "/estatic/deps");
 }
 
+const defaultRegistry: string = "https://github.com/estatic-lib";
+
+function registryBase(): string {
+  let base: string = environment("ESTC_LIB_REGISTRY");
+  if (base == "") base = defaultRegistry;
+  while (base.length > 1 && base.endsWith("/")) base = base.slice(0, base.length - 1);
+  return base;
+}
+
+// Nombre corto ("sqlite") → https://github.com/estatic-lib/sqlite
+// Propietario/repo ("realprosl/easy-ui") → https://github.com/realprosl/easy-ui (si no es ruta local)
+// URL completa (https://, file://, git@…, ruta local) → tal cual.
+export function resolvePackageUrl(spec: string): string {
+  if (spec == "") return "";
+  if (spec.includes("://") || spec.startsWith("git@") || spec.startsWith("/") || spec.startsWith("./") || spec.startsWith("../") || spec.includes(":")) return spec;
+  if (exists(spec)) return spec;
+  if (spec.includes("/")) return "https://github.com/" + spec;
+  return registryBase() + "/" + spec;
+}
+
 // https://github.com/u/estatic-parser.git → estatic-parser
 export function nameFromUrl(url: string): string {
   let text: string = url; while (text.endsWith("/")) text = text.slice(0, text.length - 1);
@@ -53,13 +73,16 @@ function remoteRefs(url: string, kind: string, work: string): string[] {
 
 function tagLines(tags: string[]): string { let lines: string[] = []; for (const tag of tags) lines.push("refs/tags/" + tag); return lines.join("\n"); }
 
-// Etiqueta v<versión> o <versión>, o una rama; sin versión, la última vX.Y.Z.
+// Etiqueta v<versión> o <versión>, o una rama; sin versión, la última vX.Y.Z (o main/master si no hay etiquetas).
 export function resolveReference(url: string, version: string, work: string): string {
   const tags: string[] = remoteRefs(url, "--tags", work);
   if (version == "") {
     const versions: string[] = parseVersionTags(tagLines(tags));
-    if (versions.length == 0) packageError(url + " no tiene versiones publicadas (etiquetas vX.Y.Z)\nayuda: indica una etiqueta o una rama: etsc install " + url + " <versión>");
-    return versions[versions.length - 1];
+    if (versions.length > 0) return versions[versions.length - 1];
+    const heads: string[] = remoteRefs(url, "--heads", work);
+    if (heads.includes("main")) return "main";
+    if (heads.includes("master")) return "master";
+    packageError(url + " no tiene versiones publicadas (etiquetas vX.Y.Z)\nayuda: indica una etiqueta o una rama: etsc install " + url + " <versión>");
   }
   if (!version.startsWith("v") && tags.includes("v" + version)) return "v" + version;
   if (tags.includes(version)) return version;
@@ -208,9 +231,9 @@ export function installCommand(args: string[]): void {
     const arg: string = args[k];
     if (arg == "-g" || arg == "--global") globalFlag = true;
     else if (arg == "--config") { k = k + 1; if (k >= args.length) packageError("Falta un valor para --config", 2); configFile = args[k]; }
-    else if (arg.startsWith("-")) packageError("Uso: etsc install <url-git> [versión] [-g | --global]\n       etsc install                 descarga las dependencias que falten", 2);
+    else if (arg.startsWith("-")) packageError("Uso: etsc install <nombre|url-git> [versión] [-g | --global]\n       etsc install                 descarga las dependencias que falten", 2);
     else if (url == "") url = arg; else if (version == "") version = arg;
-    else packageError("Uso: etsc install <url-git> [versión] [-g | --global]", 2);
+    else packageError("Uso: etsc install <nombre|url-git> [versión] [-g | --global]", 2);
   }
   if (!exists(configFile)) packageError("No hay " + configFile + " en esta carpeta\nayuda: ejecuta etsc install desde la raíz del proyecto (o crea uno con etsc init)");
   const base: string = absolutePath(configFile.lastIndexOf("/") >= 0 ? configFile.slice(0, configFile.lastIndexOf("/")) : ".");
@@ -222,7 +245,7 @@ export function installCommand(args: string[]): void {
     for (const name of objectKeys(dependencies)) {
       const info: JsonValue = jsonObjectGet(dependencies, name); const target: string = dependencyTarget(config, base, name);
       if (target != "" && exists(target)) continue;
-      const depUrl: string = jsonAsString(jsonObjectGet(info, "url")); const reference: string = jsonAsString(jsonObjectGet(info, "version"));
+      const depUrl: string = resolvePackageUrl(jsonAsString(jsonObjectGet(info, "url"))); const reference: string = jsonAsString(jsonObjectGet(info, "version"));
       const isGlobal: boolean = jsonIsBool(jsonObjectGet(info, "global")) && jsonAsBool(jsonObjectGet(info, "global"));
       if (depUrl == "" || reference == "") packageError("La dependencia '" + name + "' no tiene url y version en " + configFile);
       print("Descargando " + name + " " + reference);
@@ -235,6 +258,7 @@ export function installCommand(args: string[]): void {
     print(fetched == 0 ? "Todas las dependencias están descargadas" : "✓ " + numberToString(fetched) + " dependencia(s) descargada(s)");
     return;
   }
+  url = resolvePackageUrl(url);
   const reference: string = resolveReference(url, version, work);
   print("Descargando " + nameFromUrl(url) + " " + reference);
   const got: Downloaded = download(url, reference, globalFlag ? globalDependencies() : base + "/.build/deps", "", work);
@@ -255,7 +279,7 @@ function installIndirect(configFile: string, base: string, owner: string, librar
   const wanted: JsonValue = jsonObjectGet(parseConfig(readText(library + "/estatic.config.json")), "dependencies");
   for (const name of objectKeys(wanted)) {
     const info: JsonValue = jsonObjectGet(wanted, name);
-    const depUrl: string = jsonAsString(jsonObjectGet(info, "url")); const version: string = jsonAsString(jsonObjectGet(info, "version"));
+    const depUrl: string = resolvePackageUrl(jsonAsString(jsonObjectGet(info, "url"))); const version: string = jsonAsString(jsonObjectGet(info, "version"));
     if (depUrl == "" || version == "") packageError("La dependencia '" + name + "' de " + owner + " no tiene url y version en su estatic.config.json");
     const current: JsonValue = jsonObjectGet(jsonObjectGet(parseConfig(readText(configFile)), "dependencies"), name);
     if (jsonIsObject(current)) {

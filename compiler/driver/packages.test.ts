@@ -36,3 +36,22 @@ test("etsc install apunta las librerías del proyecto con rutas relativas", () =
   run(project, etsc, ["install"]);
   assert.equal(alias(), "./.build/deps/saluda@main"); assert.ok(existsSync(join(project, ".build/deps/saluda@main/hola.ts")));
 });
+
+test("etsc install resuelve nombres cortos en el registro estatic-lib y cae a main si no hay etiquetas", () => {
+  const registry = join(directory, "estatic-lib"); const lib = join(registry, "sqlite"); const project = join(directory, "app-reg");
+  mkdirSync(lib, { recursive: true }); mkdirSync(project, { recursive: true });
+  writeFileSync(join(lib, "db.ts"), 'export function ping(): string { return "pong"; }\n');
+  writeFileSync(join(lib, "estatic.config.json"), '{ "name": "sqlite" }\n');
+  for (const args of [["init", "-q", "-b", "main"], ["add", "-A"], ["-c", "user.name=x", "-c", "user.email=x@x", "commit", "-qm", "init"]]) run(lib, "git", args);
+  writeFileSync(join(project, "estatic.config.json"), '{ "entry": "main.ts", "output": { "binary": "app" } }\n');
+  writeFileSync(join(project, "main.ts"), 'import { ping } from "sqlite/db";\nprint(ping());\n');
+  const installed = spawnSync(etsc, ["install", "sqlite"], { cwd: project, encoding: "utf8", timeout: 300000, env: { ...process.env, ESTC_ROOT: root, ESTC_LIB_REGISTRY: "file://" + registry } });
+  assert.equal(installed.status, 0, installed.stdout + installed.stderr);
+  const cfg = JSON.parse(readFileSync(join(project, "estatic.config.json"), "utf8"));
+  assert.equal(cfg.aliases.sqlite, "./.build/deps/sqlite@main");
+  assert.equal(cfg.dependencies.sqlite.url, "file://" + lib);
+  assert.equal(cfg.dependencies.sqlite.version, "main");
+  run(project, etsc, ["build", "--no-progress"]);
+  assert.equal(run(project, "./app", []), "pong\n");
+});
+
