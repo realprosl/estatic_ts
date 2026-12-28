@@ -1,5 +1,8 @@
 // Codificaciones de node/buffer.ts: los bytes van en un std::string.
 #pragma once
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <string>
 
 namespace ets_node {
@@ -71,6 +74,99 @@ inline std::string encode(const std::string& text, const std::string& encoding) 
         return out;
     }
     return text;
+}
+
+inline void checkBufferBounds(bool ok, const char* what) {
+    if (!ok) {
+        std::fflush(stdout);
+        std::fprintf(stderr, "RangeError [ERR_OUT_OF_RANGE]: The value of \"%s\" is out of range.\n", what);
+        std::exit(1);
+    }
+}
+inline std::string allocBytes(double size, const std::string& fill) {
+    checkBufferBounds(size >= 0 && size <= 1073741824.0, "size");
+    const std::size_t n = static_cast<std::size_t>(size);
+    if (n == 0) return {};
+    if (fill.empty()) return std::string(n, '\0');
+    if (fill.size() == 1) return std::string(n, fill[0]);
+    std::string out; out.reserve(n);
+    while (out.size() + fill.size() <= n) out.append(fill);
+    if (out.size() < n) out.append(fill.data(), n - out.size());
+    return out;
+}
+inline std::string allocFillByte(double size, double byteVal) {
+    checkBufferBounds(size >= 0 && size <= 1073741824.0, "size");
+    const std::size_t n = static_cast<std::size_t>(size);
+    return std::string(n, static_cast<char>(static_cast<unsigned char>(static_cast<long long>(byteVal) & 0xFF)));
+}
+inline std::string sliceBytes(const std::string& bytes, double start, double end) {
+    const long long len = static_cast<long long>(bytes.size());
+    long long s = static_cast<long long>(start);
+    long long e = static_cast<long long>(end);
+    if (s < 0) s = len + s;
+    if (e < 0) e = len + e;
+    if (s < 0) s = 0; else if (s > len) s = len;
+    if (e < s) e = s; else if (e > len) e = len;
+    return bytes.substr(static_cast<std::size_t>(s), static_cast<std::size_t>(e - s));
+}
+inline double compareBytes(const std::string& a, const std::string& b) {
+    const int c = a.compare(b);
+    return c < 0 ? -1.0 : (c > 0 ? 1.0 : 0.0);
+}
+inline double indexOfBytes(const std::string& haystack, const std::string& needle, double offset) {
+    const long long len = static_cast<long long>(haystack.size());
+    long long start = static_cast<long long>(offset);
+    if (start < 0) start = len + start;
+    if (start < 0) start = 0;
+    if (needle.empty()) return start <= len ? static_cast<double>(start) : static_cast<double>(len);
+    if (start > len) return -1.0;
+    const auto found = haystack.find(needle, static_cast<std::size_t>(start));
+    return found == std::string::npos ? -1.0 : static_cast<double>(found);
+}
+inline double byteAt(const std::string& bytes, double index) {
+    const long long len = static_cast<long long>(bytes.size());
+    long long at = static_cast<long long>(index);
+    if (at < 0) at += len;
+    if (at < 0 || at >= len) return -1.0;
+    return static_cast<double>(static_cast<unsigned char>(bytes[static_cast<std::size_t>(at)]));
+}
+inline double readInt(const std::string& bytes, double offset, double width, bool bigEndian, bool isSigned) {
+    const std::size_t w = static_cast<std::size_t>(width);
+    checkBufferBounds(offset >= 0 && static_cast<std::size_t>(offset) + w <= bytes.size(), "offset");
+    const std::size_t off = static_cast<std::size_t>(offset);
+    std::uint32_t acc = 0;
+    if (bigEndian) {
+        for (std::size_t k = 0; k < w; ++k) acc = (acc << 8) | static_cast<unsigned char>(bytes[off + k]);
+    } else {
+        for (std::size_t k = 0; k < w; ++k) acc |= static_cast<std::uint32_t>(static_cast<unsigned char>(bytes[off + k])) << (8 * k);
+    }
+    if (!isSigned) return static_cast<double>(acc);
+    if (w == 1) return static_cast<double>(static_cast<std::int8_t>(acc));
+    if (w == 2) return static_cast<double>(static_cast<std::int16_t>(acc));
+    return static_cast<double>(static_cast<std::int32_t>(acc));
+}
+inline std::string writeInt(std::string bytes, double value, double offset, double width, bool bigEndian) {
+    const std::size_t w = static_cast<std::size_t>(width);
+    checkBufferBounds(offset >= 0 && static_cast<std::size_t>(offset) + w <= bytes.size(), "offset");
+    const std::size_t off = static_cast<std::size_t>(offset);
+    const std::uint32_t v = static_cast<std::uint32_t>(static_cast<long long>(value));
+    if (bigEndian) {
+        for (std::size_t k = 0; k < w; ++k) bytes[off + k] = static_cast<char>((v >> (8 * (w - 1 - k))) & 0xFF);
+    } else {
+        for (std::size_t k = 0; k < w; ++k) bytes[off + k] = static_cast<char>((v >> (8 * k)) & 0xFF);
+    }
+    return bytes;
+}
+inline std::string copyBytes(std::string target, const std::string& source, double targetStart, double sourceStart, double sourceEnd) {
+    const std::size_t ts = targetStart > 0 ? static_cast<std::size_t>(targetStart) : 0;
+    const std::size_t ss = sourceStart > 0 ? static_cast<std::size_t>(sourceStart) : 0;
+    const std::size_t se = sourceEnd > 0 ? static_cast<std::size_t>(sourceEnd) : 0;
+    if (ts >= target.size() || ss >= source.size() || se <= ss) return target;
+    const std::size_t availSrc = (se < source.size() ? se : source.size()) - ss;
+    const std::size_t availDst = target.size() - ts;
+    const std::size_t n = availSrc < availDst ? availSrc : availDst;
+    for (std::size_t k = 0; k < n; ++k) target[ts + k] = source[ss + k];
+    return target;
 }
 
 }  // namespace ets_node

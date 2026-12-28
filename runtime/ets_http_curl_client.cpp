@@ -36,9 +36,52 @@ ETS_API size_t curlHeaderCb(char* p, size_t s, size_t n, void* ud) {
     return total;
 }
 
-ETS_API CURL* makeEasyHandle(const std::string& url, long timeoutSec) {
-    CURL* h = curl_easy_init();
-    if (!h) return nullptr;
+class CurlHandlePool {
+public:
+    CURL* acquire() {
+        std::lock_guard lock(mutex_);
+        if (!idle_.empty()) {
+            CURL* h = idle_.back();
+            idle_.pop_back();
+            return h;
+        }
+        return curl_easy_init();
+    }
+    void release(CURL* h) {
+        if (!h) return;
+        curl_easy_reset(h);
+        std::lock_guard lock(mutex_);
+        if (idle_.size() < 16) {
+            idle_.push_back(h);
+            return;
+        }
+        curl_easy_cleanup(h);
+    }
+    ~CurlHandlePool() {
+        std::lock_guard lock(mutex_);
+        for (CURL* h : idle_) curl_easy_cleanup(h);
+        idle_.clear();
+    }
+private:
+    std::mutex mutex_;
+    std::vector<CURL*> idle_;
+};
+
+inline CurlHandlePool& curlHandlePool() {
+    static CurlHandlePool pool;
+    return pool;
+}
+
+struct PooledCurlHandle {
+    CURL* handle = nullptr;
+    PooledCurlHandle() : handle(curlHandlePool().acquire()) {}
+    PooledCurlHandle(const PooledCurlHandle&) = delete;
+    PooledCurlHandle& operator=(const PooledCurlHandle&) = delete;
+    ~PooledCurlHandle() { if (handle) curlHandlePool().release(handle); }
+    explicit operator bool() const noexcept { return handle != nullptr; }
+};
+
+inline void configureEasyHandle(CURL* h, const std::string& url, long timeoutSec = 30) {
     curl_easy_setopt(h, CURLOPT_URL, url.c_str());
     curl_easy_setopt(h, CURLOPT_TIMEOUT, timeoutSec);
     curl_easy_setopt(h, CURLOPT_CONNECTTIMEOUT, timeoutSec);
@@ -46,6 +89,13 @@ ETS_API CURL* makeEasyHandle(const std::string& url, long timeoutSec) {
     curl_easy_setopt(h, CURLOPT_FOLLOWLOCATION, 1L);  // redirects
     curl_easy_setopt(h, CURLOPT_MAXREDIRS, 5L);
     curl_easy_setopt(h, CURLOPT_ACCEPT_ENCODING, "");  // gzip/deflate
+    curl_easy_setopt(h, CURLOPT_TCP_KEEPALIVE, 1L);
+}
+
+ETS_API CURL* makeEasyHandle(const std::string& url, long timeoutSec) {
+    CURL* h = curl_easy_init();
+    if (!h) return nullptr;
+    configureEasyHandle(h, url, timeoutSec);
     return h;
 }
 } // namespace ets::detail
@@ -53,8 +103,10 @@ namespace ets {
 
 ETS_API ets::Result<ets::HttpClientResponse> httpClientGet(const std::string& url) {
     detail::ensureCurlGlobalInit();
-    CURL* h = detail::makeEasyHandle(url);
-    if (!h) return ets::Result<ets::HttpClientResponse>::failure("curl_easy_init failed");
+    detail::PooledCurlHandle pooled;
+    if (!pooled) return ets::Result<ets::HttpClientResponse>::failure("curl_easy_init failed");
+    CURL* h = pooled.handle;
+    detail::configureEasyHandle(h, url);
     detail::WriteBuf wb;
     HttpClientResponse resp;
     curl_easy_setopt(h, CURLOPT_HTTPGET, 1L);
@@ -66,14 +118,12 @@ ETS_API ets::Result<ets::HttpClientResponse> httpClientGet(const std::string& ur
     if (rc != CURLE_OK) {
         std::string err = "GET " + url + " failed: ";
         err += curl_easy_strerror(rc);
-        curl_easy_cleanup(h);
         return ets::Result<ets::HttpClientResponse>::failure(std::move(err));
     }
     long status = 0;
     curl_easy_getinfo(h, CURLINFO_RESPONSE_CODE, &status);
     resp.status_ = static_cast<int>(status);
     resp.body_ = std::move(wb.data);
-    curl_easy_cleanup(h);
     return ets::Result<ets::HttpClientResponse>::success(std::move(resp));
 }
 
@@ -81,8 +131,10 @@ ETS_API ets::Result<ets::HttpClientResponse> httpClientPost(const std::string& u
                                                 const std::string& body,
                                                 const std::string& contentType) {
     detail::ensureCurlGlobalInit();
-    CURL* h = detail::makeEasyHandle(url);
-    if (!h) return ets::Result<ets::HttpClientResponse>::failure("curl_easy_init failed");
+    detail::PooledCurlHandle pooled;
+    if (!pooled) return ets::Result<ets::HttpClientResponse>::failure("curl_easy_init failed");
+    CURL* h = pooled.handle;
+    detail::configureEasyHandle(h, url);
     detail::WriteBuf wb;
     HttpClientResponse resp;
     curl_easy_setopt(h, CURLOPT_POST, 1L);
@@ -90,8 +142,8 @@ ETS_API ets::Result<ets::HttpClientResponse> httpClientPost(const std::string& u
     curl_easy_setopt(h, CURLOPT_POSTFIELDSIZE, static_cast<long>(body.size()));
     struct curl_slist* headers = nullptr;
     if (!contentType.empty()) {
-        const std::string h = "Content-Type: " + contentType;
-        headers = curl_slist_append(headers, h.c_str());
+        const std::string hdr = "Content-Type: " + contentType;
+        headers = curl_slist_append(headers, hdr.c_str());
     }
     if (headers) curl_easy_setopt(h, CURLOPT_HTTPHEADER, headers);
     curl_easy_setopt(h, CURLOPT_WRITEFUNCTION, detail::curlWriteCb);
@@ -103,14 +155,12 @@ ETS_API ets::Result<ets::HttpClientResponse> httpClientPost(const std::string& u
     if (rc != CURLE_OK) {
         std::string err = "POST " + url + " failed: ";
         err += curl_easy_strerror(rc);
-        curl_easy_cleanup(h);
         return ets::Result<ets::HttpClientResponse>::failure(std::move(err));
     }
     long status = 0;
     curl_easy_getinfo(h, CURLINFO_RESPONSE_CODE, &status);
     resp.status_ = static_cast<int>(status);
     resp.body_ = std::move(wb.data);
-    curl_easy_cleanup(h);
     return ets::Result<ets::HttpClientResponse>::success(std::move(resp));
 }
 } // namespace ets

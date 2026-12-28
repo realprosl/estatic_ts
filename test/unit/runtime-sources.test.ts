@@ -159,3 +159,22 @@ test("Hito 5 perf: Head de 16 B, CellBox no atómico por defecto y libuv O(1) co
   assert.match(onPoll, /UV_READABLE/);
   assert.match(onPoll, /UV_WRITABLE/);
 });
+
+test("Hito 6: Fn::self/self_fn sin ciclo, workers cooperativos y waiters seguros, CurlHandlePool y Promise.any AggregateError", () => {
+  const ref = readFileSync("runtime/ets_ref.hpp", "utf8");
+  assert.match(ref, /struct SelfMade : Body/);
+  assert.match(ref, /static Fn self\(/);
+  const ir = readFileSync("runtime/ets_ir.hpp", "utf8");
+  assert.match(ir, /FnType self_fn\(/);
+  const worker = readFileSync("runtime/ets_worker.hpp", "utf8");
+  assert.match(worker, /struct WorkerExitSignal/);
+  assert.match(worker, /state\.onFinish = nullptr;/);
+  assert.match(worker, /~Exited\(\)/);
+  assert.doesNotMatch(worker, /std::pair<std::coroutine_handle<>,\s*double\*>/);
+  const curl = readFileSync("runtime/ets_http_curl_client.cpp", "utf8");
+  assert.match(curl, /class CurlHandlePool/);
+  assert.match(curl, /curl_easy_reset\(/);
+  const asyncHpp = readFileSync("runtime/ets_async.hpp", "utf8");
+  assert.match(asyncHpp, /MakeAggregate makeAggregate/);
+  assert.match(asyncHpp, /inline void loopTurn\(\) noexcept\(ETS_LOOP_NOEXCEPT\)/);
+});

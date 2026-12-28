@@ -192,11 +192,26 @@ template<class R, class... A> class Fn<R(A...)> : public Handle {
         Made(F made, const void* same) : Body(same, [](Body* body, A... args) -> R { return static_cast<Made*>(body)->value(std::forward<A>(args)...); }, &table) { new (&value) F(std::move(made)); }
         ~Made() {}
     };
+    template<class F> struct SelfMade : Body {
+        union { F value; };
+        static constexpr TypeOps table{
+            0,
+            [](Head* head) { static_cast<SelfMade*>(head)->value.~F(); },
+            [](Head* head) { delete static_cast<SelfMade*>(head); }
+        };
+        explicit SelfMade(F made) : Body(nullptr, [](Body* body, A... args) -> R {
+            body->strong.up();
+            Fn current; current.head = body;
+            return static_cast<SelfMade*>(body)->value(std::move(current), std::forward<A>(args)...);
+        }, &table) { new (&value) F(std::move(made)); }
+        ~SelfMade() {}
+    };
     Body* body() const { return static_cast<Body*>(head); }
 public:
     Fn() = default;
     template<class F> requires (!std::is_base_of_v<Handle, std::remove_cvref_t<F>> && std::is_invocable_r_v<R, std::remove_cvref_t<F>&, A...>)
     Fn(F&& function, const void* same = nullptr) { head = new Made<std::remove_cvref_t<F>>(std::forward<F>(function), same); }
+    template<class F> static Fn self(F&& function) { Fn out; out.head = new SelfMade<std::remove_cvref_t<F>>(std::forward<F>(function)); return out; }
     const void* identity() const { return head && body()->same ? body()->same : head; }
     // La función puede soltarse a sí misma mientras se ejecuta.
     R operator()(A... args) const { required(head != nullptr, "Se llama a una función que no existe"); const Handle alive(*this); return body()->call(body(), std::forward<A>(args)...); }
