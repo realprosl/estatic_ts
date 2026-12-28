@@ -31,7 +31,12 @@ struct Descriptor { int fd; bool owned = true; ~Descriptor() { if (owned && fd >
 inline int openFile(const std::string& path, int flags, mode_t mode = 0) { int fd; do fd = ::open(path.c_str(), flags | O_CLOEXEC, mode); while (fd < 0 && errno == EINTR); return fd; }
 
 inline Outcome readAll(int fd) {
-    std::string text; char buffer[65536];
+    std::string text;
+    struct stat info{};
+    if (::fstat(fd, &info) == 0 && S_ISREG(info.st_mode) && info.st_size > 0) {
+        text.reserve(static_cast<std::size_t>(info.st_size));
+    }
+    char buffer[65536];
     for (;;) {
         const ssize_t got = fsRead(fd, buffer, sizeof(buffer));
         if (got > 0) text.append(buffer, static_cast<std::size_t>(got)); else if (got == 0) break; else if (errno != EINTR) return failed("read");

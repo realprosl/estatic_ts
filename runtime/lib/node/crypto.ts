@@ -1,10 +1,10 @@
-// node:crypto con --node-imports y --exceptions: resúmenes (md5, sha1, sha256, sha512), HMAC y azar.
+// node:crypto con --node-imports y --exceptions: resúmenes en streaming (md5, sha1, sha256, sha512), HMAC y azar.
 @include("runtime/lib/node/crypto.hpp")
+@link("crypto")
 import { NodeError } from "./error";
 import { Buffer, BufferEncoding } from "./buffer";
 @cpp_native("ets_node::hashKnown") function nativeKnown(name: string): boolean;
-@cpp_native("ets_node::hashBytes") function nativeHash(name: string, bytes: string): string;
-@cpp_native("ets_node::hmacBytes") function nativeHmac(name: string, key: string, bytes: string): string;
+@cpp_native("ets_node::makeHasher") function nativeMakeHasher(name: string, hasKey: boolean, key: string): (chunk: string, finish: boolean) => string;
 @cpp_native("ets_node::randomBytes") function nativeRandom(count: number): string;
 @cpp_native("ets_node::timingSafeEqual") function nativeTimingSafeEqual(a: string, b: string): boolean;
 
@@ -12,25 +12,32 @@ function algorithm(name: string): string {
   const plain: string = name.toLowerCase().replaceAll("-", ""); if (nativeKnown(plain)) return plain;
   const error: NodeError = new NodeError("Digest method not supported"); error.code = "ERR_CRYPTO_INVALID_DIGEST"; throw error;
 }
-// Una copia de un Hash es el mismo Hash: update devuelve this para encadenar.
-export class __HashState { parts: string[] = []; done: boolean = false; }
+// Una copia de un Hash es el mismo Hash: update actualiza el estado nativo en streaming y devuelve this.
+export class __HashState {
+  step: (chunk: string, finish: boolean) => string; done: boolean = false;
+  constructor(name: string, hasKey: boolean, key: string) { this.step = nativeMakeHasher(name, hasKey, key); }
+}
 export class Hash {
-  readonly __state: rc<__HashState>; readonly __name: string; readonly __key: string | undefined;
-  constructor(name: string, key: string | undefined) { this.__state = new __HashState(); this.__name = name; this.__key = key; }
+  readonly __state: rc<__HashState>;
+  constructor(name: string, hasKey: boolean, key: string) { this.__state = new __HashState(name, hasKey, key); }
+  __feed(bytes: string): void {
+    if (this.__state.done) { const error: NodeError = new NodeError("Digest already called"); error.code = "ERR_CRYPTO_HASH_FINALIZED"; throw error; }
+    this.__state.step(bytes, false);
+  }
   __finish(): string {
     if (this.__state.done) { const error: NodeError = new NodeError("Digest already called"); error.code = "ERR_CRYPTO_HASH_FINALIZED"; throw error; }
-    this.__state.done = true; const all: string = this.__state.parts.join(""); return this.__key === undefined ? nativeHash(this.__name, all) : nativeHmac(this.__name, this.__key, all);
+    this.__state.done = true; return this.__state.step("", true);
   }
-  update(data: string): Hash { this.__state.parts.push(data); return this; }
-  update(data: string, encoding: BufferEncoding): Hash { this.__state.parts.push(Buffer.from(data, encoding).__bytes); return this; }
-  update(data: Buffer): Hash { this.__state.parts.push(data.__bytes); return this; }
+  update(data: string): Hash { this.__feed(data); return this; }
+  update(data: string, encoding: BufferEncoding): Hash { this.__feed(Buffer.from(data, encoding).__bytes); return this; }
+  update(data: Buffer): Hash { this.__feed(data.__bytes); return this; }
   digest(): Buffer { return new Buffer(this.__finish()); }
   digest(encoding: BufferEncoding): string { return new Buffer(this.__finish()).toString(encoding); }
 }
 export { Hash as Hmac };
-export function createHash(name: string): Hash { return new Hash(algorithm(name), undefined); }
-export function createHmac(name: string, key: string): Hash { return new Hash(algorithm(name), key); }
-export function createHmac(name: string, key: Buffer): Hash { return new Hash(algorithm(name), key.__bytes); }
+export function createHash(name: string): Hash { return new Hash(algorithm(name), false, ""); }
+export function createHmac(name: string, key: string): Hash { return new Hash(algorithm(name), true, key); }
+export function createHmac(name: string, key: Buffer): Hash { return new Hash(algorithm(name), true, key.__bytes); }
 export function getHashes(): string[] { return ["md5", "sha1", "sha256", "sha512"]; }
 export function randomBytes(size: number): Buffer { return new Buffer(nativeRandom(size)); }
 export function randomInt(max: number): number { return randomInt(0, max); }

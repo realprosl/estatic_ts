@@ -8,3 +8,6 @@ const n = crypto.randomInt(5, 8); console.log(n >= 5 && n < 8, crypto.timingSafe
 try { crypto.timingSafeEqual(Buffer.from("ab"), Buffer.from("abc")); } catch (e) { console.log((e as Error).name, (e as any).code); }
 try { createHash("nada"); } catch (e) { console.log((e as Error).message); }
 try { h.digest(); } catch (e) { console.log((e as Error).message, (e as any).code); }
+try { h.update("despues"); } catch (e) { console.log((e as Error).message, (e as any).code); }
+const stream = createHash("sha256"); for (let i = 0; i < 64; i++) stream.update("chunk-" + i + ";"); console.log(stream.digest("hex"));
+const unused = createHash("sha512"); unused.update("sin finalizar"); console.log("unused-ok");

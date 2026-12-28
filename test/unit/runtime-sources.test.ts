@@ -120,3 +120,23 @@ test("WeakMap/WeakSet: tabla hash O(1), soporte ets::ir::Weak y purga incrementa
   const getFn = weak.slice(weak.indexOf("R get("), weak.indexOf("R has("));
   assert.match(getFn, /map\.sweepStep\(\)/);
 });
+
+test("Hito 4 perf: Slot::set reutiliza capacidad, OrderedTable::firstLive_, EVP streaming, EventEmitter O(1) y Rc::make_shared", () => {
+  const ir = readFileSync("runtime/ets_ir.hpp", "utf8");
+  assert.match(ir, /if \(value\) \{ \*value = std::forward<U>\(next\); return; \}/);
+  assert.match(ir, /__builtin_constant_p\(x\)/);
+  const map = readFileSync("runtime/ets_map.hpp", "utf8");
+  assert.match(map, /std::size_t firstLive_ = 0;/);
+  const rc = readFileSync("runtime/ets_rc.hpp", "utf8");
+  assert.match(rc, /std::make_shared<T>\(std::move\(value\)\)/);
+  const fs = readFileSync("runtime/lib/node/fs.hpp", "utf8");
+  assert.match(fs, /text\.reserve\(/);
+  const crypto = readFileSync("runtime/lib/node/crypto.hpp", "utf8");
+  assert.match(crypto, /EVP_MD_CTX/);
+  const evHpp = readFileSync("runtime/lib/node/events.hpp", "utf8");
+  assert.match(evHpp, /struct EventArg/);
+  assert.match(evHpp, /event_tag<P>\(\)/);
+  const evTs = readFileSync("runtime/lib/node/events.ts", "utf8");
+  assert.match(evTs, /byEvent:\s*Map<string,\s*rc<__EventBucket>>/);
+  assert.match(evTs, /export class __RunList/);
+});

@@ -1,23 +1,45 @@
 // node/events.ts: los oyentes se guardan sin su tipo y emit les pasa los argumentos por su forma.
 #pragma once
+#include <array>
 #include <cstdio>
 #include <cstdlib>
 #include <iostream>
+#include <type_traits>
 #include "runtime/lib/node/value.hpp"
 
 namespace ets_node {
 
-struct EventCall { const std::string* event; const std::vector<Value>* arguments; };
+struct EventArg {
+    const void* ptr = nullptr;
+    const void* tag = nullptr;
+    Value (*materialize)(const void*) = nullptr;
+};
+struct EventCall { const std::string* event = nullptr; const EventArg* arguments = nullptr; std::size_t count = 0; };
 inline thread_local const EventCall* eventCall = nullptr;
 
+template <typename T> inline const char event_tag_token = 0;
+template <typename T> inline const void* event_tag() { return &event_tag_token<std::remove_cvref_t<T>>; }
+template <typename T> inline Value materialize_event_arg(const void* ptr) { return value_of(*static_cast<const std::remove_cvref_t<T>*>(ptr)); }
+
 [[noreturn]] inline void eventMismatch(std::size_t position) {
-    std::cout.flush(); const std::vector<Value>& all = *eventCall->arguments;
-    std::cerr << "El evento '" << *eventCall->event << "' " << (position < all.size() ? "lleva en el argumento " + std::to_string(position + 1) + " un valor que no encaja con el tipo que espera su oyente" : "no lleva el argumento " + std::to_string(position + 1) + " que espera su oyente") << std::endl;
+    std::cout.flush(); const std::size_t total = eventCall->count;
+    std::cerr << "El evento '" << *eventCall->event << "' " << (position < total ? "lleva en el argumento " + std::to_string(position + 1) + " un valor que no encaja con el tipo que espera su oyente" : "no lleva el argumento " + std::to_string(position + 1) + " que espera su oyente") << std::endl;
     std::exit(1);
 }
 template <typename P> P eventArgument(std::size_t position) {
-    static const Value missing; const std::vector<Value>& all = *eventCall->arguments; P out{};
-    if (!value_as(position < all.size() ? all[position] : missing, out)) eventMismatch(position);
+    const EventCall& call = *eventCall;
+    if constexpr (std::is_copy_constructible_v<P>) {
+        if (position < call.count && call.arguments[position].tag == event_tag<P>()) {
+            return *static_cast<const P*>(call.arguments[position].ptr);
+        }
+    }
+    static const Value missing; P out{};
+    if (position < call.count) {
+        const Value materialized = call.arguments[position].materialize(call.arguments[position].ptr);
+        if (!value_as(materialized, out)) eventMismatch(position);
+        return out;
+    }
+    if (!value_as(missing, out)) eventMismatch(position);
     return out;
 }
 template <typename Call> struct ListenerShape { static_assert(sizeof(Call) == 0, "on y once necesitan una función: e.on(\"evento\", (x: number) => …)"); };
@@ -32,7 +54,10 @@ template <template <typename> class H, typename R, typename... P> struct Listene
 template <typename F> auto eventListener(const F& listener) { return ListenerShape<F>::wrap(listener); }
 
 template <typename Runs, typename... A> void emitEvent(const std::string& event, const Runs& listeners, const A&... values) {
-    std::vector<Value> all; (all.push_back(value_of(values)), ...); const EventCall call{&event, &all};
+    const std::array<EventArg, sizeof...(A)> packed = {
+        EventArg{static_cast<const void*>(&values), event_tag<A>(), &materialize_event_arg<A>}...
+    };
+    const EventCall call{&event, packed.data(), sizeof...(A)};
     struct Restore { const EventCall* outer; ~Restore() { eventCall = outer; } } restore{eventCall};
     for (const auto& listener : listeners) { eventCall = &call; listener(); }
 }

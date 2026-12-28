@@ -26,5 +26,12 @@ class Store extends EventEmitter {
 }
 const store = new Store("s"); store.on("added", (item: string, count: number) => { console.log(store.label.length, item, count); }); store.add("a"); store.add("b"); console.log(store.listenerCount("added"));
 const order: string[] = []; bus.on("orden", () => { order.push("b"); }); bus.prependListener("orden", () => { order.push("a"); }); bus.emit("orden"); console.log(order.join(""));
+const onceOrder: string[] = []; bus.on("po", () => { onceOrder.push("2"); }); bus.prependOnceListener("po", () => { onceOrder.push("1"); }); console.log(bus.listeners("po").length); bus.emit("po"); bus.emit("po"); console.log(onceOrder.join(""), bus.listeners("po").length);
+const re: string[] = []; const late = () => { re.push("late"); };
+bus.on("re", () => { re.push("a"); bus.on("re", late); bus.off("re", late); bus.on("re", late); });
+bus.on("re", () => { re.push("b"); });
+bus.emit("re"); bus.emit("re"); console.log(re.join(","));
 try { bus.emit("error", new Error("sin oyentes")); } catch (e) { console.log((e as Error).message); }
+try { bus.emit("error", new Error("tres"), 1, 2); } catch (e) { console.log((e as Error).message); }
+try { bus.emit("error", new Error("cuatro"), 1, 2, 3); } catch (e) { console.log((e as Error).message); }
 bus.on("error", (e: Error) => { console.log("capturado", e.message); }); bus.emit("error", new Error("con oyente"));

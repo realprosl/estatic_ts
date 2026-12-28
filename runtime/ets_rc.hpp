@@ -54,7 +54,7 @@ public:
 
     // Fábricas estáticas.
     static Rc share(T value) {
-        return Rc(new T(std::move(value)));
+        return sharePtr(std::make_shared<T>(std::move(value)));
     }
     static Rc sharePtr(std::shared_ptr<T> ptr) {
         Rc r(static_cast<T*>(nullptr));

@@ -103,6 +103,7 @@ class OrderedTable {
 protected:
     std::vector<std::optional<Entry>> entries_;
     std::size_t holes_ = 0;
+    std::size_t firstLive_ = 0;
     // Recorridos en curso (forEach): mientras haya alguno, las entradas no cambian de posición.
     struct Visits {
         std::uint32_t count = 0;
@@ -158,6 +159,7 @@ protected:
         entries_ = std::move(next);
         for (Bucket& bucket : index_) if (bucket.at != vacant) bucket.at = moved[bucket.at];
         holes_ = 0;
+        firstLive_ = 0;
     }
     bool erase(const Key& value) {
         if (index_.empty()) return false;
@@ -167,6 +169,9 @@ protected:
         vacate(slot);
         entries_[at].reset();  // al final: `value` puede ser la propia clave
         ++holes_;
+        if (at == firstLive_) {
+            while (firstLive_ < entries_.size() && !entries_[firstLive_]) ++firstLive_;
+        }
         if (holes_ > 32 && holes_ * 2 > entries_.size()) compact();
         return true;
     }
@@ -176,12 +181,12 @@ public:
     OrderedTable& operator=(const OrderedTable&) = default;
     // El origen de un movimiento queda vacío y utilizable.
     OrderedTable(OrderedTable&& other) noexcept
-        : index_(std::move(other.index_)), entries_(std::move(other.entries_)), holes_(std::exchange(other.holes_, 0)) {
+        : index_(std::move(other.index_)), entries_(std::move(other.entries_)), holes_(std::exchange(other.holes_, 0)), firstLive_(std::exchange(other.firstLive_, 0)) {
         other.index_.clear(); other.entries_.clear();
     }
     OrderedTable& operator=(OrderedTable&& other) noexcept {
         if (this != &other) {
-            index_ = std::move(other.index_); entries_ = std::move(other.entries_); holes_ = std::exchange(other.holes_, 0);
+            index_ = std::move(other.index_); entries_ = std::move(other.entries_); holes_ = std::exchange(other.holes_, 0); firstLive_ = std::exchange(other.firstLive_, 0);
             other.index_.clear(); other.entries_.clear();
         }
         return *this;
@@ -189,7 +194,7 @@ public:
     bool has(const Key& value) const { return lookup(value) != nullptr; }
     bool removeKey(const Key& value) { return erase(value); }
     std::size_t size() const { return entries_.size() - holes_; }
-    void clear() { entries_.clear(); index_.clear(); holes_ = 0; ++visiting_.clears; }
+    void clear() { entries_.clear(); index_.clear(); holes_ = 0; firstLive_ = 0; ++visiting_.clears; }
     std::uint32_t clears() const { return visiting_.clears; }
     LiveEntries<Entry> data() const { return LiveEntries<Entry>(entries_); }
     // Recorrido por hueco (--ref-objects): mientras hay uno, las entradas no cambian de sitio.
@@ -197,8 +202,11 @@ public:
     void unpin() const { --visiting_.count; }
     bool seek(std::size_t& at) const { while (at < entries_.size() && !entries_[at]) ++at; return at < entries_.size(); }
     const Entry& slot(std::size_t at) const { return *entries_[at]; }
-    // La primera entrada viva, o nullptr. No compacta: m.keys().next() y borrarla sigue siendo barato.
-    const Entry* firstEntry() const { for (const auto& entry : entries_) if (entry) return &*entry; return nullptr; }
+    // La primera entrada viva, o nullptr. No compacta: m.keys().next() y borrarla sigue siendo O(1) amortizado.
+    const Entry* firstEntry() const {
+        for (std::size_t at = firstLive_; at < entries_.size(); ++at) if (entries_[at]) return &*entries_[at];
+        return nullptr;
+    }
     // Entrada viva número `position` (para for...of por posición).
     const Entry& entryAt(std::size_t position) const {
         const_cast<OrderedTable*>(this)->compact();
