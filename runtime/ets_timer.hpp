@@ -49,6 +49,18 @@ public:
         auto timer = timer_.lock();
         return timer && !timer->closing;
     }
+    void ref() const noexcept {
+        auto timer = timer_.lock();
+        if (timer && !timer->closing) timer->loop->refUserTimer(timer.get());
+    }
+    void unref() const noexcept {
+        auto timer = timer_.lock();
+        if (timer && !timer->closing) timer->loop->unrefUserTimer(timer.get());
+    }
+    bool hasRef() const noexcept {
+        auto timer = timer_.lock();
+        return timer && !timer->closing && timer->refed;
+    }
 
 private:
     std::weak_ptr<UserTimer> timer_;

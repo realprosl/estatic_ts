@@ -1,7 +1,9 @@
 // Entorno, argumentos y código de salida para node/env.ts. Sin libuv.
 #pragma once
+#include <cerrno>
 #include <chrono>
 #include <climits>
+#include <csignal>
 #include <cstdio>
 #include <cstdlib>
 #include <iostream>
@@ -66,4 +68,27 @@ inline void setExitCode(double code) {
 inline double exitCode() { return pendingExit(); }
 inline void exitNow(double code) { pendingExit() = 0; exitProcess(code); }
 
+inline int chdirDir(const std::string& dir) {
+    return ::chdir(dir.c_str()) == 0 ? 0 : errno;
+}
+
+inline int killPid(double pid, double sig) {
+    return ::kill(static_cast<pid_t>(pid), static_cast<int>(sig)) == 0 ? 0 : errno;
+}
+
+inline double rssBytes() {
+#if defined(__linux__)
+    FILE* f = std::fopen("/proc/self/statm", "r");
+    if (!f) return 0.0;
+    long pages = 0, resident = 0;
+    const int n = std::fscanf(f, "%ld %ld", &pages, &resident);
+    std::fclose(f);
+    if (n == 2 && resident > 0) {
+        return static_cast<double>(resident) * static_cast<double>(::sysconf(_SC_PAGESIZE));
+    }
+#endif
+    return 0.0;
+}
+
 }  // namespace ets_node
+

@@ -104,15 +104,31 @@ function matchOverride(requested: string): string {
   if (overrideFile == "") return "";
   return normalizePath(requested) == overrideFile ? overrideFile : "";
 }
+function tryFile(path: string): string {
+  const direct: string = canonicalFile(path);
+  if (direct != "") return direct;
+  return matchOverride(path);
+}
+
 export function resolveSourceFile(requested: string): string {
   if (hasExtension(requested)) {
-    const direct: string = canonicalFile(requested); if (direct != "") return direct;
-    if (matchOverride(requested) != "") return overrideFile;
+    const direct: string = tryFile(requested);
+    if (direct != "") return direct;
+    // TypeScript NodeNext escribe importaciones relativas con ".js" apuntando a ".ts".
+    if (requested.endsWith(".js")) {
+      const stem: string = requested.slice(0, requested.length - 3);
+      const remapped: string = tryFile(stem + ".ts");
+      if (remapped != "") return remapped;
+    }
   }
-  const ts: string = canonicalFile(requested + ".ts"); if (ts != "") return ts;
-  if (matchOverride(requested + ".ts") != "") return overrideFile;
-  const ets: string = canonicalFile(requested + ".ets"); if (ets != "") return ets;
-  if (matchOverride(requested + ".ets") != "") return overrideFile;
+  const ts: string = tryFile(requested + ".ts");
+  if (ts != "") return ts;
+  const ets: string = tryFile(requested + ".ets");
+  if (ets != "") return ets;
+  const indexTs: string = tryFile(requested + "/index.ts");
+  if (indexTs != "") return indexTs;
+  const indexEts: string = tryFile(requested + "/index.ets");
+  if (indexEts != "") return indexEts;
   return "";
 }
 function requestedPath(base: string, specifier: string): string {
@@ -426,7 +442,7 @@ export class ModuleLoader {
           let existing: number = -1;
           for (let i: number = 0; i < discovered.length; i = i + 1) { if (discovered[i].file == dependency) { existing = i; break; } }
           if (existing < 0) { if (this.options.verbose) progressDetail("frontend: reading/parsing "+dependency); discovered.push(readAdapted(dependency, graph, cache, this.options)); stack.push(discovered.length - 1); }
-          else if (discovered[existing].state == 1) {
+          else if (discovered[existing].state == 1 && !request.typeOnly) {
             let cycle: string[] = []; let started: boolean = false;
             for (const active of stack) {
               if (active == existing) started = true;

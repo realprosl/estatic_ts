@@ -12,6 +12,8 @@
 #include <string>
 #include <vector>
 #include <unistd.h>
+#include "runtime/ets_bytes.hpp"
+#include "runtime/ets_result.hpp"
 #if defined(__linux__)
 #include <sys/random.h>
 #endif
@@ -292,4 +294,149 @@ inline bool timingSafeEqual(const std::string& a, const std::string& b) {
     return diff == 0;
 }
 
+inline void fillRandomBytes(ets::TypedArray<std::uint8_t>&& target) {
+    const std::size_t total = target.size();
+    for (std::size_t at = 0; at < total; at += 256) {
+        const std::size_t chunk = std::min<std::size_t>(256, total - at);
+        if (::getentropy(target.data() + at, chunk) != 0) std::abort();
+    }
+}
+
+#if ETS_NODE_CRYPTO_OPENSSL
+
+inline ets::Result<std::string> pbkdf2Sync(
+    const std::string& password, const std::string& salt,
+    double iterations, double keylen, const std::string& digestName) {
+    const EVP_MD* md = StreamHashState::resolveMd(digestName);
+    if (!md || iterations < 1 || keylen < 0) {
+        return ets::Result<std::string>::failure("Invalid PBKDF2 arguments");
+    }
+    const int len = static_cast<int>(keylen);
+    std::string out(static_cast<std::size_t>(len), '\0');
+    const int ok = ::PKCS5_PBKDF2_HMAC(
+        password.data(), static_cast<int>(password.size()),
+        reinterpret_cast<const unsigned char*>(salt.data()), static_cast<int>(salt.size()),
+        static_cast<int>(iterations), md, len,
+        reinterpret_cast<unsigned char*>(out.data()));
+    if (ok != 1) return ets::Result<std::string>::failure("PBKDF2 failed");
+    return ets::Result<std::string>::success(std::move(out));
+}
+
+inline ets::Result<std::string> scryptSync(
+    const std::string& password, const std::string& salt,
+    double keylen, double n, double r, double p) {
+    if (keylen < 0) return ets::Result<std::string>::failure("Invalid scrypt keylen");
+    const std::size_t len = static_cast<std::size_t>(keylen);
+    std::string out(len, '\0');
+    const int ok = ::EVP_PBE_scrypt(
+        password.data(), password.size(),
+        reinterpret_cast<const unsigned char*>(salt.data()), salt.size(),
+        static_cast<std::uint64_t>(n), static_cast<std::uint64_t>(r), static_cast<std::uint64_t>(p),
+        0, reinterpret_cast<unsigned char*>(out.data()), len);
+    if (ok != 1) return ets::Result<std::string>::failure("scrypt failed");
+    return ets::Result<std::string>::success(std::move(out));
+}
+
+inline const EVP_CIPHER* resolveCipher(const std::string& name) noexcept {
+    if (name == "aes-128-cbc") return ::EVP_aes_128_cbc();
+    if (name == "aes-256-cbc") return ::EVP_aes_256_cbc();
+    if (name == "aes-128-ctr") return ::EVP_aes_128_ctr();
+    if (name == "aes-256-ctr") return ::EVP_aes_256_ctr();
+    if (name == "aes-128-gcm") return ::EVP_aes_128_gcm();
+    if (name == "aes-256-gcm") return ::EVP_aes_256_gcm();
+    return nullptr;
+}
+
+inline ets::Result<std::string> cipherTransform(
+    bool encrypt, const std::string& algo,
+    const std::string& key, const std::string& iv,
+    const std::string& data, const std::string& aad, const std::string& tag) {
+    const EVP_CIPHER* cipher = resolveCipher(algo);
+    if (!cipher) return ets::Result<std::string>::failure("Unknown cipher: " + algo);
+    const bool isGcm = algo.ends_with("-gcm");
+    if (static_cast<int>(key.size()) != ::EVP_CIPHER_key_length(cipher)) {
+        return ets::Result<std::string>::failure("Invalid key length");
+    }
+    if (!isGcm && static_cast<int>(iv.size()) != ::EVP_CIPHER_iv_length(cipher)) {
+        return ets::Result<std::string>::failure("Invalid IV length");
+    }
+
+    struct CtxGuard {
+        EVP_CIPHER_CTX* ctx;
+        ~CtxGuard() { if (ctx) ::EVP_CIPHER_CTX_free(ctx); }
+    } guard{::EVP_CIPHER_CTX_new()};
+    if (!guard.ctx) return ets::Result<std::string>::failure("EVP_CIPHER_CTX_new failed");
+
+    const auto initFn = encrypt ? ::EVP_EncryptInit_ex : ::EVP_DecryptInit_ex;
+    const auto updateFn = encrypt ? ::EVP_EncryptUpdate : ::EVP_DecryptUpdate;
+    const auto finalFn = encrypt ? ::EVP_EncryptFinal_ex : ::EVP_DecryptFinal_ex;
+
+    if (initFn(guard.ctx, cipher, nullptr, nullptr, nullptr) != 1) {
+        return ets::Result<std::string>::failure("Cipher init failed");
+    }
+    if (isGcm && ::EVP_CIPHER_CTX_ctrl(guard.ctx, EVP_CTRL_GCM_SET_IVLEN, static_cast<int>(iv.size()), nullptr) != 1) {
+        return ets::Result<std::string>::failure("Invalid GCM IV length");
+    }
+    if (initFn(guard.ctx, nullptr, nullptr,
+               reinterpret_cast<const unsigned char*>(key.data()),
+               reinterpret_cast<const unsigned char*>(iv.data())) != 1) {
+        return ets::Result<std::string>::failure("Cipher key/iv setup failed");
+    }
+    int len = 0;
+    if (isGcm && !aad.empty()) {
+        if (updateFn(guard.ctx, nullptr, &len,
+                     reinterpret_cast<const unsigned char*>(aad.data()),
+                     static_cast<int>(aad.size())) != 1) {
+            return ets::Result<std::string>::failure("Cipher AAD failed");
+        }
+    }
+
+    std::string out(data.size() + static_cast<std::size_t>(::EVP_CIPHER_block_size(cipher)) + (isGcm && encrypt ? 16 : 0), '\0');
+    int outLen = 0;
+    if (!data.empty()) {
+        if (updateFn(guard.ctx, reinterpret_cast<unsigned char*>(out.data()), &len,
+                     reinterpret_cast<const unsigned char*>(data.data()),
+                     static_cast<int>(data.size())) != 1) {
+            return ets::Result<std::string>::failure("Cipher update failed");
+        }
+        outLen = len;
+    }
+    if (isGcm && !encrypt) {
+        if (tag.empty() || ::EVP_CIPHER_CTX_ctrl(guard.ctx, EVP_CTRL_GCM_SET_TAG, static_cast<int>(tag.size()),
+                                                  const_cast<char*>(tag.data())) != 1) {
+            return ets::Result<std::string>::failure("Invalid GCM auth tag");
+        }
+    }
+    int finalLen = 0;
+    if (finalFn(guard.ctx, reinterpret_cast<unsigned char*>(out.data()) + outLen, &finalLen) != 1) {
+        return ets::Result<std::string>::failure("Unsupported state or unable to authenticate data");
+    }
+    outLen += finalLen;
+    if (isGcm && encrypt) {
+        if (::EVP_CIPHER_CTX_ctrl(guard.ctx, EVP_CTRL_GCM_GET_TAG, 16,
+                                  reinterpret_cast<unsigned char*>(out.data()) + outLen) != 1) {
+            return ets::Result<std::string>::failure("GCM get tag failed");
+        }
+        outLen += 16;
+    }
+    out.resize(static_cast<std::size_t>(outLen));
+    return ets::Result<std::string>::success(std::move(out));
+}
+
+#else
+
+inline ets::Result<std::string> pbkdf2Sync(const std::string&, const std::string&, double, double, const std::string&) {
+    return ets::Result<std::string>::failure("OpenSSL required for pbkdf2Sync");
+}
+inline ets::Result<std::string> scryptSync(const std::string&, const std::string&, double, double, double, double) {
+    return ets::Result<std::string>::failure("OpenSSL required for scryptSync");
+}
+inline ets::Result<std::string> cipherTransform(bool, const std::string&, const std::string&, const std::string&,
+                                                const std::string&, const std::string&, const std::string&) {
+    return ets::Result<std::string>::failure("OpenSSL required for ciphers");
+}
+
+#endif
+
 }  // namespace ets_node
+

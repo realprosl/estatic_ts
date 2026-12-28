@@ -245,10 +245,25 @@ std::shared_ptr<UserTimer> LibuvEventLoop::startUserTimer(std::function<void()> 
     userTimers_.push_back(timer);
     timer->selfIt = std::prev(userTimers_.end());
     timer->hasSelfIt = true;
+    ++refedUserTimers_;
     // Un intervalo de 0 ms no se repite en libuv: como en Node, el mínimo es 1.
     if (repeat && ms == 0) ms = 1;
     if (uv_timer_start(&timer->handle, onUserTimer, ms, repeat ? ms : 0) != 0) closeUserTimer(timer.get());
     return timer;
+}
+
+void LibuvEventLoop::refUserTimer(UserTimer* timer) noexcept {
+    if (!timer || timer->closing || timer->refed) return;
+    timer->refed = true;
+    ++refedUserTimers_;
+    uv_ref(reinterpret_cast<uv_handle_t*>(&timer->handle));
+}
+
+void LibuvEventLoop::unrefUserTimer(UserTimer* timer) noexcept {
+    if (!timer || timer->closing || !timer->refed) return;
+    timer->refed = false;
+    if (refedUserTimers_ > 0) --refedUserTimers_;
+    uv_unref(reinterpret_cast<uv_handle_t*>(&timer->handle));
 }
 
 void LibuvEventLoop::onUserTimer(uv_timer_t* h) {
@@ -262,6 +277,10 @@ void LibuvEventLoop::onUserTimer(uv_timer_t* h) {
 void LibuvEventLoop::closeUserTimer(UserTimer* timer) noexcept {
     if (timer->closing) return;
     timer->closing = true;
+    if (timer->refed) {
+        timer->refed = false;
+        if (refedUserTimers_ > 0) --refedUserTimers_;
+    }
     if (!timer->hasSelfIt) std::abort();
     auto found = timer->selfIt;
     timer->hasSelfIt = false;
@@ -359,7 +378,7 @@ void LibuvEventLoop::closeUserWatch(UserWatch* watch) noexcept {
 }
 
 void LibuvEventLoop::runTimers() {
-    while ((!userTimers_.empty() || !userWatches_.empty() || !detached_.empty() || !detached_to_reap_.empty()) &&
+    while ((refedUserTimers_ > 0 || !userWatches_.empty() || !detached_.empty() || !detached_to_reap_.empty()) &&
            !stop_.load(std::memory_order_acquire) && !stalled()) {
         blockWhenIdle_ = ready_.empty() && turns_.empty();
         runOne();
@@ -370,7 +389,7 @@ void LibuvEventLoop::runTimers() {
 bool LibuvEventLoop::stalled() {
     if (promiseWaits_ == 0 || externalWake_ || externalJobs_.load() > 0) return false;
     { std::lock_guard lock(postedMutex_); if (!posted_.empty()) return false; }
-    if (!ready_.empty() || !turns_.empty() || !timers_.empty() || !polls_.empty() || !userTimers_.empty() || !userWatches_.empty()) return false;
+    if (!ready_.empty() || !turns_.empty() || !timers_.empty() || !polls_.empty() || refedUserTimers_ > 0 || !userWatches_.empty()) return false;
     if (std::any_of(detached_.begin(), detached_.end(), [](const auto& entry) { return entry.handle.done(); })) return false;
     // Lo demás (procesos, sockets, DNS) son handles o peticiones de libuv; wake_ siempre lo está.
     uv_unref(reinterpret_cast<uv_handle_t*>(&wake_));
@@ -384,7 +403,7 @@ bool LibuvEventLoop::hasPendingWork() {
     { std::lock_guard lock(postedMutex_); if (!posted_.empty()) return true; }
     const bool timers = std::any_of(timers_.begin(), timers_.end(),
         [](const auto& timer) { return !timer->closing; });
-    return timers || !ready_.empty() || !turns_.empty() || !polls_.empty() || !userTimers_.empty() ||
+    return timers || !ready_.empty() || !turns_.empty() || !polls_.empty() || refedUserTimers_ > 0 ||
            !userWatches_.empty() || !detached_.empty() || !detached_to_reap_.empty();
 }
 
@@ -427,7 +446,7 @@ void LibuvEventLoop::runOne() {
     // Si se espera a un resolve, o hay un setTimeout, algo del bucle avisará: se duerme.
     if (turned) {
         // Quien espera puede tener ya lo suyo: si no, volverá a llamar, y entonces tocan temporizadores y E/S.
-    } else if ((promiseWaits_ > 0 || !userTimers_.empty()) && !hasPosted && ready_.empty()) {
+    } else if ((promiseWaits_ > 0 || refedUserTimers_ > 0) && !hasPosted && ready_.empty()) {
         uv_run(&loop_, UV_RUN_ONCE);
     } else if (!blockWhenIdle_ && (hasPosted || !ready_.empty() || (!hasTimers && !hasPolls && !externalWake_))) {
         uv_run(&loop_, UV_RUN_NOWAIT);

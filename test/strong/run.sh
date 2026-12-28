@@ -3,15 +3,26 @@
 # Compila cada proyecto con etsc, lo compila con g++, lo ejecuta y
 # compara el output con el esperado.
 
-set -e
+set -euo pipefail
 
-cd "$(dirname "$0")/../.."
-
-ETS="/root/.hermes/tools/node-26.7.0-linux-x64/bin/etsc"
-GXX="g++ -std=c++20 -O2 -DNDEBUG -pthread -fno-exceptions"
 ROOT_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
-INCLUDE="-I${ROOT_DIR} -I${ROOT_DIR}/runtime"
-RUNTIME_OBJ="${ROOT_DIR}/build/runtime_ets_libuv.o"
+cd "$ROOT_DIR"
+
+if [[ -n "${ETSC:-}" ]]; then
+  ETS="$ETSC"
+elif [[ -n "${ESTATIC_NATIVE_BUILD:-}" ]]; then
+  ETS="$ESTATIC_NATIVE_BUILD"
+elif [[ -x "$ROOT_DIR/build/etsc" ]]; then
+  ETS="$ROOT_DIR/build/etsc"
+elif command -v etsc >/dev/null 2>&1; then
+  ETS="$(command -v etsc)"
+else
+  echo "error: no se encontró etsc (define ETSC o ESTATIC_NATIVE_BUILD)" >&2
+  exit 1
+fi
+
+TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/ets-strong-XXXXXX")"
+trap 'rm -rf "$TMP_DIR"' EXIT
 
 PASS=0
 FAIL=0
@@ -21,36 +32,30 @@ test_strong() {
   local dir="$1"
   local expected="$2"
   echo "--- test/strong/$dir ---"
-  cd "test/strong/$dir" || return 1
-  rm -f main.cpp test_app
-  local actual
+  local out_dir="$TMP_DIR/$dir"
+  mkdir -p "$out_dir"
+  local actual=""
   set +e
-  $ETS main.ts > /tmp/etsc_out.txt 2>&1
+  ESTC_ROOT="$ROOT_DIR" "$ETS" "$ROOT_DIR/test/strong/$dir/main.ts" \
+    --build --no-progress \
+    -o "$out_dir/main.cpp" \
+    --binary "$out_dir/test_app" > "$out_dir/etsc_out.txt" 2>&1
   if [[ $? -ne 0 ]]; then
     echo "etsc failed:"
-    cat /tmp/etsc_out.txt
-    cd - >/dev/null
+    cat "$out_dir/etsc_out.txt"
     FAIL=$((FAIL + 1))
-    return 1
+    set -e
+    return 0
   fi
-  $GXX $INCLUDE main.cpp $RUNTIME_OBJ -luv -o test_app > /tmp/gxx_out.txt 2>&1
+  actual="$("$out_dir/test_app" 2>&1)"
   if [[ $? -ne 0 ]]; then
-    echo "g++ failed:"
-    cat /tmp/gxx_out.txt
-    cd - >/dev/null
+    echo "run failed:"
+    echo "$actual"
     FAIL=$((FAIL + 1))
-    return 1
-  fi
-  actual=$(./test_app 2>&1)
-  if [[ $? -ne 0 ]]; then
-    echo "run failed"
-    cd - >/dev/null
-    FAIL=$((FAIL + 1))
-    return 1
+    set -e
+    return 0
   fi
   set -e
-  rm -f main.cpp test_app
-  cd - >/dev/null
   if [[ "$actual" == "$expected" ]]; then
     echo "PASS: $dir"
     PASS=$((PASS + 1))

@@ -25,25 +25,32 @@ const libraries: NodeLibrary[] = [
   new NodeLibrary("child_process", "estatic:child_process", "estatic:child_process", facade + "child_process"),
   new NodeLibrary("os", "", facade + "os", facade + "os"),
   new NodeLibrary("http", "estatic:http", facade + "http", facade + "http"),
-  new NodeLibrary("url", "", "", facade + "url", exceptionsOnly),
+  new NodeLibrary("url", "estatic:url", "estatic:url", facade + "url"),
   new NodeLibrary("buffer", "", facade + "buffer", facade + "buffer_throws"),
+  new NodeLibrary("timers", "estatic:timers", facade + "timers", facade + "timers"),
   new NodeLibrary("timers/promises", "", facade + "timers_promises", facade + "timers_promises"),
+  new NodeLibrary("perf_hooks", "estatic:perf", facade + "perf_hooks", facade + "perf_hooks"),
+  new NodeLibrary("zlib", "estatic:zlib", "", facade + "zlib", exceptionsOnly),
+  new NodeLibrary("querystring", "", facade + "querystring", facade + "querystring"),
+  new NodeLibrary("stream", "estatic:stream", facade + "stream", facade + "stream"),
+  new NodeLibrary("stream/web", "estatic:stream", facade + "stream_web", facade + "stream_web"),
+  new NodeLibrary("stream/promises", "", facade + "stream_promises", facade + "stream_promises"),
+  new NodeLibrary("dns", "estatic:dns", "", facade + "dns", exceptionsOnly),
   new NodeLibrary("dns/promises", "", "", facade + "dns_promises", exceptionsOnly),
+  new NodeLibrary("net", "estatic:net", "", facade + "net", exceptionsOnly),
+  new NodeLibrary("tls", "estatic:tls", "", facade + "tls", exceptionsOnly),
   new NodeLibrary("worker_threads", "estatic:worker_threads", "estatic:worker_threads", "estatic:worker_threads"),
-  new NodeLibrary("events", "", "", facade + "events", exceptionsOnly),
-  new NodeLibrary("crypto", "", "", facade + "crypto", exceptionsOnly),
+  new NodeLibrary("events", "estatic:events", "", facade + "events", exceptionsOnly),
+  new NodeLibrary("crypto", "estatic:crypto", "", facade + "crypto", exceptionsOnly),
   new NodeLibrary("util", "", "", facade + "util", exceptionsOnly),
   new NodeLibrary("assert", "", "", facade + "assert", exceptionsOnly),
   new NodeLibrary("assert/strict", "", "", facade + "assert", exceptionsOnly),
   new NodeLibrary("readline", "", facade + "readline", facade + "readline"),
   new NodeLibrary("readline/promises", "", facade + "readline_promises", facade + "readline_promises"),
-  // Lo hay en Estatic, pero con otra forma: importarlo por el nombre de Node engañaría.
-  new NodeLibrary("dns", "estatic:dns", "", "", "usa node:dns/promises o estatic:dns"),
-  new NodeLibrary("net", "estatic:net", "", "", "estatic:net hace lo mismo con promesas en vez de eventos"),
-  new NodeLibrary("tls", "estatic:tls", "", "", "estatic:tls hace lo mismo con promesas en vez de eventos"),
+  new NodeLibrary("test", "", "", facade + "test", exceptionsOnly),
 ];
 // Los demás módulos de Node: para reconocerlos aunque se importen sin "node:".
-const others: string[] = ["async_hooks","cluster","console","constants","dgram","diagnostics_channel","domain","http2","https","inspector","module","path/win32","perf_hooks","punycode","querystring","repl","stream","stream/promises","stream/web","string_decoder","timers","tty","util/types","v8","vm","wasi","zlib"];
+const others: string[] = ["async_hooks","cluster","console","constants","dgram","diagnostics_channel","domain","http2","https","inspector","module","path/win32","punycode","repl","string_decoder","tty","util/types","v8","vm","wasi"];
 
 function plainName(specifier: string): string { return specifier.startsWith("node:") ? specifier.slice(5, specifier.length) : specifier; }
 // ¿Es un módulo de Node? "node:fs" y "fs"; "./fs" y "estatic:fs", no.
@@ -132,9 +139,17 @@ class NodeAdapter {
     return false;
   }
   uses(name: string): boolean {
+    const genericPrefix: string = name + "<";
     for (let id: number = 0; id < this.count; id = id + 1) {
       const n: rc<AstNode> = this.node(id); if (n.kind == NodeKind.IdentifierExpression && n.get(AttributeKind.Name) == name) return true;
-      if ((n.kind == NodeKind.NewExpression && n.get(AttributeKind.ClassName) == name) || (n.kind == NodeKind.CallExpression && n.get(AttributeKind.Callee) == name)) return true;
+      if (n.kind == NodeKind.NewExpression) {
+        const cls: string = n.get(AttributeKind.ClassName);
+        if (cls == name || cls.startsWith(genericPrefix)) return true;
+      }
+      if (n.kind == NodeKind.CallExpression) {
+        const callee: string = n.get(AttributeKind.Callee);
+        if (callee == name || callee.startsWith(genericPrefix)) return true;
+      }
       for (const attribute of n.attributes) if (typeAttributes.includes(attribute.name) && mentions(attribute.value, name)) return true;
     }
     return false;
@@ -416,7 +431,13 @@ class NodeAdapter {
     }
   }
   opens(id: number): boolean { const n: rc<AstNode> = this.node(id); return n.get(AttributeKind.Callee) == "createInterface" || (n.kind == NodeKind.MemberCallExpression && n.get(AttributeKind.Method) == "createInterface"); }
-  // Las globales que en Node no se importan.
+  // Las globales que en Node no se importan: viven en estatic:* (o su fachada con excepciones)
+  // y solo se inyectan cuando el módulo las usa sin declararlas.
+  injectUsed(specifier: string, names: string[]): void {
+    let imported: string[] = [];
+    for (const name of names) if (this.uses(name) && !this.declares(name)) imported.push(name);
+    if (imported.length > 0) this.inject(specifier, imported, imported, "named");
+  }
   globals(exceptions: boolean): void {
     if (this.uses("JSON") && !this.declares("JSON")) {
       this.json(); if (exceptions) this.inject(facade + "json", ["JSON"], ["JSON"], "named"); else this.inject("estatic:json", ["default"], ["JSON"], "default");
@@ -424,8 +445,20 @@ class NodeAdapter {
     if (this.uses("process") && !this.declares("process")) { this.processNames.push("process"); this.inject("node:process", ["*"], ["process"], "namespace"); }
     // Date.now() suelto sigue siendo el del runtime; new Date(…) y Date como tipo son la clase de estatic:date.
     if (this.usesDate() && !this.declares("Date")) this.inject("estatic:date", ["default"], ["Date"], "default");
-    if (exceptions) for (const name of ["URL", "URLSearchParams"]) if (this.uses(name) && !this.declares(name)) this.inject("node:url", [name], [name], "named");
-    if (exceptions && this.uses("fetch") && !this.declares("fetch")) this.inject(facade + "fetch", ["fetch"], ["fetch"], "named");
+    this.injectUsed("estatic:timers", ["clearTimeout", "clearInterval", "setImmediate", "clearImmediate", "queueMicrotask"]);
+    this.injectUsed("estatic:async", ["AbortController", "AbortSignal"]);
+    this.injectUsed("estatic:perf", ["performance"]);
+    this.injectUsed("estatic:events", ["Event", "CustomEvent", "EventTarget"]);
+    this.injectUsed("estatic:stream", ["ReadableStream", "WritableStream", "TransformStream"]);
+    this.injectUsed(exceptions ? "node:url" : "estatic:url", ["URL", "URLSearchParams", "encodeURI", "decodeURI", "encodeURIComponent", "decodeURIComponent"]);
+    this.injectUsed(exceptions ? facade + "encoding" : "estatic:encoding", ["TextEncoder", "TextDecoder", "atob", "btoa"]);
+    if (exceptions) {
+      this.injectUsed(facade + "fetch", ["fetch", "Headers", "Request", "Response", "Blob", "FormData"]);
+      this.injectUsed(facade + "websocket", ["WebSocket"]);
+      this.injectUsed(facade + "crypto", ["crypto"]);
+    } else {
+      this.injectUsed("estatic:fetch", ["Headers", "Request", "Response", "Blob", "FormData"]);
+    }
     if (this.uses("structuredClone") && !this.declares("structuredClone")) this.inject(facade + "clone", ["structuredClone"], ["structuredClone"], "named");
     if (this.uses("Buffer") && !this.declares("Buffer")) this.inject("node:buffer", ["Buffer"], ["Buffer"], "named");
   }

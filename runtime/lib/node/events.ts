@@ -115,3 +115,11 @@ export class EventEmitter {
   emit<A, B, C>(event: string, a: A, b: B, c: C): boolean { const runs: rc<__RunList> | undefined = this.__take(event); if (runs === undefined) { if (event == "error") throw failure(nativeUnhandled<A>(a)); return false; } nativeEmit3<A, B, C>(event, runs.list, a, b, c); return true; }
   emit<A, B, C, D>(event: string, a: A, b: B, c: C, d: D): boolean { const runs: rc<__RunList> | undefined = this.__take(event); if (runs === undefined) { if (event == "error") throw failure(nativeUnhandled<A>(a)); return false; } nativeEmit4<A, B, C, D>(event, runs.list, a, b, c, d); return true; }
 }
+
+/** Espera a que `emitter` emita `event` una vez (útil con async/await). */
+export function once<T>(emitter: EventEmitter, event: string): Promise<T[]> {
+  return new Promise<T[]>((resolve) => {
+    emitter.once(event, (value: T): void => { resolve([value]); });
+  });
+}
+

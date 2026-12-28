@@ -6,7 +6,7 @@ import {ModuleLoader,LoaderOptions,PathAlias,ModuleGraph,setSourceOverride} from
 import {analyzeProject,formatModuleInterface} from "../checker/index";
 import { lowerProject, lostWrites, autoRef, shakeIr, explainCopies, CopyNote, IrProject, IrIssue, IrSource, formatIr } from "../ir/index";
 import { generateCppFromIr, generateCppWithLibraries, IrCppResult, parseIrProject, formatCppResult } from "../backend/cpp/index";
-import {parseConfig,configStrings} from "./config";
+import {parseConfig,configStrings,parseJsonLoose} from "./config";
 import {updateCommand} from "./update";
 import {formatCommand} from "./format";
 import {initializeLibrary} from "./library";
@@ -565,6 +565,51 @@ function main():void{
  for(const path of configStrings(jsonObjectGet(config,"moduleRoots")))options.roots.push(pathAt(base,path));const aliases=jsonObjectGet(config,"aliases");for(const name of objectKeys(aliases))options.aliases.push(new PathAlias(name,pathAt(base,jsonAsString(jsonObjectGet(aliases,name)))));
  // #192: alias de las librerías de `dependencies`, sus linkFlags y paths de tsconfig.json.
  if(configPath!=""){for(const alias of dependencyAliases(config,base,options.aliases))options.aliases.push(alias);for(const flag of dependencyLinkFlags(config,base))links.push(flag);syncTsconfig(base,config);libraryRoots=dependencyRoots(config,base);}
+ // Cargar compilerOptions.baseUrl y compilerOptions.paths de tsconfig.json (si existe) sin pisar alias explícitos.
+ {
+  let tsconfigDir: string = "";
+  if (configPath != "") {
+   if (exists(pathAt(base, "tsconfig.json"))) tsconfigDir = base;
+  } else if (entry != "") {
+   let dir: string = normalizePath(parent(entry));
+   for (let depth: number = 0; depth < 6; depth = depth + 1) {
+    if (exists(pathAt(dir, "tsconfig.json"))) { tsconfigDir = dir; break; }
+    const up: string = normalizePath(parent(dir));
+    if (up == dir || up == ".") break;
+    dir = up;
+   }
+   if (tsconfigDir == "" && exists("tsconfig.json")) tsconfigDir = ".";
+  }
+  const tsconfigFile: string = tsconfigDir != "" ? pathAt(tsconfigDir, "tsconfig.json") : "";
+  if (tsconfigFile != "" && exists(tsconfigFile)) {
+   const tsconfig: JsonValue = parseJsonLoose(readText(tsconfigFile));
+   const co: JsonValue = jsonObjectGet(tsconfig, "compilerOptions");
+   if (jsonIsObject(co)) {
+    const baseUrl: string = jsonAsString(jsonObjectGet(co, "baseUrl"));
+    const resolveBase: string = baseUrl != "" ? pathAt(tsconfigDir, baseUrl) : tsconfigDir;
+    if (baseUrl != "" && !options.roots.includes(resolveBase)) options.roots.push(resolveBase);
+    const paths: JsonValue = jsonObjectGet(co, "paths");
+    if (jsonIsObject(paths)) {
+     for (const pattern of objectKeys(paths)) {
+      if (pattern == "*" || pattern.startsWith("estatic:") || pattern.startsWith("node:")) continue;
+      const targets: string[] = configStrings(jsonObjectGet(paths, pattern));
+      if (targets.length == 0) continue;
+      const first: string = targets[0];
+      let aliasName: string = pattern;
+      let targetPath: string = first;
+      if (pattern.endsWith("/*")) {
+       aliasName = pattern.slice(0, pattern.length - 2);
+       if (targetPath.endsWith("/*")) targetPath = targetPath.slice(0, targetPath.length - 2);
+      }
+      if (aliasName == "" || aliasName.includes("*") || targetPath.includes("*")) continue;
+      let already: boolean = false;
+      for (const existing of options.aliases) if (existing.name == aliasName && existing.scope == "") { already = true; break; }
+      if (!already) options.aliases.push(new PathAlias(aliasName, pathAt(resolveBase, targetPath)));
+     }
+    }
+   }
+  }
+ }
  // #533: cada dependencia conserva el modo de su propio estatic.config.json.
  if(modeOn(jsonObjectGet(config,"compiler"),"exceptions"))options.exceptions=true;
  if(modeOn(jsonObjectGet(config,"compiler"),"refObjects"))options.refObjects=true;if(inheritanceOn(jsonObjectGet(config,"compiler")))options.inheritance=true;if(modeOn(jsonObjectGet(config,"compiler"),"any"))options.anyValues=true;if(modeOn(jsonObjectGet(config,"compiler"),"unknown"))options.unknownValues=true;

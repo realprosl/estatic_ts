@@ -1,18 +1,15 @@
 // V30.52: App que usa generadores de codigo cross-module.
 
-import { genStaticVars, genForLoop, genCInclude } from "./generators.ts";
+import { emitCpp, genForLoop } from "./generators.ts";
 
-// Llamamos a los generadores. Cada uno emite codigo en compile-time.
-// Las funciones @cppgen/@etsgen se filtran (V30.43) y no se emiten.
-
-// 1) Genera 3 variables static int en C++.
-genStaticVars();
+// 1) Genera variables C++ estáticas.
+emitCpp("static int counter = 0; (void)counter;");
 
 // 2) Genera un for que imprime 0..2.
 genForLoop(3);
 
-// 3) Genera un include + printf.
-genCInclude();
+// 3) Emite una salida C++ directa con puts.
+emitCpp("std::puts(\"hello from cppgen\");");
 
-// 4) Verificacion: despues de los generadores, podemos usar las vars.
+// 4) Verificación final.
 print("done");

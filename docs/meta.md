@@ -1,0 +1,163 @@
+# Metaprogramación en compilación (`estatic:meta`)
+
+`estatic:meta` ofrece introspección **100 % en tiempo de compilación** sin reflexión en ejecución ni metadatos adicionales en el binario final: cada llamada se sustituye por constantes literales o código desenrollado antes de generar C++.
+
+```ts
+import {
+  nameof,
+  typeName,
+  funcInfo,
+  paramNames,
+  currentFunction,
+  currentParams,
+  callerName,
+  callerLine,
+  argText,
+  fieldNames,
+  forEachField,
+  FuncInfo,
+  ParamInfo,
+} from "estatic:meta";
+```
+
+## Principios
+
+- **Solo por import**: nada de `estatic:meta` es global.
+- **Sin coste en ejecución**: el compilador pliega las llamadas a constantes o desenrolla `forEachField` directamente en IR.
+- **Errores en compilación**: si una información no se conoce estáticamente, se informa un error `META_*` (nunca una cadena vacía silenciosa).
+- **Nombres fuente**: se devuelven los nombres escritos en el código fuente, no nombres mangled de C++.
+
+## 1. `nameof` (y alias `fn.name`)
+
+Devuelve el nombre fuente de una variable, función, campo (solo el último segmento) o tipo. El argumento **no se evalúa ni se mueve**.
+
+```ts
+class User {
+  email: string;
+  constructor(email: string) { this.email = email; }
+}
+function sumar(a: number, b: number): number { return a + b; }
+
+const total = sumar(1, 2);
+const u = new User("a@b.com");
+
+print(nameof(total));   // total
+print(nameof(sumar));   // sumar
+print(sumar.name);      // sumar (alias estilo TypeScript)
+print(nameof(u.email)); // email
+print(nameof<User>());  // User
+```
+
+Expresiones arbitrarias como `nameof(1 + 2)` o `nameof(sumar(1, 2))` producen `META_NAMEOF_INVALID`.
+
+## 2. `typeName`
+
+Devuelve el nombre legible del tipo de una expresión o de un parámetro de tipo. Dentro de funciones genéricas se resuelve para cada instanciación concreta.
+
+```ts
+const xs: number[] = [1, 2];
+print(typeName(xs)); // number[]
+
+function describe<T>(value: T): string {
+  return typeName<T>();
+}
+print(describe("hola")); // string
+print(describe(42));     // number
+```
+
+## 3. `funcInfo` y `paramNames`
+
+Inspeccionan la firma estática de una función, método (`Clase.prototype.metodo`), método estático (`Clase.metodo`) o constructor (`Clase.constructor`):
+
+```ts
+function crear(name: string, age: number = 0): User {
+  return new User(name);
+}
+
+const info: FuncInfo = funcInfo(crear);
+print(info.name);                 // crear
+print(info.returnType);           // User
+print(info.params[1].hasDefault); // true
+print(paramNames(crear));         // [ 'name', 'age' ]
+
+print(paramNames(Repo.prototype.save));
+print(paramNames(User.constructor));
+```
+
+Para funciones sobrecargadas, indica la firma deseada como argumento de tipo:
+
+```ts
+const info = funcInfo<(a: string) => void>(sobrecargada);
+```
+
+Pasar un parámetro o valor dinámico produce `META_FUNCTION_NOT_STATIC`; omitir la firma en una sobrecarga produce `META_AMBIGUOUS_OVERLOAD`.
+
+## 4. Contexto actual: `currentFunction` y `currentParams`
+
+```ts
+function login(user: string, retries: number): void {
+  print(currentFunction()); // login
+  print(currentParams());   // [ 'user', 'retries' ]
+}
+```
+
+Dentro de una arrow asignada a una variable (`const f = () => currentFunction()`), devuelve el nombre de la variable (`"f"`). Dentro de una arrow anónima, devuelve el nombre de la función con nombre que la contiene (o `"<module>"` en el ámbito raíz).
+
+## 5. Punto de llamada: `callerName`, `callerLine` y `argText`
+
+Usados como **valor por defecto de un parámetro**, se evalúan en cada punto de llamada:
+
+```ts
+function log(msg: string, from: string = callerName(), line: number = callerLine()): void {
+  print(`${from}:${line} ${msg}`);
+}
+
+function check(cond: boolean, text: string = argText(cond)): void {
+  if (!cond) print("fallo: " + text);
+}
+
+const x = -1;
+check(x > 0); // fallo: x > 0
+```
+
+Usarlos fuera de un valor por defecto produce `META_CALLER_DEFAULT_ONLY` o `META_ARGTEXT_INVALID`.
+
+## 6. Campos de clases e interfaces: `fieldNames` y `forEachField`
+
+```ts
+class Point {
+  x: number;
+  y: number;
+  private secret: number = 9;
+  constructor(x: number, y: number) { this.x = x; this.y = y; }
+}
+
+print(fieldNames<Point>()); // [ 'x', 'y' ] (desde fuera solo campos públicos)
+
+const p = new Point(1, 2);
+forEachField(p, (name, value) => print(`${name}=${value}`)); // x=1  y=2
+```
+
+- `forEachField` se **desenrolla al compilar**: el checker tipa una copia del cuerpo por cada campo con el **tipo real** de `value` (soporta campos heterogéneos de distintos tipos).
+- Respeta la visibilidad (`public` / `protected` / `private`) según el punto de llamada.
+- `value` se lee sin mover el objeto ni sus campos.
+
+## 7. Integración con `comptime` y `@etsgen`
+
+Todos los intrínsecos están soportados en el evaluador `comptime` y en generadores `@etsgen`:
+
+```ts
+const aridad: number = comptime((): number => paramNames(sumar).length); // 2
+```
+
+## Diagnósticos `META_*`
+
+| Código | Cuándo se produce |
+| --- | --- |
+| `META_NAMEOF_INVALID` | `nameof` recibe una expresión que no es identificador, acceso a campo ni tipo |
+| `META_TYPE_REQUIRED` | Falta el argumento de tipo `<T>` (o expresión) en `nameof`, `typeName` o `fieldNames` |
+| `META_FUNCTION_NOT_STATIC` | `funcInfo`/`paramNames` recibe un parámetro, variable dinámica o expresión no estática |
+| `META_AMBIGUOUS_OVERLOAD` | `funcInfo`/`paramNames` sobre una función sobrecargada sin `<Firma>` única |
+| `META_CALLER_DEFAULT_ONLY` | `callerName()` o `callerLine()` usado fuera de un valor por defecto de parámetro |
+| `META_ARGTEXT_INVALID` | `argText(...)` fuera de un valor por defecto o sin nombrar otro parámetro de la función |
+| `META_FIELD_TARGET_INVALID` | `fieldNames<T>()` o `forEachField(...)` sobre un tipo que no es clase/interfaz o sin arrow literal |

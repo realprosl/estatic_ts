@@ -20,3 +20,19 @@ export interface NativeDiagnostic {
   /** Compatibility aliases for span.start. */
   offset: number; line: number; column: number;
 }
+export interface LspPosition { line: number; character: number; }
+export interface LspRange { start: LspPosition; end: LspPosition; }
+export interface LspRelatedInformation { file: string; range: LspRange; message: string; }
+export interface LspCodeSuggestion { file: string; range: LspRange; replacement: string; message: string; }
+export interface LspDiagnostic {
+  code: string;
+  severity: 'error'|'warning';
+  message: string;
+  primaryLabel?: string;
+  range: LspRange;
+  help: string[];
+  notes: string[];
+  related: LspRelatedInformation[];
+  suggestions: LspCodeSuggestion[];
+  explain: string;
+}

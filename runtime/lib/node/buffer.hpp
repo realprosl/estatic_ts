@@ -181,4 +181,58 @@ template <typename Bytes> requires std::is_same_v<std::remove_reference_t<Bytes>
     return count;
 }
 
+inline double readFloat(const std::string& bytes, double from, double count, double offset, bool bigEndian) {
+    checkOffset(offset, 4, count);
+    const std::size_t off = static_cast<std::size_t>(from + offset);
+    std::uint8_t raw[4];
+    for (std::size_t k = 0; k < 4; ++k) raw[k] = static_cast<std::uint8_t>(bytes[off + (bigEndian ? 3 - k : k)]);
+    float val = 0.0f;
+    std::memcpy(&val, raw, 4);
+    return static_cast<double>(val);
+}
+
+inline double readDouble(const std::string& bytes, double from, double count, double offset, bool bigEndian) {
+    checkOffset(offset, 8, count);
+    const std::size_t off = static_cast<std::size_t>(from + offset);
+    std::uint8_t raw[8];
+    for (std::size_t k = 0; k < 8; ++k) raw[k] = static_cast<std::uint8_t>(bytes[off + (bigEndian ? 7 - k : k)]);
+    double val = 0.0;
+    std::memcpy(&val, raw, 8);
+    return val;
+}
+
+template <typename Bytes> requires std::is_same_v<std::remove_reference_t<Bytes>, std::string> double writeFloat(Bytes&& bytes, double from, double count, double value, double offset, bool bigEndian) {
+    checkOffset(offset, 4, count);
+    const std::size_t off = static_cast<std::size_t>(from + offset);
+    const float f = static_cast<float>(value);
+    std::uint8_t raw[4];
+    std::memcpy(raw, &f, 4);
+    for (std::size_t k = 0; k < 4; ++k) bytes[off + (bigEndian ? 3 - k : k)] = static_cast<char>(raw[k]);
+    return offset + 4;
+}
+
+template <typename Bytes> requires std::is_same_v<std::remove_reference_t<Bytes>, std::string> double writeDouble(Bytes&& bytes, double from, double count, double value, double offset, bool bigEndian) {
+    checkOffset(offset, 8, count);
+    const std::size_t off = static_cast<std::size_t>(from + offset);
+    std::uint8_t raw[8];
+    std::memcpy(raw, &value, 8);
+    for (std::size_t k = 0; k < 8; ++k) bytes[off + (bigEndian ? 7 - k : k)] = static_cast<char>(raw[k]);
+    return offset + 8;
+}
+
+template <typename Bytes> requires std::is_same_v<std::remove_reference_t<Bytes>, std::string> void fillRange(Bytes&& bytes, double from, double count, const std::string& pattern, double offset, double end) {
+    const double sRel = clampIndex(offset, count), eRel = clampIndex(end, count);
+    if (eRel <= sRel) return;
+    const std::size_t s = static_cast<std::size_t>(from + sRel), e = static_cast<std::size_t>(from + eRel);
+    if (pattern.empty()) {
+        std::memset(bytes.data() + s, 0, e - s);
+        return;
+    }
+    const std::size_t pLen = pattern.size();
+    for (std::size_t at = s; at < e; ++at) {
+        bytes[at] = pattern[(at - s) % pLen];
+    }
+}
+
 }  // namespace ets_node
+
