@@ -3,7 +3,7 @@
 export function joinStrings(parts: string[], sep: string): string {
   let result: string = "";
   let i: number = 0;
-  let len: number = length(parts);
+  let len: number = parts.length;
   while (i < len) {
     if (i > 0) {
       result = result + sep;
@@ -17,7 +17,7 @@ export function joinStrings(parts: string[], sep: string): string {
 export function sum(numbers: number[]): number {
   let total: number = 0;
   let i: number = 0;
-  let len: number = length(numbers);
+  let len: number = numbers.length;
   while (i < len) {
     total = total + numbers[i];
     i = i + 1;
@@ -28,7 +28,7 @@ export function sum(numbers: number[]): number {
 export function countWhere(numbers: number[], threshold: number): number {
   let count: number = 0;
   let i: number = 0;
-  let len: number = length(numbers);
+  let len: number = numbers.length;
   while (i < len) {
     if (numbers[i] > threshold) {
       count = count + 1;

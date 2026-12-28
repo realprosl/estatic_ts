@@ -28,3 +28,17 @@ export function assertDiagnostic(d: any): asserts d is NativeDiagnostic {
     assert.deepEqual([d.generated.offset,d.generated.line,d.generated.column],[d.generated.span.start.offset,d.generated.span.start.line,d.generated.span.start.column]);
   }
 }
+
+// #451: Ningún diagnóstico de usuario debe filtrar nombres internos del AST, del IR ni ids internos.
+const INTERNAL_LEAK_PATTERNS: RegExp[] = [
+  /\b[A-Z][a-zA-Z]+(?:Statement|Expression|Declaration|Clause)\b/,
+  /\bIR_[A-Z0-9_]+\b/,
+  /(?:^|\s)#\d{2,}\b/,
+];
+
+export function assertNoInternalNames(message: string): void {
+  const headline = message.split("\n")[0] ?? message;
+  for (const pattern of INTERNAL_LEAK_PATTERNS) {
+    assert.doesNotMatch(headline, pattern, `El diagnóstico filtra un nombre interno: ${headline}`);
+  }
+}

@@ -46,16 +46,16 @@
     "mensaje": "Falta ';' o un salto de línea al final de la sentencia: se encontró {encontrado}",
     "explicacion": "Dos sentencias seguidas en la misma línea deben separarse con ';'."
   },
-  "E1004": { "mensaje": "Se esperaba una expresión y se encontró {encontrado}" },
-  "E1005": { "mensaje": "Se esperaba un tipo y se encontró {encontrado}" },
-  "E1006": { "mensaje": "No se esperaba {encontrado} aquí" },
+  "E1004": { "mensaje": "Se esperaba una expresión y se encontró {encontrado}", "explicacion": "En esta posición hace falta un valor o expresión válida (un literal, variable, llamada o expresión entre paréntesis)." },
+  "E1005": { "mensaje": "Se esperaba un tipo y se encontró {encontrado}", "explicacion": "Después de ':' o 'as' hace falta una anotación de tipo válida (por ejemplo number, string, T[] o una interfaz/clase)." },
+  "E1006": { "mensaje": "No se esperaba {encontrado} aquí", "explicacion": "El token no encaja en la estructura actual. Revisa si sobra un símbolo o falta cerrar un bloque o paréntesis anterior." },
   "E1006/bloque": { "mensaje": "No se esperaba {encontrado} dentro del bloque" },
   "E1006/switch": { "mensaje": "No se esperaba {encontrado} en el switch", "ayuda": "cada rama del switch empieza con 'case valor:' o 'default:'" },
   "E1007": {
     "mensaje": "El lado izquierdo de una asignación debe ser una variable, un campo o un índice",
     "explicacion": "Solo se puede asignar a algo con nombre: x = 1, obj.campo = 1 o lista[0] = 1."
   },
-  "E1008": { "mensaje": "Solo se pueden llamar funciones por su nombre (f(...), obj.metodo(...))" },
+  "E1008": { "mensaje": "Solo se pueden llamar funciones por su nombre (f(...), obj.metodo(...))", "explicacion": "La sintaxis de llamada requiere una función o método direccionable." },
 
   "E2001": {
     "mensaje": "No existe '{nombre}' en este ámbito",
@@ -70,14 +70,37 @@
     "mensaje": "No existe '{nombre}' en este ámbito",
     "ayuda": "¿querías decir '{sugerencia}'?"
   },
-  "E2002": { "mensaje": "El nombre '{nombre}' no está disponible como {espacio}" },
+  "E2002": {
+    "mensaje": "El nombre '{nombre}' no está disponible como {espacio}",
+    "explicacion": "En TypeScript y Estatic los tipos (interfaces, type aliases, import type) y los valores (variables, funciones) viven en espacios distintos. Un tipo no se puede usar como valor en tiempo de ejecución."
+  },
+  "E2003": {
+    "mensaje": "Declaración duplicada '{nombre}'",
+    "ayuda": "renombra una de las dos declaraciones o elimina la duplicada",
+    "explicacion": "Ya existe otro símbolo con el mismo nombre en este mismo ámbito o módulo."
+  },
+  "E2004": {
+    "mensaje": "El miembro '{nombre}' no está disponible como {espacio}",
+    "explicacion": "El símbolo importado o consultado existe solo como tipo o es privado y no puede usarse en este contexto."
+  },
+  "E2005": {
+    "mensaje": "El módulo {modulo}no exporta '{nombre}'",
+    "ayuda": "exporta '{nombre}' en el módulo origen o comprueba el nombre importado",
+    "explicacion": "Solo se pueden importar símbolos marcados con 'export' en el módulo destino."
+  },
+  "E2006": {
+    "mensaje": "Un namespace requiere acceder a un miembro estático (ns.miembro)",
+    "ayuda": "accede a un miembro concreto del namespace en lugar de usarlo como valor",
+    "explicacion": "Un import de namespace (`import * as ns`) se resuelve en compilación y no existe como objeto dinámico en tiempo de ejecución."
+  },
   "E2101": {
     "mensaje": "No se encuentra el módulo '{modulo}'",
-    "ayuda": "la ruta es relativa a este fichero; comprueba el nombre (si no lleva extensión, se prueban .ts y .ets)"
+    "ayuda": "la ruta es relativa a este fichero; comprueba el nombre (si no lleva extensión, se prueban .ts y .ets)",
+    "explicacion": "El cargador no encontró ningún fichero .ts/.ets (ni index.ts) en la ruta indicada ni en las raíces/alias configurados."
   },
   "E2101/raiz": {
     "mensaje": "No se encuentra el módulo '{modulo}'",
-    "ayuda": "los imports sin './' se buscan en las raíces y alias de estatic.config.json"
+    "ayuda": "los imports sin './' se buscan en las raíces y alias de estatic.config.json o tsconfig.json"
   },
 
   "E2101/node": {
@@ -86,12 +109,18 @@
   },
   "E2112": {
     "mensaje": "Estatic no tiene el módulo de Node '{modulo}'",
-    "explicacion": "Con --node-imports, los módulos de Node que tienen equivalente se importan con su nombre: fs, fs/promises, path, process, child_process, os, http, url, buffer, timers/promises, dns/promises y worker_threads. Los que lanzan errores necesitan además --exceptions para comportarse como en Node."
+    "explicacion": "Con --node-imports se admiten los módulos estándar de Node sin dependencias externas: fs, fs/promises, path, process, child_process, os, http, net, tls, dns, dns/promises, url, querystring, buffer, crypto, zlib, stream, stream/web, stream/promises, events, util, timers, timers/promises, perf_hooks, readline, readline/promises, assert, assert/strict y test."
   },
   "E2112/alternativa": { "mensaje": "Estatic no tiene el módulo de Node '{modulo}'", "ayuda": "{nota}" },
   "E3001": {
     "mensaje": "Tipos incompatibles: se esperaba '{esperado}' y se encontró '{encontrado}'",
+    "etiqueta": "se esperaba '{esperado}', se encontró '{encontrado}'",
     "explicacion": "El valor no es del tipo que se pide en esta posición (una variable con tipo, un parámetro, un retorno...). Convierte el valor o cambia el tipo declarado."
+  },
+  "E3001/promesa": {
+    "mensaje": "Tipos incompatibles: se esperaba '{esperado}' y se encontró '{encontrado}'",
+    "etiqueta": "esto es una '{encontrado}'; falta 'await'",
+    "explicacion": "Una función async devuelve una Promise<T>. Para obtener el valor T interno debes esperarla con 'await'."
   },
   "E3001/concatenacion": {
     "mensaje": "No se puede concatenar un valor de tipo '{tipo}' con un string",
@@ -131,10 +160,11 @@
   "E3003/readonly": { "mensaje": "No se puede modificar '{nombre}': es inmutable (readonly)" },
   "E3004": {
     "mensaje": "No todas las rutas de la función devuelven un valor",
-    "ayuda": "añade un 'return' de tipo '{tipo}' al final, o cambia el tipo de retorno a 'void' si no debe devolver nada"
+    "ayuda": "añade un 'return' de tipo '{tipo}' al final, o cambia el tipo de retorno a 'void' si no debe devolver nada",
+    "explicacion": "Si una función declara un tipo de retorno distinto de void, todas las ramas de ejecución (if/else, switch) deben terminar en un 'return' o 'throw'."
   },
-  "E3005": { "mensaje": "No se puede modificar un builtin" },
-  "E3006": { "mensaje": "No se puede reasignar un import", "ayuda": "copia el valor a una variable local con 'let' si necesitas cambiarlo" },
+  "E3005": { "mensaje": "No se puede modificar un builtin", "explicacion": "Los símbolos predefinidos del lenguaje son constantes y no pueden reasignarse." },
+  "E3006": { "mensaje": "No se puede reasignar un import", "ayuda": "copia el valor a una variable local con 'let' si necesitas cambiarlo", "explicacion": "Las vinculaciones importadas de otro módulo son de solo lectura." },
   "E3007": {
     "mensaje": "Número de argumentos incorrecto al llamar a '{funcion}': esperados {esperado}, recibidos {recibidos}",
     "nota": "firma: {firma}",
@@ -142,6 +172,7 @@
   },
   "E3008": {
     "mensaje": "Argumento {numero} de '{funcion}' ('{parametro}'): se esperaba '{esperado}' y se encontró '{encontrado}'",
+    "etiqueta": "se esperaba '{esperado}', se encontró '{encontrado}'",
     "nota": "firma: {firma}",
     "explicacion": "El argumento no es del tipo del parámetro. Convierte el valor o cambia el tipo del parámetro."
   },
@@ -156,28 +187,68 @@
     "mensaje": "No se puede deducir el tipo de retorno de '{nombre}': depende de lo que devuelve ella misma",
     "ayuda": "escribe ': Tipo' después de los parámetros"
   },
+  "E3014": {
+    "mensaje": "'new' requiere una clase, pero '{nombre}' no es una clase",
+    "ayuda": "para arrays usa un literal '[]'; para interfaces usa un literal de objeto '{ ... }'",
+    "explicacion": "En Estatic 'new' solo construye clases (o tipos nativos como Map, Set, Uint8Array, Error, Promise). Los arrays se crean con '[]' y las interfaces con literales de objeto."
+  },
+  "E3014/array": {
+    "mensaje": "'new' requiere una clase: los arrays se crean con un literal '[]'",
+    "ayuda": "usa 'const xs: T[] = []' en lugar de 'new Array<T>()'"
+  },
+  "E3015": {
+    "mensaje": "Campo desconocido '{campo}' en '{tipo}'",
+    "nota": "campos de '{tipo}': {campos}",
+    "explicacion": "El literal de objeto contiene una propiedad que no está declarada en la interfaz esperada."
+  },
+  "E3015/sugerencia": {
+    "mensaje": "Campo desconocido '{campo}' en '{tipo}'",
+    "ayuda": "¿querías decir '{sugerencia}'?",
+    "nota": "campos de '{tipo}': {campos}"
+  },
+  "E3016": {
+    "mensaje": "Falta el campo obligatorio '{campo}' en '{tipo}'",
+    "ayuda": "añade '{campo}: ...' al literal de objeto",
+    "explicacion": "Todos los campos no opcionales de una interfaz deben inicializarse al construir un literal de objeto."
+  },
+  "E3020": {
+    "mensaje": "El tipo '{tipo}' no es iterable",
+    "etiqueta": "esto es un '{tipo}'",
+    "nota": "'for…of' necesita un array, un 'Map', un 'Set', un 'string', un TypedArray o un iterador",
+    "explicacion": "Solo se pueden recorrer con 'for…of' colecciones o tipos que implementen [Symbol.iterator]."
+  },
+  "E3020/numero": {
+    "mensaje": "El tipo '{tipo}' no es iterable",
+    "etiqueta": "esto es un '{tipo}'",
+    "nota": "'for…of' necesita un array, un 'Map', un 'Set', un 'string' o un iterador",
+    "ayuda": "para repetir N veces usa un bucle con índice: for (let i = 0; i < N; i++)"
+  },
+  "E3023": {
+    "mensaje": "'{palabra}' solo se puede usar dentro de un bucle",
+    "explicacion": "'continue' exige estar dentro de un bucle (for/while); 'break' exige estar dentro de un bucle o de un switch."
+  },
 
-  "E4001": { "nota": "E4001 · la variable se usa antes de tener un valor en todos los caminos; dale un valor inicial al declararla" },
-  "E4100": { "nota": "E4100 · move(variable) transfiere un valor sin copiarlo: admite owners (ptr<T>, recursos) y variables 'let' o parámetros de tipo string, array, Map, Set o clase" },
-  "E4101": { "nota": "E4101 · los valores con ownership no se copian: transfiérelos con move(x) o préstalos con T& / const T&" },
-  "E4102": { "nota": "E4102 · el valor ya se transfirió con move(); después de un move no se puede volver a usar" },
-  "E4103": { "nota": "E4103 · en algún camino el valor ya se transfirió con move(); asegúrate de no usarlo después en ninguna rama" },
-  "E4104": { "nota": "E4104 · etsc no puede demostrar que esta operación es segura para la memoria; simplifícala (variables locales, sin callbacks opacos)" },
-  "E4203": { "nota": "E4203 · un préstamo (T&, const T&) no puede guardarse en un campo ni devolverse: vive solo mientras dura la llamada" },
-  "E4204": { "nota": "E4204 · un préstamo no puede seguir vivo a través de un await ni dentro de una tarea async; copia el valor o pásalo por valor" },
-  "E4206": { "nota": "E4206 · la misma variable se presta a la vez como mutable y compartida; usa préstamos que no se solapen" },
-  "E4207": { "nota": "E4207 · se accede a la variable mientras está prestada; termina el préstamo antes de volver a usarla" },
-  "E4208": { "nota": "E4208 · solo se presta algo con nombre y del tipo adecuado: para T& hace falta una variable declarada con let; un literal o un temporal guárdalo antes en una variable" },
-  "E4209": { "nota": "E4209 · un closure no puede capturar un préstamo u owner si etsc no puede demostrar que vive lo suficiente" },
-  "E4211": { "mensaje": "Con --ref-objects los objetos ya se comparten: no se usa '{modo}<T>'", "ayuda": "escribe el tipo sin '{modo}': una variable de tipo T ya es una referencia al objeto", "nota": "E4211 · ref<T>, constRef<T>, ptr<T> y move son del modo por valor; las librerías que los usan se llaman igual" },
+  "E4001": { "nota": "E4001 · la variable se usa antes de tener un valor en todos los caminos; dale un valor inicial al declararla", "explicacion": "El análisis de flujo comprobó que existe un camino de ejecución que lee la variable antes de inicializarla. Asígnale un valor inicial al declararla o en todas las ramas previas." },
+  "E4100": { "nota": "E4100 · move(variable) transfiere un valor sin copiarlo: admite owners (ptr<T>, recursos) y variables 'let' o parámetros de tipo string, array, Map, Set o clase", "explicacion": "move(x) solo puede transferir variables con nombre y propiedad directa, no literales, campos prestados ni valores inmutables." },
+  "E4101": { "nota": "E4101 · los valores con ownership no se copian: transfiérelos con move(x) o préstalos con T& / const T&", "explicacion": "Un valor con ownership exclusivo (ptr<T> o recurso del sistema) no puede duplicarse silenciosamente; usa move(x) para transferir propiedad o ref<T>/constRef<T> para prestarlo." },
+  "E4102": { "nota": "E4102 · el valor ya se transfirió con move(); después de un move no se puede volver a usar", "explicacion": "Tras transferir un valor con move(x), la variable original queda vacía y no puede volver a leerse hasta reasignarle un valor nuevo." },
+  "E4103": { "nota": "E4103 · en algún camino el valor ya se transfirió con move(); asegúrate de no usarlo después en ninguna rama", "explicacion": "Al menos una rama condicional movió el valor; no es seguro leerlo tras unir las ramas." },
+  "E4104": { "nota": "E4104 · etsc no puede demostrar que esta operación es segura para la memoria; simplifícala (variables locales, sin callbacks opacos)", "explicacion": "La operación mezcla préstamos o referencias con un callback o expresión cuyo aliasing no puede verificarse estáticamente. Copia los datos necesarios a una variable local antes de llamar al callback." },
+  "E4203": { "nota": "E4203 · un préstamo (T&, const T&) no puede guardarse en un campo ni devolverse: vive solo mientras dura la llamada", "explicacion": "Un préstamo ref<T>/constRef<T> apunta a memoria propiedad de otro ámbito y no puede guardarse en una variable global, un campo ni un retorno. Usa un valor por copia o rc<T>." },
+  "E4204": { "nota": "E4204 · un préstamo no puede seguir vivo a través de un await ni dentro de una tarea async; copia el valor o pásalo por valor", "explicacion": "Una función async puede suspenderse y reanudarse cuando la memoria prestada ya no exista. Pasa los datos por valor o usa rc<T>." },
+  "E4206": { "nota": "E4206 · la misma variable se presta a la vez como mutable y compartida; usa préstamos que no se solapen", "explicacion": "No pueden coexistir un préstamo mutable (ref<T>) y otro préstamo simultáneo sobre la misma variable." },
+  "E4207": { "nota": "E4207 · se accede a la variable mientras está prestada; termina el préstamo antes de volver a usarla", "explicacion": "Mientras exista un préstamo activo sobre una variable, no se puede leer o modificar la variable original de forma conflictiva. Termina de usar la referencia antes de acceder a la fuente." },
+  "E4208": { "nota": "E4208 · solo se presta algo con nombre y del tipo adecuado: para T& hace falta una variable declarada con let; un literal o un temporal guárdalo antes en una variable", "explicacion": "Un préstamo mutable ref<T> requiere una variable modificable declarada con 'let'." },
+  "E4209": { "nota": "E4209 · un closure no puede capturar un préstamo u owner si etsc no puede demostrar que vive lo suficiente", "explicacion": "Los closures que pueden escapar del ámbito actual deben capturar copias o valores compartidos con rc<T>." },
+  "E4211": { "mensaje": "Con --ref-objects los objetos ya se comparten: no se usa '{modo}<T>'", "ayuda": "escribe el tipo sin '{modo}': una variable de tipo T ya es una referencia al objeto", "nota": "E4211 · ref<T>, constRef<T>, ptr<T> y move son del modo por valor; las librerías que los usan se llaman igual", "explicacion": "Con --ref-objects los objetos ya tienen semántica de referencia compartida por defecto, así que no hace falta escribir ref<T>, constRef<T> ni ptr<T>." },
   "E4210": {
     "nota": "E4210 · un closure que sobrevive a la función no puede llevarse 'this' ni un préstamo (ref<T>): apuntaría a algo que puede no existir. Recibe el objeto como argumento, o guarda en una variable lo que necesites",
     "explicacion": "Un closure que sale de la función comparte con ella las variables locales, pero 'this' y los préstamos son de quien llama y pueden desaparecer antes. Si solo necesitas un campo, cópialo antes en una variable: const nombre = this.nombre.\n\nUn closure guardado en un campo del propio objeto apuntaría al objeto con el que se creó, no a sus copias. Declara el campo como (self: ref<C>) => ... y pásale el objeto al llamarlo."
   },
   "E4213": { "mensaje": "'{tipo}' puede ser cualquier cosa: comprueba qué es antes de usarlo", "ayuda": "usa typeof, instanceof, Array.isArray(x), \"campo\" in x, o x as Tipo", "explicacion": "Un unknown (--unknown) guarda cualquier valor, pero no se sabe cuál. Tras if (typeof x === \"string\") es un string; tras Array.isArray(x), una lista; con x as T se comprueba al ejecutar. Para usarlo sin comprobar está any (--any)." },
-  "E4300": { "nota": "E4300 · el valor es de solo lectura (readonly / const T&) y no se puede modificar a través de él" },
-  "E4301": { "nota": "E4301 · un cast no puede cambiar si un valor es préstamo, owner o copia" },
-  "E4401": { "nota": "E4401 · una función exportada no puede usar en su firma un tipo que el módulo no exporta; expórtalo también" },
+  "E4300": { "nota": "E4300 · el valor es de solo lectura (readonly / const T&) y no se puede modificar a través de él", "explicacion": "Las vistas constRef<T> y las colecciones readonly no permiten mutación." },
+  "E4301": { "nota": "E4301 · un cast no puede cambiar si un valor es préstamo, owner o copia", "explicacion": "Un operador 'as' no puede convertir entre ptr<T>, ref<T>, constRef<T> y valores por copia." },
+  "E4401": { "nota": "E4401 · una función exportada no puede usar en su firma un tipo que el módulo no exporta; expórtalo también", "explicacion": "Todo tipo que aparezca en parámetros o retorno de una función exportada debe exportarse también para que los módulos consumidores puedan tiparlo." },
   "E4501": {
     "mensaje": "'{palabra}' necesita el modo con excepciones",
     "ayuda": "compila con --exceptions o pon \"compiler\": { \"exceptions\": true } en estatic.config.json; sin él, devuelve Result<T, Error>",

@@ -7,3 +7,20 @@ export function catalogArg(name: string, value: string): string { return "\n\t" 
 export function catalogVariant(variant: string): string { return catalogArg("_variante", variant); }
 // Token encontrado o esperado, para que el catálogo lo describa en cada idioma.
 export function tokenArg(name: string, kind: string, lexeme: string): string { return catalogArg(name, "tok:" + kind + ":" + lexeme); }
+// Etiqueta en línea junto al subrayado principal (^^^ etiqueta).
+export function primaryLabelArg(label: string): string { return catalogArg("_etiqueta", label); }
+// Ubicación secundaria relacionada (subrayado --- en terminal y `related` en JSON/LSP).
+// Formato con prefijo de longitud para admitir rutas con ':' o cualquier carácter sin escapes:
+//   start:end:fileLen:file<message>
+export function relatedArg(file: string, start: number, end: number, message: string): string {
+  return catalogArg("_relacion", numberToString(start) + ":" + numberToString(end) + ":" + numberToString(file.length) + ":" + file + message);
+}
+// Sugerencia de corrección concreta (vista `+++` en terminal y `suggestions` en JSON/LSP).
+// Formato con prefijos de longitud:
+//   start:end:fileLen:file<repLen>:<replacement><message>
+export function suggestionArg(file: string, start: number, end: number, replacement: string, message: string): string {
+  return catalogArg(
+    "_sugerencia",
+    numberToString(start) + ":" + numberToString(end) + ":" + numberToString(file.length) + ":" + file + numberToString(replacement.length) + ":" + replacement + message
+  );
+}

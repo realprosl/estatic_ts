@@ -14,3 +14,73 @@ class ConfigReader {
 }
 export function parseConfig(source:string):JsonValue{let reader=new ConfigReader(source);return reader.parse();}
 export function configStrings(value:JsonValue):string[]{let values:string[]=[];for(let k:number=0;k<jsonArrayLength(value);k=k+1)values.push(jsonAsString(jsonArrayGet(value,k)));return values;}
+
+// Parsea JSON con comentarios (// y /* */) y comas finales (como tsconfig.json) sin abortar si falla.
+export function parseJsonLoose(source: string): JsonValue {
+  let stripped: string[] = [];
+  let at: number = 0;
+  let inString: boolean = false;
+  while (at < source.length) {
+    const c: string = source.charAt(at);
+    if (inString) {
+      stripped.push(c);
+      if (c == "\\" && at + 1 < source.length) {
+        at = at + 1;
+        stripped.push(source.charAt(at));
+      } else if (c == "\"") {
+        inString = false;
+      }
+      at = at + 1;
+      continue;
+    }
+    if (c == "\"") {
+      inString = true;
+      stripped.push(c);
+      at = at + 1;
+      continue;
+    }
+    if (c == "/" && at + 1 < source.length && source.charAt(at + 1) == "/") {
+      at = at + 2;
+      while (at < source.length && source.charAt(at) != "\n") at = at + 1;
+      continue;
+    }
+    if (c == "/" && at + 1 < source.length && source.charAt(at + 1) == "*") {
+      at = at + 2;
+      while (at + 1 < source.length && !(source.charAt(at) == "*" && source.charAt(at + 1) == "/")) at = at + 1;
+      at = at + 2;
+      continue;
+    }
+    stripped.push(c);
+    at = at + 1;
+  }
+  // Quita comas finales antes de '}' o ']' fuera de cadenas.
+  const text: string = stripped.join("");
+  let clean: string[] = [];
+  inString = false;
+  for (let i: number = 0; i < text.length; i = i + 1) {
+    const c: string = text.charAt(i);
+    if (inString) {
+      clean.push(c);
+      if (c == "\\" && i + 1 < text.length) {
+        i = i + 1;
+        clean.push(text.charAt(i));
+      } else if (c == "\"") {
+        inString = false;
+      }
+      continue;
+    }
+    if (c == "\"") {
+      inString = true;
+      clean.push(c);
+      continue;
+    }
+    if (c == ",") {
+      let next: number = i + 1;
+      while (next < text.length && " \t\r\n".includes(text.charAt(next))) next = next + 1;
+      if (next < text.length && (text.charAt(next) == "}" || text.charAt(next) == "]")) continue;
+    }
+    clean.push(c);
+  }
+  return JSON.parseValue(clean.join(""));
+}
+

@@ -14,6 +14,7 @@
 | [`match-syntax.md`](./match-syntax.md) | `match` |
 | [`comptime.md`](./comptime.md) | Evaluación en compilación |
 | [`etsgen.md`](./etsgen.md) | Generación de código |
+| [`meta.md`](./meta.md) | `estatic:meta`: introspección en compilación |
 | [`native-include-cppgen.md`](./native-include-cppgen.md) | C y C++ desde Estatic |
 | [`dynamic-libraries.md`](./dynamic-libraries.md) | Librerías dinámicas |
 | [`terminal.md`](./terminal.md) | `console` |

@@ -64,9 +64,9 @@ test("sin la opción nada cambia, y el error la menciona", () => {
   rejects("print(process.argv.length);", /process/); assert.doesNotMatch(run([write('import x from "libreria";\nprint(1);'), "--check", "--no-progress"]).stderr, /--node-imports/);
 });
 test("lo que no hay en Estatic se dice por su nombre", () => {
-  rejects('import zlib from "node:zlib";\nconsole.log(1);', /E2112[^]*node:zlib/, ...node); rejects('import vm from "node:vm";\nconsole.log(1);', /E2112[^]*vm/, ...node); rejects('import { createCipheriv } from "node:crypto";\nconsole.log(1);', /no exporta 'createCipheriv'/, ...node); rejects('import { EventEmitter } from "events";\nconsole.log(1);', /E2112[^]*--exceptions/, "--node-imports");
-  rejects('import net from "node:net";\nconsole.log(1);', /E2112[^]*estatic:net/, ...node); rejects('import { fileURLToPath } from "node:url";\nconsole.log(fileURLToPath("file:///a"));', /E2112[^]*--exceptions/, "--node-imports");
-  rejects('import { createReadStream } from "node:fs";\nconsole.log(1);', /'node:fs' no exporta 'createReadStream'/, ...node); rejects('import fs from "node:fs";\nfs.watch("/");', /no exporta 'watch'/, ...node);
+  rejects('import dgram from "node:dgram";\nconsole.log(1);', /E2112[^]*node:dgram/, ...node); rejects('import vm from "node:vm";\nconsole.log(1);', /E2112[^]*vm/, ...node); rejects('import { createSign } from "node:crypto";\nconsole.log(1);', /no exporta 'createSign'/, ...node); rejects('import { EventEmitter } from "events";\nconsole.log(1);', /E2112[^]*--exceptions/, "--node-imports");
+  rejects('import http2 from "node:http2";\nconsole.log(1);', /E2112[^]*node:http2/, ...node); rejects('import zlib from "node:zlib";\nconsole.log(1);', /E2112[^]*--exceptions/, "--node-imports");
+  rejects('import { createReadStream } from "node:fs";\nconsole.log(1);', /'node:fs' no exporta 'createReadStream'/, ...node); rejects('import fs from "node:fs";\nfs.watchFile("/", () => {});', /no exporta 'watchFile'/, ...node);
 });
 test("un Buffer no se confunde con un string", () => {
   rejects('import { readFileSync } from "node:fs";\nconst text: string = readFileSync("/etc/hosts");', /se esperaba 'string' y se encontró 'Buffer'/, ...node);

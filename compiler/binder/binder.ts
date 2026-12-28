@@ -1,4 +1,4 @@
-import { catalogArg, catalogVariant, closestName, diagnosticAt, SourceDiagnostic, quoteSource } from "../diag/index";
+import { catalogArg, catalogVariant, closestName, diagnosticAt, relatedArg, SourceDiagnostic, quoteSource } from "../diag/index";
 import { AttributeKind, EdgeRole, NodeKind, nodeKindName, AstNode, ParserToken } from "../parser/index";
 import { nativeBuiltinNames, nativeBuiltinTypes } from "./builtins";
 import { ModuleGraph } from "../modules/index";
@@ -196,7 +196,19 @@ export class Binder {
     const entry: number = this.exported(dependency, name);
     if (entry >= 0) return entry;
     const local: number = this.local(this.result.files[dependency].scope, name, "any");
-    this.report(module, node, local >= 0 ? "El símbolo '" + name + "' es privado" : "El módulo " + this.libraryName(module, dependency) + "no exporta '" + name + "'"); return -1;
+    if (local >= 0) {
+      const origin: rc<BindingSymbol> = this.result.symbols[local];
+      let rel: string = "";
+      if (origin.module >= 0 && origin.node >= 0) {
+        const originNode: rc<AstNode> = this.graph.modules[origin.module].cached.result.ast.nodes[origin.node];
+        rel = relatedArg(this.graph.modules[origin.module].file, originNode.start.offset, originNode.end.endOffset, "'" + name + "' se declara aquí sin 'export'");
+      }
+      this.report(module, node, "E2004: El símbolo '" + name + "' es privado\nayuda: añade 'export' a su declaración en el módulo origen" + rel);
+    } else {
+      const lib: string = this.libraryName(module, dependency);
+      this.report(module, node, "E2005: El módulo " + lib + "no exporta '" + name + "'" + catalogArg("modulo", lib) + catalogArg("nombre", name));
+    }
+    return -1;
   }
   sameBinding(left: number, right: number): boolean {
     const a: number = this.origin(left); const b: number = this.origin(right);
@@ -211,7 +223,7 @@ export class Binder {
     }
     if (!isExplicit && this.result.exports[old].isExplicit) return;
     if (isExplicit || !this.sameBinding(this.result.exports[old].symbol, symbol) || this.result.exports[old].typeOnly != typeOnly)
-      this.report(module, node, isExplicit ? "Export duplicado '" + name + "'" : "Reexport ambiguo '" + name + "'");
+      this.report(module, node, isExplicit ? "E2003: Export duplicado '" + name + "'" : "E2003: Reexport ambiguo '" + name + "'");
   }
   // Un símbolo por export del prelude, como un import implícito; una
   // declaración local o un import explícito lo tapan (lookup no cambia).
@@ -256,7 +268,7 @@ export class Binder {
       }
     }
   }
-  moduleExports(module: number): void {
+  directExports(module: number): void {
     const arena: rc<AstNode>[] = this.graph.modules[module].cached.result.ast.nodes;
     const root: number = this.graph.modules[module].cached.result.ast.root;
     for (const edge of arena[root].edges) {
@@ -271,8 +283,7 @@ export class Binder {
       } else if (node.get(AttributeKind.Exported) == "true" && sid >= 0) {
         const old: number = this.exported(module, node.get(AttributeKind.Name));
         if (old < 0 || node.kind != NodeKind.FunctionDeclaration || this.result.exports[old].symbol != sid) this.publish(module, node.get(AttributeKind.Name), sid, false, true, edge.node);
-      }
-      else if (node.get(AttributeKind.Exported) == "true" && node.get(AttributeKind.Pattern) != "") {
+      } else if (node.get(AttributeKind.Exported) == "true" && node.get(AttributeKind.Pattern) != "") {
         for (const item of node.edges) {
           if (item.role == EdgeRole.ArrayBindings || item.role == EdgeRole.ObjectBindings) {
             const target: number = this.result.files[module].declarations[item.node];
@@ -280,6 +291,13 @@ export class Binder {
           }
         }
       }
+    }
+  }
+  moduleExports(module: number): void {
+    const arena: rc<AstNode>[] = this.graph.modules[module].cached.result.ast.nodes;
+    const root: number = this.graph.modules[module].cached.result.ast.root;
+    for (const edge of arena[root].edges) {
+      const node: rc<AstNode> = arena[edge.node];
       if (node.kind == NodeKind.ExportNamedDeclaration) {
         const dependency: number = this.dependency(module, edge.node);
         for (const item of node.edges) {
@@ -323,7 +341,15 @@ export class Binder {
         if (known.isPresent()) for (const other of known.value()) {
           if (other == scope.symbols[i]) break;
           const old: rc<BindingSymbol> = this.result.symbols[other];
-          if (((old.values && current.values) || (old.types && current.types))) { this.report(current.module, current.node, "Declaración duplicada '" + current.name + "'"); break; }
+          if (((old.values && current.values) || (old.types && current.types))) {
+            let rel: string = "";
+            if (old.module >= 0 && old.node >= 0) {
+              const firstNode: rc<AstNode> = this.graph.modules[old.module].cached.result.ast.nodes[old.node];
+              rel = relatedArg(this.graph.modules[old.module].file, firstNode.start.offset, firstNode.end.endOffset, "'" + current.name + "' ya se declaró aquí");
+            }
+            this.report(current.module, current.node, "E2003: Declaración duplicada '" + current.name + "'" + catalogArg("nombre", current.name) + rel);
+            break;
+          }
         }
         if (current.kind == "FunctionDeclaration" && current.declarations.length > 1) {
           let visibility: string = ""; let first: boolean = true;
@@ -332,7 +358,7 @@ export class Binder {
             const parent: number = this.result.files[current.module].parents[declaration];
             let exported: string = node.get(AttributeKind.Exported);
             if (parent >= 0 && this.graph.modules[current.module].cached.result.ast.nodes[parent].kind == NodeKind.ExportDefaultDeclaration) exported = "true";
-            if (!first && visibility != exported) this.report(current.module, declaration, "Las sobrecargas requieren la misma visibilidad");
+            if (!first && visibility != exported) this.report(current.module, declaration, "E2003: Las sobrecargas requieren la misma visibilidad");
             first = false; visibility = exported;
           }
         }
@@ -360,7 +386,7 @@ export class Binder {
     const entry: number = this.target(module, dependency, node, member); let symbol: number = -1;
     if (entry >= 0) {
       symbol = this.result.exports[entry].symbol; const target: number = this.origin(symbol);
-      if ((space == "value" && (this.result.exports[entry].typeOnly || !this.result.symbols[target].values)) || (space == "type" && !this.result.symbols[target].types)) this.report(module, node, "El miembro '" + member + "' no está disponible como " + space);
+      if ((space == "value" && (this.result.exports[entry].typeOnly || !this.result.symbols[target].values)) || (space == "type" && !this.result.symbols[target].types)) this.report(module, node, "E2004: El miembro '" + member + "' no está disponible como " + space + catalogArg("nombre", member) + catalogArg("espacio", space));
     }
     const scope: number = this.result.files[module].nodeScopes[node]; const referenceOrigin: number = this.origin(symbol);
     this.result.references.push(new BoundReference(module, node, scope, member, space, symbol, referenceOrigin, false)); return symbol;
@@ -441,7 +467,7 @@ export class Binder {
       const owner: rc<AstNode> = this.graph.modules[module].cached.result.ast.nodes[parent];
       if ((owner.kind == NodeKind.MemberExpression || owner.kind == NodeKind.MemberCallExpression) && bindingChild(owner, EdgeRole.Object) == node) return;
     }
-    this.report(module, node, "Un namespace requiere un miembro estático; no es un valor runtime");
+    this.report(module, node, "E2006: Un namespace requiere un miembro estático; no es un valor runtime");
   }
   uses(module: number): void {
     const arena: rc<AstNode>[] = this.graph.modules[module].cached.result.ast.nodes;
@@ -479,7 +505,7 @@ export class Binder {
       const origin: number = this.origin(receiver);
       const member: string = node.kind == NodeKind.MemberExpression ? node.get(AttributeKind.Member) : node.get(AttributeKind.Method);
       if (origin >= 0 && this.result.symbols[origin].namespaceModule >= 0) {
-        if (node.get(AttributeKind.Optional) == "true") this.report(module, id, "Un namespace no admite acceso opcional");
+        if (node.get(AttributeKind.Optional) == "true") this.report(module, id, "E2006: Un namespace no admite acceso opcional");
         const symbol: number = this.namespaceMember(module, id, receiver, member, "value"); this.namespaceValue(module, id, symbol);
       }
       else this.result.references.push(new BoundReference(module, id, scope, member, "member", -1, -1, true));
@@ -500,6 +526,7 @@ export class Binder {
       this.result.files.push(new BoundFile(scope, this.graph.modules[m].cached.result.ast.nodes.length));
       this.collect(m);
     }
+    for (let m: number = 0; m < this.graph.modules.length; m = m + 1) this.directExports(m);
     for (let m: number = 0; m < this.graph.modules.length; m = m + 1) { this.imports(m); this.moduleExports(m); }
     this.fillPrelude(prelude);
     this.duplicates();

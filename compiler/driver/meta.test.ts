@@ -1,0 +1,381 @@
+// Tests de metaprogramación en tiempo de compilación: estatic:meta (#449).
+// Compila y ejecuta con ASan/UBSan/LSan (detect_leaks=1) y comprueba diagnósticos META_*.
+
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { spawnSync } from "node:child_process";
+import { root } from "../modules/build.ts";
+import { buildNativeCompiler } from "../build/native-compiler.ts";
+
+let etsc = process.env.ESTATIC_NATIVE_BUILD ?? "";
+const directory = mkdtempSync(join(tmpdir(), "ets-meta-449-"));
+let seq = 0;
+
+before(async () => {
+  if (etsc === "") etsc = await buildNativeCompiler();
+});
+after(() => rmSync(directory, { recursive: true, force: true }));
+
+function write(source: string, name?: string): string {
+  const file = join(directory, name ?? `m${seq++}.ts`);
+  writeFileSync(file, source);
+  return file;
+}
+
+const sanitize = ["--cxx-flag", "-fsanitize=address,undefined", "--link-flag", "-fsanitize=address,undefined"];
+
+function compileAndRun(source: string, extraArgs: string[] = []): string {
+  const file = write(source);
+  const cpp = file.replace(/\.ts$/, ".cpp");
+  const out = file.replace(/\.ts$/, ".bin");
+  const build = spawnSync(etsc, [file, "--build", "-o", cpp, "--binary", out, "--no-progress", ...sanitize, ...extraArgs], {
+    cwd: directory,
+    encoding: "utf8",
+    timeout: 90000,
+    env: { ...process.env, ESTC_ROOT: root, NO_COLOR: "1" },
+  });
+  assert.equal(build.status, 0, `falló al compilar:\n${build.stdout}\n${build.stderr}`);
+  const run = spawnSync(out, [], {
+    cwd: directory,
+    encoding: "utf8",
+    timeout: 30000,
+    env: { ...process.env, ASAN_OPTIONS: "detect_leaks=1" },
+  });
+  assert.equal(run.status, 0, `falló al ejecutar (ASan/UBSan/LSan):\n${run.stdout}\n${run.stderr}`);
+  return run.stdout;
+}
+
+function checkFail(source: string, pattern: RegExp, extraArgs: string[] = []): void {
+  const file = write(source);
+  const res = spawnSync(etsc, [file, "--check", "--no-progress", ...extraArgs], {
+    cwd: directory,
+    encoding: "utf8",
+    timeout: 60000,
+    env: { ...process.env, ESTC_ROOT: root, NO_COLOR: "1" },
+  });
+  assert.notEqual(res.status, 0, `se esperaba error ${pattern}, pero compiló bien`);
+  const combined = `${res.stdout}\n${res.stderr}`;
+  assert.match(combined, pattern, `salida:\n${combined}`);
+}
+
+test("nameof, alias fn.name, alias de import, namespace y no-evaluación", () => {
+  const out = compileAndRun(`
+    import { nameof, nameof as n } from "estatic:meta";
+    import * as meta from "estatic:meta";
+
+    class User {
+      email: string;
+      constructor(email: string) { this.email = email; }
+    }
+    function sumar(a: number, b: number): number { return a + b; }
+    function describe<T>(): string { return nameof<T>(); }
+
+    let total: number = sumar(1, 2);
+    const u = new User("a@b.com");
+
+    print(nameof(total));
+    print(nameof(sumar));
+    print(sumar.name);
+    print(n(u.email));
+    print(meta.nameof<User>());
+    print(describe<User>());
+    // nameof no mueve ni evalúa: u sigue vivo después
+    print(u.email);
+  `);
+  assert.deepEqual(out.trim().split("\n"), [
+    "total",
+    "sumar",
+    "sumar",
+    "email",
+    "User",
+    "User",
+    "a@b.com",
+  ]);
+});
+
+test("typeName en expresiones, tipos y genéricos instanciados", () => {
+  const out = compileAndRun(`
+    import { typeName } from "estatic:meta";
+
+    class User { email: string; constructor(email: string) { this.email = email; } }
+    function describe<T>(value: T): string { return typeName<T>(); }
+
+    const xs: number[] = [1, 2];
+    const u = new User("x@y.z");
+    print(typeName(xs));
+    print(typeName(u));
+    print(describe("hola"));
+    print(describe(42));
+    print(describe(u));
+    print(typeName<string[]>());
+  `);
+  assert.deepEqual(out.trim().split("\n"), [
+    "number[]",
+    "User",
+    "string",
+    "number",
+    "User",
+    "string[]",
+  ]);
+});
+
+test("funcInfo y paramNames: funciones, métodos, constructores, sobrecargas y --ref-objects", () => {
+  const code = `
+    import { funcInfo, paramNames, FuncInfo, ParamInfo } from "estatic:meta";
+
+    class User {
+      email: string;
+      constructor(email: string) { this.email = email; }
+    }
+    class Repo {
+      save(item: User, force: boolean): void {}
+      static ping(host: string): boolean { return host.length > 0; }
+    }
+    function crear(name: string, age: number = 0, ...tags: string[]): User {
+      return new User(name);
+    }
+    function sobrecargada(a: string): void { print(a); }
+    function sobrecargada(a: number, b: number): number { return a + b; }
+
+    const info: FuncInfo = funcInfo(crear);
+    print(info.name);
+    print(info.returnType);
+    print(info.isAsync ? "async" : "sync");
+    print(info.line > 0 ? "line_ok" : "line_bad");
+    print(info.module.endsWith(".ts") ? "mod_ok" : info.module);
+    for (const p of info.params) {
+      print(p.name + ":" + p.type + ":" + numberToString(p.index) + ":" + (p.hasDefault ? "def" : "req") + ":" + (p.isRest ? "rest" : "single"));
+    }
+    print(paramNames(crear).join(","));
+    print(funcInfo(Repo.prototype.save).name + "|" + paramNames(Repo.prototype.save).join(","));
+    print(funcInfo(User.constructor).name + "|" + funcInfo(User.constructor).returnType + "|" + paramNames(User.constructor).join(","));
+    print(funcInfo(Repo.ping).name + "|" + paramNames(Repo.ping).join(","));
+
+    const ov1 = funcInfo<(a: string) => void>(sobrecargada);
+    const ov2 = paramNames<(a: number, b: number) => number>(sobrecargada);
+    print(ov1.returnType + "|" + ov1.params[0].type);
+    print(ov2.join(","));
+  `;
+  const expected = [
+    "crear",
+    "User",
+    "sync",
+    "line_ok",
+    "mod_ok",
+    "name:string:0:req:single",
+    "age:number:1:def:single",
+    "tags:string[]:2:req:rest",
+    "name,age,tags",
+    "save|item,force",
+    "constructor|User|email",
+    "ping|host",
+    "void|string",
+    "a,b",
+  ];
+  assert.deepEqual(compileAndRun(code).trim().split("\n"), expected);
+  assert.deepEqual(compileAndRun(code, ["--ref-objects"]).trim().split("\n"), expected);
+});
+
+test("currentFunction y currentParams en funciones, métodos, arrows nombradas y anónimas", () => {
+  const out = compileAndRun(`
+    import { currentFunction, currentParams } from "estatic:meta";
+
+    const topName: string = currentFunction();
+    const topParams: number = currentParams().length;
+
+    function login(user: string, retries: number): void {
+      print(currentFunction() + "|" + currentParams().join(","));
+      const helper = (x: number): string => currentFunction() + "|" + currentParams().join(",");
+      print(helper(1));
+      const xs: number[] = [1];
+      const mapped = xs.map((v: number): string => currentFunction() + "|" + currentParams().join(","));
+      print(mapped[0]);
+    }
+
+    class Service {
+      run(id: string): void {
+        print(currentFunction() + "|" + currentParams().join(","));
+      }
+    }
+
+    print(topName + "|" + numberToString(topParams));
+    login("ana", 3);
+    const s = new Service();
+    s.run("42");
+  `);
+  assert.deepEqual(out.trim().split("\n"), [
+    "<module>|0",
+    "login|user,retries",
+    "helper|x",
+    "login|v",
+    "run|id",
+  ]);
+});
+
+test("callerName, callerLine y argText en valores por defecto", () => {
+  const out = compileAndRun(`
+    import { callerName, callerLine, argText } from "estatic:meta";
+
+    function log(msg: string, from: string = callerName(), line: number = callerLine()): void {
+      print(from + ":" + numberToString(line) + " " + msg);
+    }
+
+    function check(cond: boolean, text: string = argText(cond)): void {
+      if (!cond) print("fallo: " + text);
+      else print("ok: " + text);
+    }
+
+    function main(): void {
+      log("inicio");
+      const x: number = -1;
+      check(x > 0);
+      check(x + 2 == 1);
+    }
+
+    main();
+  `);
+  const lines = out.trim().split("\n");
+  assert.equal(lines.length, 3);
+  assert.match(lines[0], /^main:\d+ inicio$/);
+  assert.equal(lines[1], "fallo: x > 0");
+  assert.equal(lines[2], "ok: x + 2 == 1");
+});
+
+test("fieldNames y forEachField: campos heterogéneos, visibilidad, parameter properties y return temprano", () => {
+  const out = compileAndRun(`
+    import { fieldNames, forEachField } from "estatic:meta";
+
+    class Account {
+      public name: string;
+      public balance: number;
+      public active: boolean;
+      private pin: number;
+      constructor(name: string, balance: number, active: boolean, pin: number) {
+        this.name = name; this.balance = balance; this.active = active; this.pin = pin;
+      }
+      allFieldNames(): string[] {
+        return fieldNames<Account>();
+      }
+      dumpInternal(): string {
+        let parts: string[] = [];
+        forEachField(this, (k, v) => {
+          parts.push(k + "=" + String(v));
+        });
+        return parts.join(",");
+      }
+    }
+
+    class Short {
+      constructor(public a: number, private b: string) {}
+    }
+
+    function keysOf<T>(): string[] { return fieldNames<T>(); }
+
+    print(fieldNames<Account>().join(","));
+    print(keysOf<Account>().join(","));
+    print(fieldNames<Short>().join(","));
+
+    const acc = new Account("Ada", 150, true, 9999);
+    print(acc.allFieldNames().join(","));
+    print(acc.dumpInternal());
+
+    let seen: string[] = [];
+    forEachField(acc, (name, value) => {
+      if (name == "balance") return;
+      seen.push(name + ":" + String(value));
+    });
+    print(seen.join("|"));
+  `);
+  assert.deepEqual(out.trim().split("\n"), [
+    "name,balance,active",
+    "name,balance,active",
+    "a",
+    "name,balance,active,pin",
+    "name=Ada,balance=150,active=true,pin=9999",
+    "name:Ada|active:true",
+  ]);
+});
+
+test("integración con comptime y @etsgen", () => {
+  const out = compileAndRun(`
+    import { nameof, paramNames, funcInfo, fieldNames } from "estatic:meta";
+
+    class Point {
+      x: number;
+      y: number;
+      constructor(x: number, y: number) { this.x = x; this.y = y; }
+    }
+    function sumar(a: number, b: number): number { return a + b; }
+
+    const aridad: number = comptime((): number => paramNames(sumar).length);
+    const fnLabel: string = comptime((): string => funcInfo(sumar).name + ":" + funcInfo(sumar).returnType);
+    const pointKeys: string = comptime((): string => fieldNames<Point>().join(","));
+
+    @etsgen function makeDescriptor(): string {
+      const label: string = nameof(sumar) + "(" + paramNames(sumar).join(",") + ")";
+      return "@etsPublish const GEN_SIG: string = \\"" + label + "\\";";
+    }
+    makeDescriptor();
+
+    print(numberToString(aridad));
+    print(fnLabel);
+    print(pointKeys);
+    print(GEN_SIG);
+  `);
+  assert.deepEqual(out.trim().split("\n"), [
+    "2",
+    "sumar:number",
+    "x,y",
+    "sumar(a,b)",
+  ]);
+});
+
+test("diagnósticos META_* en compilación", () => {
+  checkFail(`import { nameof } from "estatic:meta"; print(nameof(1 + 2));`, /META_NAMEOF_INVALID/);
+  checkFail(`import { nameof } from "estatic:meta"; function f(): number { return 1; } print(nameof(f()));`, /META_NAMEOF_INVALID/);
+  checkFail(`import { funcInfo } from "estatic:meta"; function run(f: (n: number) => number): void { funcInfo(f); }`, /META_FUNCTION_NOT_STATIC/);
+  checkFail(`
+    import { funcInfo } from "estatic:meta";
+    function ov(a: string): void {}
+    function ov(a: number): void {}
+    funcInfo(ov);
+  `, /META_AMBIGUOUS_OVERLOAD/);
+  checkFail(`import { callerName } from "estatic:meta"; function f(): string { return callerName(); }`, /META_CALLER_DEFAULT_ONLY/);
+  checkFail(`import { argText } from "estatic:meta"; function f(x: number): string { return argText(x); }`, /META_ARGTEXT_INVALID/);
+  checkFail(`import { fieldNames } from "estatic:meta"; print(fieldNames<number>());`, /META_FIELD_TARGET_INVALID/);
+});
+
+test("interfaceHash se invalida al renombrar un parámetro o campo exportado", () => {
+  const libA = write(`
+    export class Box { public width: number; constructor(width: number) { this.width = width; } }
+    export function calc(alpha: number): number { return alpha + 1; }
+  `, "meta_iface_a.ts");
+  const libB = write(`
+    export class Box { public height: number; constructor(height: number) { this.height = height; } }
+    export function calc(alpha: number): number { return alpha + 1; }
+  `, "meta_iface_b.ts");
+  const libC = write(`
+    export class Box { public width: number; constructor(width: number) { this.width = width; } }
+    export function calc(beta: number): number { return beta + 1; }
+  `, "meta_iface_c.ts");
+
+  const emit = (file: string) => {
+    const res = spawnSync(etsc, [file, "--emit-interface", "--no-progress"], {
+      cwd: directory,
+      encoding: "utf8",
+      timeout: 60000,
+      env: { ...process.env, ESTC_ROOT: root, NO_COLOR: "1" },
+    });
+    assert.equal(res.status, 0, res.stderr);
+    return res.stdout;
+  };
+
+  const outA = emit(libA);
+  const outB = emit(libB);
+  const outC = emit(libC);
+  assert.notEqual(outA, outB, "renombrar un campo exportado debe cambiar el contrato/interfaceHash");
+  assert.notEqual(outA, outC, "renombrar un parámetro exportado debe cambiar el contrato/interfaceHash");
+});

@@ -1,14 +1,18 @@
 // node:fs con --node-imports y --exceptions: las mismas operaciones que node:fs/promises, a la
 // vista de runtime/lib/node/fs.hpp. Lo que falla lanza un NodeError (code, errno, syscall, path).
 @include("runtime/lib/node/fs.hpp")
+@include("runtime/lib/fs_watch.hpp")
 import { Stats, Dirent, EncodingOptions, WriteFileOptions, MakeDirectoryOptions, RmOptions, CopyOptions, ReaddirOptions, ReaddirTypedOptions, FsConstants, __dirents, __flag, __number, __writeArguments } from "./fs_shared";
 import { Buffer, BufferEncoding, __decode, __encode } from "./buffer_throws";
 import { __take } from "./throw";
+import { __toNumber } from "./error";
 import { __fsPromises } from "./fs_class";
 export { Stats, Dirent, WriteFlag, WriteFileOptions, MakeDirectoryOptions, RmOptions, CopyOptions } from "./fs_shared";
 export { __fsPromises as promises };
 @cpp_native("ets_node::run") function nativeRun(operation: string, args: string[]): Result<string[], string>;
 @cpp_native("ets_node::exists") function nativeExists(path: string): boolean;
+@cpp_native("ets_fs_lib::watchStart") function nativeWatchStart(path: string, callback: (name: string, kind: number) => void, recursive: boolean): number;
+@cpp_native("ets_fs_lib::watchStop") function nativeWatchStop(id: number): void;
 function call(operation: string, args: string[]): string[] { return __take(nativeRun(operation, args)); }
 
 export const constants: FsConstants = { F_OK: 0, R_OK: 4, W_OK: 2, X_OK: 1, COPYFILE_EXCL: 1 };
@@ -47,3 +51,58 @@ export function readFileSync(path: string, options: EncodingOptions): string { c
 // Un descriptor en vez de una ruta: readFileSync(0, "utf8") lee la entrada estándar.
 export function readFileSync(fd: number): Buffer { const r: string[] = call("readFd", [__number(fd)]); return new Buffer(r[0]); }
 export function readFileSync(fd: number, encoding: BufferEncoding): string { const r: string[] = call("readFd", [__number(fd)]); return __decode(r[0], encoding); }
+
+export function openSync(path: string, flags: string = "r", mode: number = 438): number {
+  const r: string[] = call("open", [path, flags, __number(mode)]);
+  return __toNumber(r[0]);
+}
+
+export function closeSync(fd: number): void {
+  call("close", [__number(fd)]);
+}
+
+export function readSync(fd: number, buffer: Buffer, offset: number = 0, length?: number, position: number | null = null): number {
+  const want: number = length !== undefined ? length : buffer.length - offset;
+  if (want <= 0) return 0;
+  const r: string[] = call("readSlice", [__number(fd), __number(want), __number(position === null ? -1 : position)]);
+  const got: string = r[0];
+  if (got.length > 0) buffer.write(got, offset, got.length, "latin1");
+  return got.length;
+}
+
+export function writeSync(fd: number, data: string, position: number | null = null, encoding: BufferEncoding = "utf8"): number {
+  const encoded: string = __encode(data, encoding);
+  const r: string[] = call("writeSlice", [__number(fd), encoded, __number(position === null ? -1 : position)]);
+  return __toNumber(r[0]);
+}
+
+export function writeSync(fd: number, buffer: Buffer, offset: number = 0, length?: number, position: number | null = null): number {
+  const slice: Buffer = buffer.subarray(offset, length !== undefined ? offset + length : buffer.length);
+  const r: string[] = call("writeSlice", [__number(fd), slice.__bytes, __number(position === null ? -1 : position)]);
+  return __toNumber(r[0]);
+}
+
+export interface WatchOptions {
+  recursive?: boolean;
+}
+
+export class FSWatcher {
+  readonly __id: number;
+  constructor(id: number) { this.__id = id; }
+  close(): void { if (this.__id > 0) nativeWatchStop(this.__id); }
+}
+
+export function watch(path: string, listener: (eventType: string, filename: string) => void): FSWatcher {
+  const id: number = nativeWatchStart(path, (name: string, kind: number): void => {
+    listener(kind == 1 ? "rename" : "change", name);
+  }, false);
+  return new FSWatcher(id);
+}
+
+export function watch(path: string, options: WatchOptions, listener: (eventType: string, filename: string) => void): FSWatcher {
+  const id: number = nativeWatchStart(path, (name: string, kind: number): void => {
+    listener(kind == 1 ? "rename" : "change", name);
+  }, options.recursive === true);
+  return new FSWatcher(id);
+}
+

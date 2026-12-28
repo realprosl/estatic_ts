@@ -13,6 +13,40 @@
 declare module "estatic:async" {
   export function timeout<T>(task: Promise<T>, ms: number, sentinel: T): Promise<T>;
   export function retry<T>(factory: () => Promise<T>, times: number, delayMs: number, sentinel: T): Promise<T>;
+  export class __AbortListener {
+  id: number;
+  fn: ();
+  constructor(id: number, fn: () => void);
+  }
+  export class __AbortState {
+  aborted: boolean;
+  reason: string;
+  source: CancellationSource;
+  listeners: __AbortListener[];
+  nextId: number;
+  timers: Timer[];
+  constructor();
+  }
+  export function __startTimeout(callback: () => void, ms: number): Timer;
+  export function __startInterval(callback: () => void, ms: number): Timer;
+  export class AbortSignal {
+  constructor(state: rc<__AbortState>);
+  get aborted(): boolean;
+  get reason(): string | undefined;
+  /** Token nativo para pasar directamente a operaciones cancelables del runtime. */
+  token(): CancellationToken;
+  /** Registra un oyente para el evento "abort". Devuelve un id para removeListener. */
+  onAbort(listener: () => void): number;
+  addEventListener(event: string, listener: () => void): number;
+  removeAbortListener(id: number): void;
+  static abort(reason?: string): AbortSignal;
+  static timeout(ms: number): AbortSignal;
+  static any(signals: AbortSignal[]): AbortSignal;
+  }
+  export class AbortController {
+  constructor();
+  abort(reason?: string): void;
+  }
 }
 
 declare module "estatic:child_process" {
@@ -95,25 +129,402 @@ declare module "estatic:dns" {
   }
 }
 
+declare module "estatic:encoding" {
+  export interface TextDecoderOptions {
+    fatal?: boolean;
+    ignoreBOM?: boolean;
+  }
+  export interface TextEncoderEncodeIntoResult {
+    read: number;
+    written: number;
+  }
+  export class TextEncoder {
+  constructor();
+  encode(input?: string): Uint8Array;
+  encodeInto(source: string, destination: ref<Uint8Array>): TextEncoderEncodeIntoResult;
+  }
+  export class TextDecoder {
+  constructor(label?: string, options?: TextDecoderOptions);
+  decode(input: constRef<Uint8Array>): Result<string, Error>;
+  decode(input: string): Result<string, Error>;
+  decode(): Result<string, Error>;
+  }
+  export function btoa(data: string): Result<string, Error>;
+  export function atob(encodedData: string): Result<string, Error>;
+  export function bytesToRawString(bytes: constRef<Uint8Array>): string;
+  export function rawStringToBytes(data: string): Uint8Array;
+  export function rawStringToArrayBuffer(data: string): ArrayBuffer;
+  export function arrayBufferToRawString(buffer: constRef<ArrayBuffer>): string;
+}
+
+declare module "estatic:events" {
+    class __PerfState {
+    marks: Map<string, number>;
+    constructor();
+    }
+    class PerformanceEntry {
+    constructor(name: string, entryType: string, startTime: number, duration: number);
+    }
+    class Performance {
+    constructor();
+    /** Milisegundos monotónicos transcurridos desde timeOrigin. */
+    now(): number;
+    /** Registra una marca con el instante actual. */
+    mark(name: string): PerformanceEntry;
+    /** Mide la duración entre dos marcas(o desde startMark hasta ahora). */
+    measure(name: string, startMark?: string, endMark?: string): PerformanceEntry;
+    clearMarks(name?: string): void;
+    }
+    function hrtimeNs(): bigint;
+    function timeOrigin(): number;
+    function now(): number;
+    const performance: Performance;
+    function timeout<T>(task: Promise<T>, ms: number, sentinel: T): Promise<T>;
+    function retry<T>(factory: () => Promise<T>, times: number, delayMs: number, sentinel: T): Promise<T>;
+    class __AbortListener {
+    id: number;
+    fn: ();
+    constructor(id: number, fn: () => void);
+    }
+    class __AbortState {
+    aborted: boolean;
+    reason: string;
+    source: CancellationSource;
+    listeners: __AbortListener[];
+    nextId: number;
+    timers: Timer[];
+    constructor();
+    }
+    function __startTimeout(callback: () => void, ms: number): Timer;
+    function __startInterval(callback: () => void, ms: number): Timer;
+    class AbortSignal {
+    constructor(state: rc<__AbortState>);
+    get aborted(): boolean;
+    get reason(): string | undefined;
+    /** Token nativo para pasar directamente a operaciones cancelables del runtime. */
+    token(): CancellationToken;
+    /** Registra un oyente para el evento "abort". Devuelve un id para removeListener. */
+    onAbort(listener: () => void): number;
+    addEventListener(event: string, listener: () => void): number;
+    removeAbortListener(id: number): void;
+    static abort(reason?: string): AbortSignal;
+    static timeout(ms: number): AbortSignal;
+    static any(signals: AbortSignal[]): AbortSignal;
+    }
+    class AbortController {
+    constructor();
+    abort(reason?: string): void;
+    }
+  export interface EventInit {
+    bubbles?: boolean;
+    cancelable?: boolean;
+    composed?: boolean;
+  }
+  export interface AddEventListenerOptions {
+    once?: boolean;
+    signal?: AbortSignal;
+  }
+  export class __EventFlags {
+  defaultPrevented: boolean;
+  stopped: boolean;
+  stoppedImmediate: boolean;
+  constructor();
+  }
+  export class Event {
+  constructor(type: string, init?: EventInit);
+  get defaultPrevented(): boolean;
+  get cancelBubble(): boolean;
+  set cancelBubble(value: boolean);
+  preventDefault(): void;
+  stopPropagation(): void;
+  stopImmediatePropagation(): void;
+  }
+  export interface CustomEventInit<T> {
+    detail: T;
+    bubbles?: boolean;
+    cancelable?: boolean;
+    composed?: boolean;
+  }
+  export class CustomEvent<T> {
+  constructor(type: string, init: CustomEventInit<T>);
+  get defaultPrevented(): boolean;
+  preventDefault(): void;
+  stopPropagation(): void;
+  stopImmediatePropagation(): void;
+  }
+  export class __TargetListener {
+  id: number;
+  fn: (event: Event);
+  once: boolean;
+  constructor(id: number, fn: (event: Event) => void, once: boolean);
+  }
+  export class __TargetBucket {
+  items: __TargetListener[];
+  constructor();
+  }
+  export class __TargetState {
+  buckets: Map<string, rc<__TargetBucket>>;
+  nextId: number;
+  constructor();
+  }
+  export class EventTarget {
+  constructor();
+  devuelve un identificador para removeListenerById si se desea quitar. */
+  addEventListener(type: string, listener: (event: Event) => void, options?: AddEventListenerOptions): number;
+  removeEventListener(type: string, id: number): void;
+  dispatchEvent(event: Event): boolean;
+  }
+}
+
 declare module "estatic:fetch" {
-  export interface RequestInit { method?: string; headers?: Record<string, string>; body?: string }
-  export class Headers {
+    function stringify<T>(value: T, replacer?: string[], space?: number | string): string;
+    function parse<T = JsonValue>(text: string): Result<T, Error>;
+    function objectGet(value: constRef<JsonValue>, key: string): JsonValue;
+    function objectKeys(value: constRef<JsonValue>): string[];
+    function arrayGet(value: constRef<JsonValue>, index: number): JsonValue;
+    function arrayLength(value: constRef<JsonValue>): number;
+    function asString(value: constRef<JsonValue>): string;
+    function asNumber(value: constRef<JsonValue>): number;
+    function asBool(value: constRef<JsonValue>): boolean;
+    function isObject(value: constRef<JsonValue>): boolean;
+    function isArray(value: constRef<JsonValue>): boolean;
+    function isString(value: constRef<JsonValue>): boolean;
+    function isNumber(value: constRef<JsonValue>): boolean;
+    function isBool(value: constRef<JsonValue>): boolean;
+    function isNull(value: constRef<JsonValue>): boolean;
+    function escape(text: string): string;
+    function jsonObjectGet(value: constRef<JsonValue>, key: string): JsonValue;
+    function jsonObjectKeys(value: constRef<JsonValue>): string[];
+    function jsonArrayGet(value: constRef<JsonValue>, index: number): JsonValue;
+    function jsonArrayLength(value: constRef<JsonValue>): number;
+    function jsonAsString(value: constRef<JsonValue>): string;
+    function jsonAsNumber(value: constRef<JsonValue>): number;
+    function jsonAsBool(value: constRef<JsonValue>): boolean;
+    function jsonIsObject(value: constRef<JsonValue>): boolean;
+    function jsonIsArray(value: constRef<JsonValue>): boolean;
+    function jsonIsString(value: constRef<JsonValue>): boolean;
+    function jsonIsNumber(value: constRef<JsonValue>): boolean;
+    function jsonIsBool(value: constRef<JsonValue>): boolean;
+    function jsonIsNull(value: constRef<JsonValue>): boolean;
+    function jsonEscape(text: string): string;
+    function timeout<T>(task: Promise<T>, ms: number, sentinel: T): Promise<T>;
+    function retry<T>(factory: () => Promise<T>, times: number, delayMs: number, sentinel: T): Promise<T>;
+    class __AbortListener {
+    id: number;
+    fn: ();
+    constructor(id: number, fn: () => void);
+    }
+    class __AbortState {
+    aborted: boolean;
+    reason: string;
+    source: CancellationSource;
+    listeners: __AbortListener[];
+    nextId: number;
+    timers: Timer[];
+    constructor();
+    }
+    function __startTimeout(callback: () => void, ms: number): Timer;
+    function __startInterval(callback: () => void, ms: number): Timer;
+    class AbortSignal {
+    constructor(state: rc<__AbortState>);
+    get aborted(): boolean;
+    get reason(): string | undefined;
+    /** Token nativo para pasar directamente a operaciones cancelables del runtime. */
+    token(): CancellationToken;
+    /** Registra un oyente para el evento "abort". Devuelve un id para removeListener. */
+    onAbort(listener: () => void): number;
+    addEventListener(event: string, listener: () => void): number;
+    removeAbortListener(id: number): void;
+    static abort(reason?: string): AbortSignal;
+    static timeout(ms: number): AbortSignal;
+    static any(signals: AbortSignal[]): AbortSignal;
+    }
+    class AbortController {
+    constructor();
+    abort(reason?: string): void;
+    }
+    interface TextDecoderOptions {
+      fatal?: boolean;
+      ignoreBOM?: boolean;
+    }
+    interface TextEncoderEncodeIntoResult {
+      read: number;
+      written: number;
+    }
+    class TextEncoder {
+    constructor();
+    encode(input?: string): Uint8Array;
+    encodeInto(source: string, destination: ref<Uint8Array>): TextEncoderEncodeIntoResult;
+    }
+    class TextDecoder {
+    constructor(label?: string, options?: TextDecoderOptions);
+    decode(input: constRef<Uint8Array>): Result<string, Error>;
+    decode(input: string): Result<string, Error>;
+    decode(): Result<string, Error>;
+    }
+    function btoa(data: string): Result<string, Error>;
+    function atob(encodedData: string): Result<string, Error>;
+    function bytesToRawString(bytes: constRef<Uint8Array>): string;
+    function rawStringToBytes(data: string): Uint8Array;
+    function rawStringToArrayBuffer(data: string): ArrayBuffer;
+    function arrayBufferToRawString(buffer: constRef<ArrayBuffer>): string;
+    function encodeURI(uri: string): string;
+    function decodeURI(encodedURI: string): Result<string, Error>;
+    function encodeURIComponent(component: string): string;
+    function decodeURIComponent(encodedComponent: string): Result<string, Error>;
+    class __ParamsState {
+    names: string[];
+    items: string[];
+    changed: boolean;
+    constructor();
+    }
+    class URLSearchParams {
+    constructor(init?: string);
+    constructor(init: Record<string, string>);
+    constructor(init: [string, string][]);
+    constructor(init: URLSearchParams);
+    get size(): number;
+    get(name: string): string | null;
+    getAll(name: string): string[];
+    has(name: string, value?: string): boolean;
+    append(name: string, value: string): void;
+    delete(name: string, value?: string): void;
+    set(name: string, value: string): void;
+    sort(): void;
+    keys(): string[];
+    values(): string[];
+    entries(): [string, string][];
+    forEach(visit: (value: string, name: string) => void): void;
+    toString(): string;
+    }
+    class __UrlState {
+    protocol: string;
+    username: string;
+    password: string;
+    hostname: string;
+    port: string;
+    pathname: string;
+    hash: string;
+    query: string;
+    plain: boolean;
+    searchParams: URLSearchParams;
+    constructor();
+    }
+    class URL {
+    constructor(state: rc<__UrlState>);
+    static parse(input: string, base?: string): Result<URL, Error>;
+    static canParse(input: string, base?: string): boolean;
+    get protocol(): string;
+    set protocol(value: string);
+    get username(): string;
+    set username(value: string);
+    get password(): string;
+    set password(value: string);
+    get hostname(): string;
+    set hostname(value: string);
+    get port(): string;
+    set port(value: string);
+    get pathname(): string;
+    set pathname(value: string);
+    get hash(): string;
+    set hash(value: string);
+    get searchParams(): URLSearchParams;
+    get host(): string;
+    get origin(): string;
+    get search(): string;
+    set search(value: string);
+    get href(): string;
+    toString(): string;
+    toJSON(): string;
+    }
+    function fileURLToPath(url: string): Result<string, Error>;
+    function pathToFileURL(path: string): URL;
+  export class __HeadersState {
   names: string[];
   values: string[];
   constructor(names: string[], values: string[]);
-  get(name: string): string | undefined;
+  }
+  export class Headers {
+  constructor();
+  constructor(names: string[], values: string[]);
+  constructor(init: Record<string, string>);
+  constructor(init: [string, string][]);
+  constructor(other: Headers);
+  __find(name: string): number;
+  get(name: string): string | null;
   has(name: string): boolean;
+  set(name: string, value: string): void;
+  append(name: string, value: string): void;
+  delete(name: string): void;
+  keys(): string[];
+  values(): string[];
+  entries(): [string, string][];
+  forEach(visit: (value: string, name: string) => void): void;
+  }
+  export interface BlobOptions {
+    type?: string;
+  }
+  export class Blob {
+  constructor(parts?: string[], options?: BlobOptions);
+  text(): Promise<string>;
+  bytes(): Promise<Uint8Array>;
+  arrayBuffer(): Promise<ArrayBuffer>;
+  slice(start?: number, end?: number, contentType?: string): Blob;
+  }
+  export class __FormDataState {
+  names: string[];
+  values: string[];
+  constructor();
+  }
+  export class FormData {
+  constructor();
+  append(name: string, value: string): void;
+  set(name: string, value: string): void;
+  get(name: string): string | null;
+  getAll(name: string): string[];
+  has(name: string): boolean;
+  delete(name: string): void;
+  keys(): string[];
+  values(): string[];
+  entries(): [string, string][];
+  forEach(visit: (value: string, name: string) => void): void;
+  toUrlEncoded(): string;
+  }
+  export interface RequestInit {
+    method?: string;
+    headers?: Record<string, string>;
+    headersList?: Headers;
+    body?: string | Uint8Array | FormData;
+    signal?: AbortSignal;
+  }
+  export interface ResponseInit {
+    status?: number;
+    statusText?: string;
+    headers?: Record<string, string>;
+    headersList?: Headers;
+  }
+  export class Request {
+  constructor(url: string, init?: RequestInit);
+  text(): Promise<string>;
+  bytes(): Promise<Uint8Array>;
+  arrayBuffer(): Promise<ArrayBuffer>;
+  json<T = JsonValue>(): Promise<Result<T, Error>>;
+  clone(): Request;
   }
   export class Response {
-  status: number;
-  ok: boolean;
-  url: string;
-  headers: Headers;
-  body: string;
+  constructor(body?: string, init?: ResponseInit);
   constructor(url: string, status: number, headers: Headers, body: string);
   text(): Promise<string>;
+  bytes(): Promise<Uint8Array>;
+  arrayBuffer(): Promise<ArrayBuffer>;
+  blob(): Promise<Blob>;
+  json<T = JsonValue>(): Promise<Result<T, Error>>;
+  clone(): Response;
+  static fromJson<T>(data: T, init?: ResponseInit): Response;
+  static redirect(url: string, status?: number): Response;
   }
-  export default function fetch(url: string, init?: RequestInit): Promise<Result<Response, Error>>;
+  export default function fetch(input: string, init?: RequestInit): Promise<Result<Response, Error>>;
+  export function fetchRequest(input: Request, init?: RequestInit): Promise<Result<Response, Error>>;
 }
 
 declare module "estatic:fs" {
@@ -182,23 +593,91 @@ declare module "estatic:fs" {
 }
 
 declare module "estatic:http" {
-    interface RequestInit { method?: string; headers?: Record<string, string>; body?: string }
-    class Headers {
+    class __HeadersState {
     names: string[];
     values: string[];
     constructor(names: string[], values: string[]);
-    get(name: string): string | undefined;
+    }
+    class Headers {
+    constructor();
+    constructor(names: string[], values: string[]);
+    constructor(init: Record<string, string>);
+    constructor(init: [string, string][]);
+    constructor(other: Headers);
+    __find(name: string): number;
+    get(name: string): string | null;
     has(name: string): boolean;
+    set(name: string, value: string): void;
+    append(name: string, value: string): void;
+    delete(name: string): void;
+    keys(): string[];
+    values(): string[];
+    entries(): [string, string][];
+    forEach(visit: (value: string, name: string) => void): void;
+    }
+    interface BlobOptions {
+      type?: string;
+    }
+    class Blob {
+    constructor(parts?: string[], options?: BlobOptions);
+    text(): Promise<string>;
+    bytes(): Promise<Uint8Array>;
+    arrayBuffer(): Promise<ArrayBuffer>;
+    slice(start?: number, end?: number, contentType?: string): Blob;
+    }
+    class __FormDataState {
+    names: string[];
+    values: string[];
+    constructor();
+    }
+    class FormData {
+    constructor();
+    append(name: string, value: string): void;
+    set(name: string, value: string): void;
+    get(name: string): string | null;
+    getAll(name: string): string[];
+    has(name: string): boolean;
+    delete(name: string): void;
+    keys(): string[];
+    values(): string[];
+    entries(): [string, string][];
+    forEach(visit: (value: string, name: string) => void): void;
+    toUrlEncoded(): string;
+    }
+    interface RequestInit {
+      method?: string;
+      headers?: Record<string, string>;
+      headersList?: Headers;
+      body?: string | Uint8Array | FormData;
+      signal?: AbortSignal;
+    }
+    interface ResponseInit {
+      status?: number;
+      statusText?: string;
+      headers?: Record<string, string>;
+      headersList?: Headers;
+    }
+    class Request {
+    constructor(url: string, init?: RequestInit);
+    text(): Promise<string>;
+    bytes(): Promise<Uint8Array>;
+    arrayBuffer(): Promise<ArrayBuffer>;
+    json<T = JsonValue>(): Promise<Result<T, Error>>;
+    clone(): Request;
     }
     class FetchResponse {
-    status: number;
-    ok: boolean;
-    url: string;
-    headers: Headers;
-    body: string;
+    constructor(body?: string, init?: ResponseInit);
     constructor(url: string, status: number, headers: Headers, body: string);
     text(): Promise<string>;
+    bytes(): Promise<Uint8Array>;
+    arrayBuffer(): Promise<ArrayBuffer>;
+    blob(): Promise<Blob>;
+    json<T = JsonValue>(): Promise<Result<T, Error>>;
+    clone(): Response;
+    static fromJson<T>(data: T, init?: ResponseInit): Response;
+    static redirect(url: string, status?: number): Response;
     }
+    function fetchRequest(input: Request, init?: RequestInit): Promise<Result<Response, Error>>;
   export function createServer(): Server;
   export function param(request: Request, name: string): string;
   export function query(request: Request, name: string): string;
@@ -240,23 +719,91 @@ declare module "estatic:http" {
 }
 
 declare module "estatic:http/drogon" {
-    interface RequestInit { method?: string; headers?: Record<string, string>; body?: string }
-    class Headers {
+    class __HeadersState {
     names: string[];
     values: string[];
     constructor(names: string[], values: string[]);
-    get(name: string): string | undefined;
+    }
+    class Headers {
+    constructor();
+    constructor(names: string[], values: string[]);
+    constructor(init: Record<string, string>);
+    constructor(init: [string, string][]);
+    constructor(other: Headers);
+    __find(name: string): number;
+    get(name: string): string | null;
     has(name: string): boolean;
+    set(name: string, value: string): void;
+    append(name: string, value: string): void;
+    delete(name: string): void;
+    keys(): string[];
+    values(): string[];
+    entries(): [string, string][];
+    forEach(visit: (value: string, name: string) => void): void;
+    }
+    interface BlobOptions {
+      type?: string;
+    }
+    class Blob {
+    constructor(parts?: string[], options?: BlobOptions);
+    text(): Promise<string>;
+    bytes(): Promise<Uint8Array>;
+    arrayBuffer(): Promise<ArrayBuffer>;
+    slice(start?: number, end?: number, contentType?: string): Blob;
+    }
+    class __FormDataState {
+    names: string[];
+    values: string[];
+    constructor();
+    }
+    class FormData {
+    constructor();
+    append(name: string, value: string): void;
+    set(name: string, value: string): void;
+    get(name: string): string | null;
+    getAll(name: string): string[];
+    has(name: string): boolean;
+    delete(name: string): void;
+    keys(): string[];
+    values(): string[];
+    entries(): [string, string][];
+    forEach(visit: (value: string, name: string) => void): void;
+    toUrlEncoded(): string;
+    }
+    interface RequestInit {
+      method?: string;
+      headers?: Record<string, string>;
+      headersList?: Headers;
+      body?: string | Uint8Array | FormData;
+      signal?: AbortSignal;
+    }
+    interface ResponseInit {
+      status?: number;
+      statusText?: string;
+      headers?: Record<string, string>;
+      headersList?: Headers;
+    }
+    class Request {
+    constructor(url: string, init?: RequestInit);
+    text(): Promise<string>;
+    bytes(): Promise<Uint8Array>;
+    arrayBuffer(): Promise<ArrayBuffer>;
+    json<T = JsonValue>(): Promise<Result<T, Error>>;
+    clone(): Request;
     }
     class FetchResponse {
-    status: number;
-    ok: boolean;
-    url: string;
-    headers: Headers;
-    body: string;
+    constructor(body?: string, init?: ResponseInit);
     constructor(url: string, status: number, headers: Headers, body: string);
     text(): Promise<string>;
+    bytes(): Promise<Uint8Array>;
+    arrayBuffer(): Promise<ArrayBuffer>;
+    blob(): Promise<Blob>;
+    json<T = JsonValue>(): Promise<Result<T, Error>>;
+    clone(): Response;
+    static fromJson<T>(data: T, init?: ResponseInit): Response;
+    static redirect(url: string, status?: number): Response;
     }
+    function fetchRequest(input: Request, init?: RequestInit): Promise<Result<Response, Error>>;
   export function createServer(): Server;
   export function param(request: Request, name: string): string;
   export function query(request: Request, name: string): string;
@@ -410,6 +957,41 @@ declare module "estatic:math" {
   }
 }
 
+declare module "estatic:meta" {
+  export class ParamInfo {
+  name: string;
+  type: string;
+  index: number;
+  hasDefault: boolean;
+  isRest: boolean;
+  constructor(name: string, type: string, index: number, hasDefault: boolean, isRest: boolean);
+  }
+  export class FuncInfo {
+  name: string;
+  params: ParamInfo[];
+  returnType: string;
+  isAsync: boolean;
+  module: string;
+  line: number;
+  constructor(name: string, params: ParamInfo[], returnType: string, isAsync: boolean, module: string, line: number);
+  }
+  export function nameof<T>(): string;
+  export function nameof<T>(target: T): string;
+  export function nameof<T>(target?: T): string;
+  export function typeName<T>(): string;
+  export function typeName<T>(value: T): string;
+  export function typeName<T>(value?: T): string;
+  export function funcInfo<T>(fn: T): FuncInfo;
+  export function paramNames<T>(fn: T): string[];
+  export function currentFunction(): string;
+  export function currentParams(): string[];
+  export function callerName(): string;
+  export function callerLine(): number;
+  export function argText<T>(param: T): string;
+  export function fieldNames<T>(): string[];
+  export function forEachField<T>(obj: T, visit: (name: string, value: T[keyof T]) => void): void;
+}
+
 declare module "estatic:net" {
   export class Socket {
   connection: TcpConnection;
@@ -501,6 +1083,30 @@ declare module "estatic:path" {
   }
 }
 
+declare module "estatic:perf" {
+  export class __PerfState {
+  marks: Map<string, number>;
+  constructor();
+  }
+  export class PerformanceEntry {
+  constructor(name: string, entryType: string, startTime: number, duration: number);
+  }
+  export class Performance {
+  constructor();
+  /** Milisegundos monotónicos transcurridos desde timeOrigin. */
+  now(): number;
+  /** Registra una marca con el instante actual. */
+  mark(name: string): PerformanceEntry;
+  /** Mide la duración entre dos marcas(o desde startMark hasta ahora). */
+  measure(name: string, startMark?: string, endMark?: string): PerformanceEntry;
+  clearMarks(name?: string): void;
+  }
+  export function hrtimeNs(): bigint;
+  export function timeOrigin(): number;
+  export function now(): number;
+  export const performance: Performance;
+}
+
 declare module "estatic:process" {
     function argumentOf(index: number): string;
     function argumentTotal(): number;
@@ -548,6 +1154,87 @@ declare module "estatic:regexp" {
   }
 }
 
+declare module "estatic:stream" {
+  export interface StreamReadResult<T> {
+    value: T | undefined;
+    done: boolean;
+  }
+  export class __QueueState<T> {
+  items: T[];
+  head: number;
+  closed: boolean;
+  errored: boolean;
+  errorMessage: string;
+  locked: boolean;
+  waiters: (();
+  constructor();
+  }
+  export class ReadableStreamDefaultController<T> {
+  constructor(state: rc<__QueueState<T>>);
+  enqueue(chunk: T): void;
+  close(): void;
+  error(message: string): void;
+  }
+  export interface UnderlyingSource<T> {
+    start?: (controller: rc<ReadableStreamDefaultController<T>>) => void;
+    cancel?: (reason?: string) => void;
+  }
+  export class ReadableStreamDefaultReader<T> {
+  constructor(state: rc<__QueueState<T>>);
+  read(): Promise<StreamReadResult<T>>;
+  cancel(reason?: string): Promise<void>;
+  releaseLock(): void;
+  }
+  export class ReadableStream<T> {
+  constructor(source?: UnderlyingSource<T>);
+  static from<T>(items: T[]): ReadableStream<T>;
+  get locked(): boolean;
+  getReader(): ReadableStreamDefaultReader<T>;
+  cancel(reason?: string): Promise<void>;
+  pipeTo(destination: WritableStream<T>): Promise<void>;
+  pipeThrough<O>(transform: TransformStream<T, O>): ReadableStream<O>;
+  }
+  export interface UnderlyingSink<T> {
+    write?: (chunk: T) => void;
+    close?: () => void;
+    abort?: (reason?: string) => void;
+  }
+  export class __WritableState<T> {
+  onWrite: ((chunk: T);
+  onClose: (();
+  onAbort: ((reason?: string);
+  closed: boolean;
+  locked: boolean;
+  constructor();
+  }
+  export class WritableStreamDefaultWriter<T> {
+  constructor(state: rc<__WritableState<T>>);
+  write(chunk: T): Promise<void>;
+  close(): Promise<void>;
+  abort(reason?: string): Promise<void>;
+  releaseLock(): void;
+  }
+  export class WritableStream<T> {
+  constructor(sink?: UnderlyingSink<T>);
+  get locked(): boolean;
+  getWriter(): WritableStreamDefaultWriter<T>;
+  close(): Promise<void>;
+  abort(reason?: string): Promise<void>;
+  }
+  export class TransformStreamDefaultController<O> {
+  constructor(state: rc<__QueueState<O>>);
+  enqueue(chunk: O): void;
+  terminate(): void;
+  }
+  export interface Transformer<I, O> {
+    transform?: (chunk: I, controller: rc<TransformStreamDefaultController<O>>) => void;
+    flush?: (controller: rc<TransformStreamDefaultController<O>>) => void;
+  }
+  export class TransformStream<I, O> {
+  constructor(transformer?: Transformer<I, O>);
+  }
+}
+
 declare module "estatic:terminal" {
   export function write(text: string): boolean;
   export function writeLine(text: string): boolean;
@@ -587,6 +1274,65 @@ declare module "estatic:terminal" {
   }
 }
 
+declare module "estatic:timers" {
+    function timeout<T>(task: Promise<T>, ms: number, sentinel: T): Promise<T>;
+    function retry<T>(factory: () => Promise<T>, times: number, delayMs: number, sentinel: T): Promise<T>;
+    class __AbortListener {
+    id: number;
+    fn: ();
+    constructor(id: number, fn: () => void);
+    }
+    class __AbortState {
+    aborted: boolean;
+    reason: string;
+    source: CancellationSource;
+    listeners: __AbortListener[];
+    nextId: number;
+    timers: Timer[];
+    constructor();
+    }
+    function __startTimeout(callback: () => void, ms: number): Timer;
+    function __startInterval(callback: () => void, ms: number): Timer;
+    class AbortSignal {
+    constructor(state: rc<__AbortState>);
+    get aborted(): boolean;
+    get reason(): string | undefined;
+    /** Token nativo para pasar directamente a operaciones cancelables del runtime. */
+    token(): CancellationToken;
+    /** Registra un oyente para el evento "abort". Devuelve un id para removeListener. */
+    onAbort(listener: () => void): number;
+    addEventListener(event: string, listener: () => void): number;
+    removeAbortListener(id: number): void;
+    static abort(reason?: string): AbortSignal;
+    static timeout(ms: number): AbortSignal;
+    static any(signals: AbortSignal[]): AbortSignal;
+    }
+    class AbortController {
+    constructor();
+    abort(reason?: string): void;
+    }
+  export class Timeout {
+  constructor(timer: Timer);
+  ref(): Timeout;
+  unref(): Timeout;
+  hasRef(): boolean;
+  close(): void;
+  valid(): boolean;
+  }
+  export function setTimeout(callback: () => void, delayMs?: number): Timeout;
+  export function clearTimeout(handle: Timeout | undefined): void;
+  export function clearTimeout(handle: Timer | undefined): void;
+  export function setInterval(callback: () => void, intervalMs?: number): Timeout;
+  export function clearInterval(handle: Timeout | undefined): void;
+  export function clearInterval(handle: Timer | undefined): void;
+  export function setImmediate(callback: () => void): Timeout;
+  export function clearImmediate(handle: Timeout | undefined): void;
+  export function clearImmediate(handle: Timer | undefined): void;
+  export function queueMicrotask(callback: () => void): void;
+  export function delay(ms?: number): Promise<void>;
+  export function delayValue<T>(ms: number, value: T): Promise<T>;
+}
+
 declare module "estatic:tls" {
   export interface TlsOptions { cert: string; key: string }
   export interface TlsConnectOptions {
@@ -621,6 +1367,80 @@ declare module "estatic:tls" {
   static createServer(options: TlsOptions): Result<TlsServer, Error>;
   static connect(port: number, host: string, options?: TlsConnectOptions): Promise<Result<TlsSocket, Error>>;
   }
+}
+
+declare module "estatic:url" {
+  export function encodeURI(uri: string): string;
+  export function decodeURI(encodedURI: string): Result<string, Error>;
+  export function encodeURIComponent(component: string): string;
+  export function decodeURIComponent(encodedComponent: string): Result<string, Error>;
+  export class __ParamsState {
+  names: string[];
+  items: string[];
+  changed: boolean;
+  constructor();
+  }
+  export class URLSearchParams {
+  constructor(init?: string);
+  constructor(init: Record<string, string>);
+  constructor(init: [string, string][]);
+  constructor(init: URLSearchParams);
+  get size(): number;
+  get(name: string): string | null;
+  getAll(name: string): string[];
+  has(name: string, value?: string): boolean;
+  append(name: string, value: string): void;
+  delete(name: string, value?: string): void;
+  set(name: string, value: string): void;
+  sort(): void;
+  keys(): string[];
+  values(): string[];
+  entries(): [string, string][];
+  forEach(visit: (value: string, name: string) => void): void;
+  toString(): string;
+  }
+  export class __UrlState {
+  protocol: string;
+  username: string;
+  password: string;
+  hostname: string;
+  port: string;
+  pathname: string;
+  hash: string;
+  query: string;
+  plain: boolean;
+  searchParams: URLSearchParams;
+  constructor();
+  }
+  export class URL {
+  constructor(state: rc<__UrlState>);
+  static parse(input: string, base?: string): Result<URL, Error>;
+  static canParse(input: string, base?: string): boolean;
+  get protocol(): string;
+  set protocol(value: string);
+  get username(): string;
+  set username(value: string);
+  get password(): string;
+  set password(value: string);
+  get hostname(): string;
+  set hostname(value: string);
+  get port(): string;
+  set port(value: string);
+  get pathname(): string;
+  set pathname(value: string);
+  get hash(): string;
+  set hash(value: string);
+  get searchParams(): URLSearchParams;
+  get host(): string;
+  get origin(): string;
+  get search(): string;
+  set search(value: string);
+  get href(): string;
+  toString(): string;
+  toJSON(): string;
+  }
+  export function fileURLToPath(url: string): Result<string, Error>;
+  export function pathToFileURL(path: string): URL;
 }
 
 declare module "estatic:websocket" {

@@ -3,19 +3,19 @@
 // (substring con 2 args sigue siendo gap — V30.56. `as` cast con
 // variant no genera conversion runtime todavia — V30.56.)
 let s: string = "hello world";
-let first: string = charAt(s, 0);
-let idx: number = indexOf(s, "world", 0);
-let sub: string = substring(s, 6, 11);
+let first: string = s.charAt(0);
+let idx: number = s.indexOf("world", 0);
+let sub: string = s.substring(6, 11);
 
 print(first);
 print(numberToString(idx));
 print(sub);
 
-// V30.55: arr[i] = x con auto-resize.
-let arr: number[] = [];
+// Acceso indexado con comprobación de límites.
+let arr: number[] = [0, 0, 0, 0];
 arr[0] = 100;
 arr[3] = 300;
-print(numberToString(length(arr)));
+print(numberToString(arr.length));
 print(numberToString(arr[0]));
 print(numberToString(arr[3]));
 

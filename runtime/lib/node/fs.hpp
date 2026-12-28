@@ -191,6 +191,47 @@ inline Outcome run(const std::string& operation, const Texts& args) {
         timespec times[2]; for (int k = 0; k < 2; ++k) { const double seconds = std::strtod(args[static_cast<std::size_t>(k) + 1].c_str(), nullptr); times[k].tv_sec = static_cast<time_t>(seconds); times[k].tv_nsec = static_cast<long>((seconds - static_cast<double>(times[k].tv_sec)) * 1e9); }
         return ::utimensat(AT_FDCWD, path.c_str(), times, 0) == 0 ? done() : failed("utime", path);
     }
+    if (operation == "open") {
+        const std::string& f = args[1];
+        int flags = O_RDONLY;
+        if (f == "r+") flags = O_RDWR;
+        else if (f == "w") flags = O_WRONLY | O_CREAT | O_TRUNC;
+        else if (f == "wx") flags = O_WRONLY | O_CREAT | O_TRUNC | O_EXCL;
+        else if (f == "w+") flags = O_RDWR | O_CREAT | O_TRUNC;
+        else if (f == "a") flags = O_WRONLY | O_CREAT | O_APPEND;
+        else if (f == "ax") flags = O_WRONLY | O_CREAT | O_APPEND | O_EXCL;
+        else if (f == "a+") flags = O_RDWR | O_CREAT | O_APPEND;
+        const int fd = openFile(path, flags, mode(2));
+        return fd < 0 ? failed("open", path) : Outcome::success(Texts{number(static_cast<double>(fd))});
+    }
+    if (operation == "close") {
+        const int fd = static_cast<int>(mode(0));
+        return ::close(fd) == 0 ? done() : failed("close");
+    }
+    if (operation == "readSlice") {
+        const int fd = static_cast<int>(mode(0));
+        const std::size_t length = static_cast<std::size_t>(std::strtod(args[1].c_str(), nullptr));
+        const long long pos = static_cast<long long>(std::strtod(args[2].c_str(), nullptr));
+        std::string buf(length, '\0');
+        ssize_t got = 0;
+        do {
+            got = pos >= 0 ? ::pread(fd, buf.data(), length, static_cast<off_t>(pos)) : fsRead(fd, buf.data(), length);
+        } while (got < 0 && errno == EINTR);
+        if (got < 0) return failed("read");
+        buf.resize(static_cast<std::size_t>(got));
+        return Outcome::success(Texts{std::move(buf)});
+    }
+    if (operation == "writeSlice") {
+        const int fd = static_cast<int>(mode(0));
+        const std::string& data = args[1];
+        const long long pos = static_cast<long long>(std::strtod(args[2].c_str(), nullptr));
+        ssize_t sent = 0;
+        do {
+            sent = pos >= 0 ? ::pwrite(fd, data.data(), data.size(), static_cast<off_t>(pos)) : fsWrite(fd, data.data(), data.size());
+        } while (sent < 0 && errno == EINTR);
+        if (sent < 0) return failed("write");
+        return Outcome::success(Texts{number(static_cast<double>(sent))});
+    }
     errno = EINVAL; return failed(operation, path);
 }
 inline bool exists(std::string path) { return ::access(path.c_str(), F_OK) == 0; }

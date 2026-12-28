@@ -34,31 +34,38 @@ que puede fallar devuelve `Result<T, Error>` y las opciones son las de esas libr
 
 | Módulo | Qué hay |
 |---|---|
-| `fs` | `readFileSync` (también con el descriptor: `readFileSync(0, "utf8")`), `writeFileSync`, `appendFileSync`, `existsSync`, `mkdirSync`, `readdirSync` (`recursive`, `withFileTypes`), `statSync`, `lstatSync`, `rmSync`, `rmdirSync`, `unlinkSync`, `renameSync`, `copyFileSync`, `cpSync`, `accessSync`, `chmodSync`, `symlinkSync`, `readlinkSync`, `realpathSync`, `mkdtempSync`, `truncateSync`, `utimesSync`, `constants`, `promises` |
-| `fs/promises` | Las mismas, con promesas |
+| `fs` | `readFileSync` (también con el descriptor: `readFileSync(0, "utf8")`), `writeFileSync`, `appendFileSync`, `existsSync`, `mkdirSync`, `readdirSync` (`recursive`, `withFileTypes`), `statSync`, `lstatSync`, `rmSync`, `rmdirSync`, `unlinkSync`, `renameSync`, `copyFileSync`, `cpSync`, `accessSync`, `chmodSync`, `symlinkSync`, `readlinkSync`, `realpathSync`, `mkdtempSync`, `truncateSync`, `utimesSync`, `openSync`, `readSync`, `writeSync`, `closeSync`, `watch`, `constants`, `promises` |
+| `fs/promises` | Las operaciones asíncronas con promesas |
 | `path`, `path/posix` | Todo menos `win32` y `matchesGlob` |
-| `process` | `argv`, `env`, `exit`, `exitCode`, `cwd`, `pid`, `ppid`, `platform`, `arch`, `execPath`, `uptime`, `stdin`, `stdout`, `stderr` |
+| `process` | `argv`, `env`, `exit`, `exitCode`, `cwd`, `chdir`, `pid`, `ppid`, `platform`, `arch`, `execPath`, `uptime`, `kill`, `memoryUsage`, `hrtime.bigint`, `nextTick`, `version`, `versions`, `stdin`, `stdout`, `stderr` |
 | `child_process` | `execSync`, `execFileSync`, `spawnSync` (`cwd`, `env`, `input`, `stdio`, `shell`, `encoding`) y `spawn` sin opciones |
 | `os` | `EOL`, `platform`, `type`, `arch`, `release`, `hostname`, `homedir`, `tmpdir`, `userInfo`, `totalmem`, `freemem`, `uptime`, `loadavg`, `availableParallelism`… |
 | `http` | El servidor: `createServer`, `listen`, `close`, `address`; `req.method`, `url`, `headers`, `on("data" \| "end")`; `res.writeHead`, `setHeader`, `statusCode`, `write`, `end`, `on("finish")` |
-| `url` | `fileURLToPath`, `pathToFileURL` |
-| `buffer` | `Buffer.from`, `alloc`, `allocUnsafe`, `concat`, `byteLength`, `isBuffer`; `toString`, `length`, `equals`, `compare`, `subarray` y `slice` (vistas de la misma memoria), `copy`, `at`, `indexOf`, `includes`, `readInt`/`readUInt` de 8, 16 y 32 bits, `writeInt8` y `writeUInt` de 8, 16 y 32 bits. Con `--exceptions`, un índice o un valor fuera de rango lanza el `RangeError` de Node; sin ella, termina el programa |
-| `timers/promises` | `setTimeout` |
-| `dns/promises` | `lookup` (la primera dirección IPv4) |
-| `events` | `EventEmitter`: `on`, `once`, `off`, `prependListener`, `emit` (hasta 4 valores), `listenerCount`, `eventNames`, `removeAllListeners`; `class X extends EventEmitter` |
-| `crypto` | `createHash` y `createHmac` (`md5`, `sha1`, `sha256`, `sha512`), `randomBytes`, `randomInt`, `randomUUID`, `timingSafeEqual` |
-| `util` | `inspect` (sin opciones), `format`, `promisify` (funciones de 0 a 2 argumentos y un callback), `isDeepStrictEqual` |
+| `net` | `createServer`, `connect`, `createConnection`, `Socket`, `Server`, `isIP`, `isIPv4`, `isIPv6` |
+| `tls` | `connect`, `TLSSocket` |
+| `url` | `URL` (`canParse`, `parse`), `URLSearchParams`, `fileURLToPath`, `pathToFileURL`, `encodeURI`, `decodeURI`, `encodeURIComponent`, `decodeURIComponent` |
+| `querystring` | `parse`, `stringify`, `escape`, `unescape`, `decode`, `encode` |
+| `buffer` | `Buffer.from` (`string`, `Buffer`, `Uint8Array`, `number[]`), `alloc`, `allocUnsafe`, `concat`, `byteLength`, `isBuffer`; `toString`, `toUint8Array`, `length`, `equals`, `compare`, `subarray` y `slice` (vistas de la misma memoria), `copy`, `at`, `indexOf`, `includes`, `write`, `fill`, lectura/escritura de enteros, `Float` y `Double` BE/LE. Con `--exceptions`, un índice o un valor fuera de rango lanza el `RangeError` de Node; sin ella, termina el programa |
+| `timers`, `timers/promises` | `setTimeout`, `clearTimeout`, `setInterval`, `clearInterval`, `setImmediate`, `clearImmediate`, `queueMicrotask`, `Timeout` (`ref`/`unref`/`hasRef`) |
+| `perf_hooks` | `performance` (`now`, `timeOrigin`, `mark`, `measure`, `clearMarks`), `Performance`, `PerformanceEntry` |
+| `zlib` | `gzipSync`, `gunzipSync`, `deflateSync`, `inflateSync`, `deflateRawSync`, `inflateRawSync`, `unzipSync`, `constants` |
+| `stream`, `stream/web`, `stream/promises` | `Readable`, `Writable`, `Transform`, `PassThrough`, `pipeline`; Web Streams `ReadableStream`, `WritableStream`, `TransformStream` |
+| `dns`, `dns/promises` | `lookup` (callback y promesa, primera dirección IPv4) |
+| `events` | `EventEmitter`: `on`, `once`, `off`, `prependListener`, `emit` (hasta 4 valores), `listenerCount`, `eventNames`, `removeAllListeners`, `once(emitter, event)`; `class X extends EventEmitter` |
+| `crypto` | `createHash`, `createHmac` (`md5`, `sha1`, `sha256`, `sha512`), `createCipheriv`, `createDecipheriv` (`aes-128/256-cbc/ctr/gcm`), `pbkdf2Sync`, `scryptSync`, `randomBytes`, `randomInt`, `randomUUID`, `getRandomValues`, `timingSafeEqual`, `webcrypto` |
+| `util` | `inspect` (sin opciones), `format`, `promisify` (funciones de 0 a 2 argumentos y un callback), `isDeepStrictEqual`, `parseArgs` |
 | `assert`, `assert/strict` | `assert(x)`, `ok`, `equal`, `strictEqual`, `deepEqual`, `deepStrictEqual` y sus contrarios, `throws`, `doesNotThrow`, `rejects`, `match`, `doesNotMatch`, `fail` |
-| `readline` | `createInterface`: `for await`, `on("line" \| "close")`, `question`, `close`. `readline/promises`: `question` |
+| `readline`, `readline/promises` | `createInterface`: `for await`, `on("line" \| "close")`, `question`, `close` |
 | `worker_threads` | El de [`estatic:worker_threads`](./workers.md) |
+| `test` | `test`, `it`, `describe`, `before`, `after`, `beforeEach`, `afterEach` |
 
-Sin import están `process`, `Buffer` y `JSON`. `url`, `dns/promises`, `events`, `crypto`, `util` y `assert` necesitan `--exceptions`. Otro
+Sin import están `process`, `Buffer`, `JSON` y las globales listadas abajo. `zlib`, `net`, `tls`, `dns`, `dns/promises`, `events`, `crypto`, `util`, `assert` y `test` necesitan `--exceptions`. Otro
 módulo de Node da `E2112`, y un nombre que falte dentro de uno, un error que dice cuál.
 
 ## Diferencias con Node
 
-- `readFileSync(p)` sin codificación da un `Buffer` de verdad, pero con lo justo: no se indexa
-  (`b[0]`), no se concatena a un string sin `toString()` y no se imprime.
+- `readFileSync(p)` sin codificación da un `Buffer` de verdad, pero no se indexa directamente
+  (`b[0]`): usa `b.at(0)` o `b.readUInt8(0)` (o `b.toUint8Array()`).
 - `process.argv[0]` y `process.argv[1]` son el ejecutable, como en un programa empaquetado con Node.
   `process.argv[2]` es `string | undefined` si el código pregunta si está (`??`, `||`, `!x`, `if (x)`);
   si solo se imprime, sale `undefined`; en los demás casos un argumento que falta termina el programa.
@@ -78,14 +85,26 @@ módulo de Node da `E2112`, y un nombre que falte dentro de uno, un error que di
   mensaje no es el de Node.
 - `res.writeHead` no devuelve la respuesta: `res.writeHead(200).end()` se escribe en dos líneas.
 - Lo que limita al dialecto limita también aquí: `for (const x of lista) x.campo = 1` modifica una copia.
-- No están las versiones con callback de `fs` ni de `child_process`, los streams, ni el cliente de `http`.
+- No están las versiones con callback de `fs` ni de `child_process`, ni el cliente de `http`.
 
 Por dentro, la tabla de módulos y los ajustes del árbol están en
-[`compiler/modules/node-imports.ts`](../compiler/modules/node-imports.ts), y las librerías con la forma de
-Node en `runtime/lib/node/`.
+[`compiler/modules/node-imports.ts`](../compiler/modules/node-imports.ts), las librerías puras de Estatic
+en `runtime/lib/` (`estatic:timers`, `estatic:encoding`, `estatic:url`, `estatic:perf`, `estatic:events`,
+`estatic:stream`, `estatic:async`, `estatic:fetch`, `estatic:websocket`…) y las fachadas de Node en
+`runtime/lib/node/`.
 
 ## Globales
 
-Sin importarlas, como en Node: `process`, `Buffer`, `JSON`, `Date` (la clase de `estatic:date`), `structuredClone` y, con
-excepciones, `URL`, `URLSearchParams` y `fetch`. `new URLSearchParams(…)` acepta un texto; la respuesta de `fetch` tiene
-`status`, `ok`, `headers` y `text()`. El cuerpo de una petición se puede leer con `for await (const parte of req)`.
+En el dialecto base estas APIs viven en sus módulos `estatic:*` (sin contaminar el ámbito global).
+Con `--node` / `--node-imports` se inyectan automáticamente cuando el código las usa sin declararlas:
+
+- `process`, `Buffer`, `JSON`, `Date` (`estatic:date`), `structuredClone`
+- `clearTimeout`, `clearInterval`, `setImmediate`, `clearImmediate`, `queueMicrotask` (`estatic:timers`)
+- `TextEncoder`, `TextDecoder`, `atob`, `btoa` (`estatic:encoding`)
+- `URL`, `URLSearchParams`, `encodeURI`, `decodeURI`, `encodeURIComponent`, `decodeURIComponent` (`estatic:url`)
+- `AbortController`, `AbortSignal` (`estatic:async`)
+- `performance` (`estatic:perf`)
+- `Event`, `CustomEvent`, `EventTarget` (`estatic:events`)
+- `ReadableStream`, `WritableStream`, `TransformStream` (`estatic:stream`)
+- Con `--exceptions`: `fetch`, `Headers`, `Request`, `Response`, `Blob`, `FormData` (`estatic:fetch`), `WebSocket` (`estatic:websocket`) y `crypto` (`node:crypto`). El cuerpo de una petición HTTP se puede leer con `for await (const parte of req)`.
+

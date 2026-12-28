@@ -43,6 +43,7 @@ struct UserTimer {
     LibuvEventLoop* loop = nullptr;
     bool repeat = false;
     bool closing = false;
+    bool refed = true;
     std::list<std::shared_ptr<UserTimer>>::iterator selfIt{};
     bool hasSelfIt = false;
 };
@@ -97,6 +98,8 @@ public:
     // setTimeout / setInterval (runtime/ets_timer.hpp).
     std::shared_ptr<UserTimer> startUserTimer(std::function<void()> callback, uint64_t ms, bool repeat);
     void closeUserTimer(UserTimer* timer) noexcept;
+    void refUserTimer(UserTimer* timer) noexcept;
+    void unrefUserTimer(UserTimer* timer) noexcept;
     // watchFs / unwatchFs (runtime/ets_fs_watcher.hpp). nullptr si no se puede vigilar.
     std::shared_ptr<UserWatch> startUserWatch(const std::string& path,
         std::function<void(const std::string&, int)> callback, bool recursive);
@@ -185,6 +188,7 @@ private:
     std::list<std::unique_ptr<PollState>> closingPolls_;
     std::list<std::unique_ptr<TimerEntry>> timers_;
     std::list<std::shared_ptr<UserTimer>> userTimers_;
+    std::size_t refedUserTimers_ = 0;
     std::list<std::shared_ptr<UserWatch>> userWatches_;
     std::vector<DetachedEntry> detached_;
     std::mutex postedMutex_;

@@ -16,6 +16,12 @@
 @cpp_native("ets_node::readInt") function nativeReadInt(bytes: constRef<string>, from: number, count: number, offset: number, width: number, bigEndian: boolean, isSigned: boolean): number;
 @cpp_native("ets_node::writeInt") function nativeWriteInt(bytes: ref<string>, from: number, count: number, value: number, offset: number, width: number, bigEndian: boolean, isSigned: boolean): number;
 @cpp_native("ets_node::copyBytes") function nativeCopyBytes(target: ref<string>, targetFrom: number, targetCount: number, source: constRef<string>, sourceFrom: number, sourceCount: number, targetStart: number, sourceStart: number, sourceEnd: number): number;
+@cpp_native("ets_node::readFloat") function nativeReadFloat(bytes: constRef<string>, from: number, count: number, offset: number, bigEndian: boolean): number;
+@cpp_native("ets_node::readDouble") function nativeReadDouble(bytes: constRef<string>, from: number, count: number, offset: number, bigEndian: boolean): number;
+@cpp_native("ets_node::writeFloat") function nativeWriteFloat(bytes: ref<string>, from: number, count: number, value: number, offset: number, bigEndian: boolean): number;
+@cpp_native("ets_node::writeDouble") function nativeWriteDouble(bytes: ref<string>, from: number, count: number, value: number, offset: number, bigEndian: boolean): number;
+@cpp_native("ets_node::fillRange") function nativeFillRange(bytes: ref<string>, from: number, count: number, pattern: string, offset: number, end: number): void;
+import { bytesToRawString, rawStringToBytes } from "../encoding";
 
 export type BufferEncoding = "utf8" | "utf-8" | "ascii" | "latin1" | "binary" | "base64" | "base64url" | "hex";
 
@@ -29,6 +35,7 @@ export class Buffer {
   constructor(bytes: string) { this.__offset = 0; this.length = bytes.length; this.__state = new __BufferState(bytes); }
   constructor(state: rc<__BufferState>, offset: number, length: number) { this.__state = state; this.__offset = offset; this.length = length; }
   get __bytes(): string { return nativeViewBytes(this.__state.bytes, this.__offset, this.length); }
+  toUint8Array(): Uint8Array { return rawStringToBytes(this.__bytes); }
   toString(encoding: BufferEncoding = "utf8"): string { return nativeViewText(this.__state.bytes, this.__offset, this.length, encoding); }
   equals(other: Buffer): boolean { return this.compare(other) == 0; }
   compare(other: Buffer): number { return nativeCompare(this.__state.bytes, this.__offset, this.length, other.__state.bytes, other.__offset, other.length); }
@@ -55,12 +62,52 @@ export class Buffer {
   readUInt32LE(offset: number = 0): number { return nativeReadInt(this.__state.bytes, this.__offset, this.length, offset, 4, false, false); }
   readInt32BE(offset: number = 0): number { return nativeReadInt(this.__state.bytes, this.__offset, this.length, offset, 4, true, true); }
   readInt32LE(offset: number = 0): number { return nativeReadInt(this.__state.bytes, this.__offset, this.length, offset, 4, false, true); }
+  readFloatBE(offset: number = 0): number { return nativeReadFloat(this.__state.bytes, this.__offset, this.length, offset, true); }
+  readFloatLE(offset: number = 0): number { return nativeReadFloat(this.__state.bytes, this.__offset, this.length, offset, false); }
+  readDoubleBE(offset: number = 0): number { return nativeReadDouble(this.__state.bytes, this.__offset, this.length, offset, true); }
+  readDoubleLE(offset: number = 0): number { return nativeReadDouble(this.__state.bytes, this.__offset, this.length, offset, false); }
   writeUInt8(value: number, offset: number = 0): number { return this.__write(value, offset, 1, true, false); }
   writeInt8(value: number, offset: number = 0): number { return this.__write(value, offset, 1, true, true); }
   writeUInt16BE(value: number, offset: number = 0): number { return this.__write(value, offset, 2, true, false); }
   writeUInt16LE(value: number, offset: number = 0): number { return this.__write(value, offset, 2, false, false); }
+  writeInt16BE(value: number, offset: number = 0): number { return this.__write(value, offset, 2, true, true); }
+  writeInt16LE(value: number, offset: number = 0): number { return this.__write(value, offset, 2, false, true); }
   writeUInt32BE(value: number, offset: number = 0): number { return this.__write(value, offset, 4, true, false); }
   writeUInt32LE(value: number, offset: number = 0): number { return this.__write(value, offset, 4, false, false); }
+  writeInt32BE(value: number, offset: number = 0): number { return this.__write(value, offset, 4, true, true); }
+  writeInt32LE(value: number, offset: number = 0): number { return this.__write(value, offset, 4, false, true); }
+  writeFloatBE(value: number, offset: number = 0): number { const from: number = this.__offset; const count: number = this.length; return nativeWriteFloat(ref(this.__state.bytes), from, count, value, offset, true); }
+  writeFloatLE(value: number, offset: number = 0): number { const from: number = this.__offset; const count: number = this.length; return nativeWriteFloat(ref(this.__state.bytes), from, count, value, offset, false); }
+  writeDoubleBE(value: number, offset: number = 0): number { const from: number = this.__offset; const count: number = this.length; return nativeWriteDouble(ref(this.__state.bytes), from, count, value, offset, true); }
+  writeDoubleLE(value: number, offset: number = 0): number { const from: number = this.__offset; const count: number = this.length; return nativeWriteDouble(ref(this.__state.bytes), from, count, value, offset, false); }
+  write(text: string, offset: number = 0, length?: number, encoding: BufferEncoding = "utf8"): number {
+    const encoded: string = nativeEncode(text, encoding);
+    const maxLen: number = length !== undefined ? length : this.length - offset;
+    const toCopy: number = encoded.length < maxLen ? encoded.length : maxLen;
+    if (offset < 0 || offset >= this.length || toCopy <= 0) return 0;
+    const avail: number = this.length - offset;
+    const actual: number = toCopy < avail ? toCopy : avail;
+    const from: number = this.__offset; const room: number = this.length;
+    return nativeCopyBytes(ref(this.__state.bytes), from, room, encoded, 0, encoded.length, offset, 0, actual);
+  }
+  fill(value: number, offset: number = 0, end?: number): Buffer {
+    const finish: number = end !== undefined ? end : this.length;
+    const from: number = this.__offset; const count: number = this.length;
+    nativeFillRange(ref(this.__state.bytes), from, count, nativeAllocFillByte(1, value), offset, finish);
+    return this;
+  }
+  fill(value: string, offset: number = 0, end?: number, encoding: BufferEncoding = "utf8"): Buffer {
+    const finish: number = end !== undefined ? end : this.length;
+    const from: number = this.__offset; const count: number = this.length;
+    nativeFillRange(ref(this.__state.bytes), from, count, nativeEncode(value, encoding), offset, finish);
+    return this;
+  }
+  fill(value: Buffer, offset: number = 0, end?: number): Buffer {
+    const finish: number = end !== undefined ? end : this.length;
+    const from: number = this.__offset; const count: number = this.length;
+    nativeFillRange(ref(this.__state.bytes), from, count, value.__bytes, offset, finish);
+    return this;
+  }
   __write(value: number, offset: number, width: number, bigEndian: boolean, isSigned: boolean): number {
     const from: number = this.__offset; const count: number = this.length; return nativeWriteInt(ref(this.__state.bytes), from, count, value, offset, width, bigEndian, isSigned);
   }
@@ -70,6 +117,7 @@ export class Buffer {
   }
   static from(text: string, encoding: BufferEncoding = "utf8"): Buffer { return new Buffer(nativeEncode(text, encoding)); }
   static from(other: Buffer): Buffer { return new Buffer(other.__bytes); }
+  static from(bytes: Uint8Array): Buffer { return new Buffer(bytesToRawString(bytes)); }
   static from(bytes: number[]): Buffer { return new Buffer(nativeFromNumbers(bytes)); }
   static alloc(size: number, fill: number = 0): Buffer { return new Buffer(nativeAllocFillByte(size, fill)); }
   static alloc(size: number, fill: string, encoding: BufferEncoding = "utf8"): Buffer { return new Buffer(nativeAllocBytes(size, nativeEncode(fill, encoding))); }
