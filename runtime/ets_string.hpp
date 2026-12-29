@@ -239,7 +239,7 @@ inline double length(const std::tuple<T...>&) {
 // y containers con operator<<. Para tipos que no tengan operator<<,
 // emite "<unstringifiable>" para que el error sea detectable.
 // ----------------------------------------------------------------------------
-#include <sstream>
+// (Usa std::ostringstream ya incluido al inicio de esta cabecera.)
 // ----------------------------------------------------------------------------
 // inspect: arrays, tuplas, Map, Set y T | undefined con el formato de
 // console.log / util.inspect de Node (#214): `[ 1, 2 ]`, `[ 'a' ]`,
