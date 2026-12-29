@@ -1274,6 +1274,41 @@ declare module "estatic:terminal" {
   }
 }
 
+declare module "estatic:test" {
+  export class TestSummary {
+  total: number;
+  passed: number;
+  failed: number;
+  skipped: number;
+  durationMs: number;
+  constructor(total: number, passed: number, failed: number, skipped: number, durationMs: number);
+  }
+  export function beginSuite(name: string): void;
+  export function endSuite(): void;
+  export function describe(name: string, fn: () => void): void;
+  export function context(name: string, fn: () => void): void;
+  export function beforeEach(fn: () => void): void;
+  export function afterEach(fn: () => void): void;
+  export function test(name: string, fn: () => void): void;
+  export function testAsync(name: string, fn: () => Promise<void>): Promise<void>;
+  export function skip(name: string, _fn: () => void): void;
+  export function summary(): TestSummary;
+  export function report(): TestSummary;
+  export function resetTests(): void;
+  export function assert(condition: boolean, message?: string, expr?: string, fn?: string, line?: number): void;
+  export function assertFalse(condition: boolean, message?: string, expr?: string, fn?: string, line?: number): void;
+  export function assertEq<T>(actual: T, expected: T, message?: string, actualExpr?: string, expectedExpr?: string, fn?: string, line?: number): void;
+  export function assertNeq<T>(actual: T, unexpected: T, message?: string, actualExpr?: string, unexpectedExpr?: string, fn?: string, line?: number): void;
+  export function assertApprox(actual: number, expected: number, epsilon?: number, message?: string, actualExpr?: string, fn?: string, line?: number): void;
+  export function assertArrayEq<T>(actual: constRef<T[]>, expected: constRef<T[]>, message?: string, actualExpr?: string, fn?: string, line?: number): void;
+  export function assertContains(haystack: string, needle: string, message?: string, haystackExpr?: string, fn?: string, line?: number): void;
+  export function assertGt(actual: number, bound: number, message?: string, actualExpr?: string, boundExpr?: string, fn?: string, line?: number): void;
+  export function assertGte(actual: number, bound: number, message?: string, actualExpr?: string, boundExpr?: string, fn?: string, line?: number): void;
+  export function assertLt(actual: number, bound: number, message?: string, actualExpr?: string, boundExpr?: string, fn?: string, line?: number): void;
+  export function assertLte(actual: number, bound: number, message?: string, actualExpr?: string, boundExpr?: string, fn?: string, line?: number): void;
+  export function fail(message?: string, fn?: string, line?: number): void;
+}
+
 declare module "estatic:timers" {
     function timeout<T>(task: Promise<T>, ms: number, sentinel: T): Promise<T>;
     function retry<T>(factory: () => Promise<T>, times: number, delayMs: number, sentinel: T): Promise<T>;
