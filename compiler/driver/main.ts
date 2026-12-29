@@ -16,7 +16,7 @@ import {convertCommand} from "./convert";
 import {watchCommand,formatWatchList} from "./watch";
 import { syntaxIdentity, forkWorker, finishWorker, waitWorker, readSnapshot, publishRecord, canonicalFile, processors, environment, environmentDefined, setEnvironment, exists, readText, stdinText, writeText, hostError, launch, poll, pause, files, compilerHome, objectKeys, directories, remove, rename, now, executable, contentHash, fileMetadata, configureProgress, progressInteractive, progressStart, progressDetail, progressTick, progressFinish, progressSummary, progressNote } from "../platform/index";
 import { quoteSource, SourceDiagnostic } from "../diag/index";
-import {renderDiagnostic,renderSummary,setDiagnosticCatalog,explainCode,diagnosticJson,setDiagnosticSource, byteIndex, displayPath } from "./diagnostics";
+import {renderDiagnostic,renderSummary,setDiagnosticCatalog,explainCode,diagnosticJson,setDiagnosticSource, byteIndex, displayPath, extractFixSuggestions, FixSuggestion } from "./diagnostics";
 function driverError(message:string,status:number=1):void{progressFinish(false);printError(message);exitProcess(status);}
 function checkedWrite(path:string,text:string):void{if(!writeText(path,text))driverError(hostError());}
 function checkedRead(path:string):string{const text=readText(path);if(hostError()!="")driverError(hostError());return text;}
@@ -24,7 +24,7 @@ function pathAt(base:string,path:string):string{return normalizePath(path.starts
 function parent(path:string):string{let end:number=-1;for(let k:number=0;k<path.length;k=k+1)if(path.charAt(k)=="/")end=k;return end<0?".":path.slice(0,end);}
 function stem(path:string):string{let start:number=0;let end:number=path.length;for(let k:number=0;k<path.length;k=k+1){if(path.charAt(k)=="/"){start=k+1;end=path.length;}else if(path.charAt(k)==".")end=k;}return path.slice(start,end);}
 function execute(command:string[],output:string="",errors:string=""):number{progressDetail(command.join(" "));const pid=launch(command,output,errors);if(pid<0)driverError(hostError());let status=poll(pid);while(status<0){progressTick();pause(80);status=poll(pid);}return status;}
-function help():string{return "Uso: etsc build|run [entrada.ts] [opciones]\n  --check                  Verificar sin generar\n  --format json            Con --check: diagnósticos en JSON para el LSP (uno por fichero, salida 0)\n  --stdin-file <ruta>      Leer esa ruta desde stdin (texto sin guardar del editor)\n  --emit-interface         Imprimir la interfaz pública del módulo y su interfaceHash (JSON)\n  --explain-perf           Comprobar y listar las copias evitables, de la más cara a la más barata, con su arreglo\n  --exceptions             Permitir throw, try, catch y finally (o \"compiler\": { \"exceptions\": true }); sin ella los errores se devuelven con Result<T, E>\n  --node                   Compilar código de Node tal cual: activa --exceptions, --ref-objects, --infer-returns, --node-imports, --inheritance, --any y --unknown (o \"compiler\": { \"node\": true })\n  --ref-objects            Compartir clases, objetos, arrays, Map y Set al asignarlos, como en TypeScript (o \"compiler\": { \"refObjects\": true })\n  --any                    Permitir any: valores que se comprueban al ejecutar (o \"compiler\": { \"any\": true })\n  --unknown                Permitir unknown: valores que hay que comprobar antes de usar (o \"compiler\": { \"unknown\": true })\n  --inheritance            Permitir class B extends A, super, abstract y override; necesita --ref-objects (o \"compiler\": { \"inheritance\": true })\n  --node-imports           Entender los imports de Node (node:fs, path…) y sus globales (o \"compiler\": { \"nodeImports\": true }); con --exceptions sus funciones lanzan, sin ella devuelven Result<T, E>\n  --infer-returns          Deducir el tipo de retorno que falta en funciones y métodos (o \"compiler\": { \"inferReturns\": true })\n  --auto-ref               Pasar por referencia los argumentos que se copian sin necesidad, sin cambiar el resultado del programa\n  --tree                   Quitar del binario todo lo que el programa no usa (funciones, métodos, globales y runtime); con --release da el más pequeño\n  --unity                  Compilar el programa como un único .cpp (sin unidades por módulo)\n  --shared                 Generar una librería dinámica (.so/.dylib) con las funciones @dlexport; necesita --binary o output.binary\n  --unchecked              Sin comprobación de rango en índices de arrays (fuera de rango = comportamiento indefinido); con --release añade -O3\n  --release                Optimizar (compiler.releaseFlags; por defecto -O2). Sin él, -O0: compila antes, pero el ejecutable es mucho más lento (build avisa; --no-progress lo calla)\n  -o archivo.cpp           Ruta C++\n  --binary archivo         Ruta ejecutable (con build)\n  --from-ir archivo        Generar desde ets-ir-2 verificado\n  --emit-ir archivo        Guardar IR\n  --config archivo         JSON u objeto declarativo\n  --root ruta | --alias nombre ruta | --cache ruta\n  --cxx compilador | --cxx-flag flag | --link-flag flag\n  --jobs N                 Procesos de análisis (1..32; por defecto 1)\n  --profile-analysis       Tiempos, CPU y RSS por fase en stderr\n  --verbose | --no-progress\n  init [directorio] [--no-src] [--node] | update-types [directorio]\n  fmt [--check] ruta...    Formatear ficheros o directorios (- : de stdin a stdout); --check solo lista los que cambiarían\n  init lib [directorio]    Crear una librería (módulos importables, sin punto de entrada)\n  update [versión] [--list | --dry-run]  Actualizar etsc (sin versión: la última)\n  install <nombre|url-git> [versión] [-g]  Instalar una librería (sin URL busca en github.com/estatic-lib/<nombre>); sin argumentos, descarga las que falten\n  migrate entrada.ts [-o salida.ts]  Convertir TypeScript a ETS: tipos de retorno inferidos e imports de Node a estatic:*\n  watch [build|run] [entrada] [opciones]  Reconstruir (y relanzar, con run) al cambiar una fuente\n  --no-src                 (init) no crear src/: para una carpeta que ya tiene código\n  --node                   (init) proyecto con \"node\": true, para código de Node\n  --explain CÓDIGO     Explicar un código de error (ej. E3003). ESTC_LANG=en: mensajes en inglés\n  --help | --version\n";}
+function help():string{return "Uso: etsc build|run [entrada.ts] [opciones]\n  --check                  Verificar sin generar\n  --fix [--dry-run]        Aplicar arreglos automáticos sugeridos por el compilador\n  --max-errors N           Máximo de errores mostrados (0 = todos; por defecto 15)\n  --format json            Con --check: diagnósticos en JSON para el LSP (uno por fichero, salida 0)\n  --stdin-file <ruta>      Leer esa ruta desde stdin (texto sin guardar del editor)\n  --emit-interface         Imprimir la interfaz pública del módulo y su interfaceHash (JSON)\n  --explain-perf           Comprobar y listar las copias evitables, de la más cara a la más barata, con su arreglo\n  --exceptions             Permitir throw, try, catch y finally (o \"compiler\": { \"exceptions\": true }); sin ella los errores se devuelven con Result<T, E>\n  --node                   Compilar código de Node tal cual: activa --exceptions, --ref-objects, --infer-returns, --node-imports, --inheritance, --any y --unknown (o \"compiler\": { \"node\": true })\n  --ref-objects            Compartir clases, objetos, arrays, Map y Set al asignarlos, como en TypeScript (o \"compiler\": { \"refObjects\": true })\n  --any                    Permitir any: valores que se comprueban al ejecutar (o \"compiler\": { \"any\": true })\n  --unknown                Permitir unknown: valores que hay que comprobar antes de usar (o \"compiler\": { \"unknown\": true })\n  --inheritance            Permitir class B extends A, super, abstract y override; necesita --ref-objects (o \"compiler\": { \"inheritance\": true })\n  --node-imports           Entender los imports de Node (node:fs, path…) y sus globales (o \"compiler\": { \"nodeImports\": true }); con --exceptions sus funciones lanzan, sin ella devuelven Result<T, E>\n  --infer-returns          Deducir el tipo de retorno que falta en funciones y métodos (o \"compiler\": { \"inferReturns\": true })\n  --auto-ref               Pasar por referencia los argumentos que se copian sin necesidad, sin cambiar el resultado del programa\n  --tree                   Quitar del binario todo lo que el programa no usa (funciones, métodos, globales y runtime); con --release da el más pequeño\n  --unity                  Compilar el programa como un único .cpp (sin unidades por módulo)\n  --shared                 Generar una librería dinámica (.so/.dylib) con las funciones @dlexport; necesita --binary o output.binary\n  --unchecked              Sin comprobación de rango en índices de arrays (fuera de rango = comportamiento indefinido); con --release añade -O3\n  --release                Optimizar (compiler.releaseFlags; por defecto -O2). Sin él, -O0: compila antes, pero el ejecutable es mucho más lento (build avisa; --no-progress lo calla)\n  -o archivo.cpp           Ruta C++\n  --binary archivo         Ruta ejecutable (con build)\n  --from-ir archivo        Generar desde ets-ir-2 verificado\n  --emit-ir archivo        Guardar IR\n  --config archivo         JSON u objeto declarativo\n  --root ruta | --alias nombre ruta | --cache ruta\n  --cxx compilador | --cxx-flag flag | --link-flag flag\n  --jobs N                 Procesos de análisis (1..32; por defecto 1)\n  --profile-analysis       Tiempos, CPU y RSS por fase en stderr\n  --verbose | --no-progress\n  init [directorio] [--no-src] [--node] | update-types [directorio]\n  fmt [--check] ruta...    Formatear ficheros o directorios (- : de stdin a stdout); --check solo lista los que cambiarían\n  init lib [directorio]    Crear una librería (módulos importables, sin punto de entrada)\n  update [versión] [--list | --dry-run]  Actualizar etsc (sin versión: la última)\n  install <nombre|url-git> [versión] [-g]  Instalar una librería (sin URL busca en github.com/estatic-lib/<nombre>); sin argumentos, descarga las que falten\n  migrate entrada.ts [-o salida.ts]  Convertir TypeScript a ETS: tipos de retorno inferidos e imports de Node a estatic:*\n  watch [build|run] [entrada] [opciones]  Reconstruir (y relanzar, con run) al cambiar una fuente\n  --no-src                 (init) no crear src/: para una carpeta que ya tiene código\n  --node                   (init) proyecto con \"node\": true, para código de Node\n  --explain CÓDIGO     Explicar un código de error (ej. E3003). ESTC_LANG=en: mensajes en inglés\n  --help | --version\n";}
 // Ficheros fuente del último análisis: alimentan la huella de entradas (fase 3).
 let analyzedFiles:string[]=[];
 // Un programa que falla por varias cosas propias de Node (o por un import de Node) no está mal escrito: le falta
@@ -115,6 +115,90 @@ function envDepsMatch(path:string):boolean{
  }
  return true;
 }
+let maxErrorsLimit:number=15;
+let fixMode:boolean=false;
+let fixDryRun:boolean=false;
+function parseNonNegInt(text:string):number{
+ if(text=="")return -1;
+ let v:number=0;
+ for(let k:number=0;k<text.length;k=k+1){
+  const d:number=text.charCodeAt(k)-48;
+  if(d<0||d>9)return -1;
+  v=v*10+d;
+ }
+ return v;
+}
+function applyAutoFixes(ir:constRef<IrProject>,dryRun:boolean):number{
+ let filesList:string[]=[];
+ let fixFiles:string[]=[];
+ let fixStarts:number[]=[];
+ let fixEnds:number[]=[];
+ let fixReps:string[]=[];
+ let fixMsgs:string[]=[];
+ for(const d of ir.diagnostics){
+  const sugs:FixSuggestion[]=extractFixSuggestions(d.code,d.message);
+  if(sugs.length>0){
+   const fPath:string=sugs[0].file;
+   if(fPath!=""&&exists(fPath)){
+    fixFiles.push(fPath);
+    fixStarts.push(sugs[0].start);
+    fixEnds.push(sugs[0].end);
+    fixReps.push(sugs[0].replacement);
+    fixMsgs.push(sugs[0].message);
+    if(!filesList.includes(fPath))filesList.push(fPath);
+   }
+  }
+ }
+ let totalApplied:number=0;
+ for(const path of filesList){
+  let eStarts:number[]=[];
+  let eEnds:number[]=[];
+  let eReps:string[]=[];
+  let eMsgs:string[]=[];
+  for(let k:number=0;k<fixFiles.length;k=k+1){
+   if(fixFiles[k]==path){
+    eStarts.push(fixStarts[k]);
+    eEnds.push(fixEnds[k]);
+    eReps.push(fixReps[k]);
+    eMsgs.push(fixMsgs[k]);
+   }
+  }
+  // Ordenar descendente por offset de inicio para aplicar sin desplazar índices.
+  for(let i:number=1;i<eStarts.length;i=i+1){
+   const cs:number=eStarts[i];const ce:number=eEnds[i];const cr:string=eReps[i];const cm:string=eMsgs[i];
+   let j:number=i-1;
+   while(j>=0&&(eStarts[j]<cs||(eStarts[j]==cs&&eEnds[j]<ce))){
+    eStarts[j+1]=eStarts[j];eEnds[j+1]=eEnds[j];eReps[j+1]=eReps[j];eMsgs[j+1]=eMsgs[j];
+    j=j-1;
+   }
+   eStarts[j+1]=cs;eEnds[j+1]=ce;eReps[j+1]=cr;eMsgs[j+1]=cm;
+  }
+  let text:string=checkedRead(path);
+  let applied:number=0;
+  let lastStart:number=2147483647;
+  let appliedMsgs:string[]=[];
+  for(let i:number=0;i<eStarts.length;i=i+1){
+   const s:number=eStarts[i];
+   const eEnd:number=eEnds[i]>s?eEnds[i]:s;
+   if(eEnd>lastStart)continue;
+   const bStart:number=byteIndex(text,s);
+   const bEnd:number=byteIndex(text,eEnd);
+   if(bStart<0||bEnd<bStart||bEnd>text.length)continue;
+   text=text.slice(0,bStart)+eReps[i]+text.slice(bEnd,text.length);
+   lastStart=s;
+   applied=applied+1;
+   appliedMsgs.push(eMsgs[i]);
+  }
+  if(applied>0){
+   if(!dryRun)checkedWrite(path,text);
+   const prefix:string=dryRun?"[dry-run] ":"";
+   print(prefix+"✓ "+numberToString(applied)+(applied==1?" arreglo aplicado":" arreglos aplicados")+" en "+displayPath(path));
+   for(const m of appliedMsgs)print("  - "+m);
+   totalApplied=totalApplied+applied;
+  }
+ }
+ return totalApplied;
+}
 function sourceIr(entry:string,options:LoaderOptions,verbose:boolean,needIr:boolean):IrProject{
  const loadProfile=profileBegin();let loader=new ModuleLoader(options);const graph=loader.load(entry);profileEnd("load",loadProfile);for(let m:number=0;m<graph.modules.length;m=m+1)analyzedFiles.push(graph.modules[m].file);
  publishWatchList("");
@@ -145,7 +229,33 @@ function sourceIr(entry:string,options:LoaderOptions,verbose:boolean,needIr:bool
   if(irWriter<0){formattedIr=formatIr(ir);publishIr(irCachePath(options,entry),irKey,formattedIr);}
  }
  if(jsonDiagnostics){progressFinish(ir.success&&ir.diagnostics.length==0);printJsonDiagnostics(ir);exitProcess(0);}
- if(!ir.success||ir.diagnostics.length>0){progressFinish(false);for(const d of ir.diagnostics){nodeSign(d.code,d.message,d.source.file);printError(renderDiagnostic(d.code,d.message,d.source.file,d.source.start,d.source.end));printError("");}driverError(renderSummary(ir.diagnostics.length)+nodeHint());}return ir;
+ if(!ir.success||ir.diagnostics.length>0){
+  progressFinish(false);
+  if(fixMode){
+   const fixed:number=applyAutoFixes(ir,fixDryRun);
+   if(fixed>0){exitProcess(0);}
+   printError("etsc --fix: no hay arreglos automáticos disponibles para estos errores.");
+  }
+  let seenKeys:string[]=[];
+  let uniqueIdx:number[]=[];
+  let fixableCount:number=0;
+  for(let idx:number=0;idx<ir.diagnostics.length;idx=idx+1){
+   const key:string=ir.diagnostics[idx].code+"|"+ir.diagnostics[idx].source.file+"|"+numberToString(ir.diagnostics[idx].source.start)+"|"+numberToString(ir.diagnostics[idx].source.end)+"|"+ir.diagnostics[idx].message;
+   if(seenKeys.includes(key))continue;
+   seenKeys.push(key);
+   uniqueIdx.push(idx);
+   if(extractFixSuggestions(ir.diagnostics[idx].code,ir.diagnostics[idx].message).length>0)fixableCount=fixableCount+1;
+  }
+  const limit:number=(maxErrorsLimit>0&&uniqueIdx.length>maxErrorsLimit)?maxErrorsLimit:uniqueIdx.length;
+  for(let k:number=0;k<limit;k=k+1){
+   const idx:number=uniqueIdx[k];
+   nodeSign(ir.diagnostics[idx].code,ir.diagnostics[idx].message,ir.diagnostics[idx].source.file);
+   printError(renderDiagnostic(ir.diagnostics[idx].code,ir.diagnostics[idx].message,ir.diagnostics[idx].source.file,ir.diagnostics[idx].source.start,ir.diagnostics[idx].source.end));
+   printError("");
+  }
+  const hidden:number=uniqueIdx.length-limit;
+  driverError(renderSummary(uniqueIdx.length,hidden,fixableCount,entry)+nodeHint());
+ }return ir;
 }
 // Escribe un fichero de tipos del editor, guardando el anterior como `.bak`.
 // Las declaraciones de los modulos del runtime (`estatic:*`) van en otro
@@ -625,7 +735,7 @@ function main():void{
   configureProgress(initVerbose,true);progressStart(args[0]=="init"?"Creando proyecto":"Actualizando tipos");initialize(root,directory,args[0]=="update-types",sources,initNode);progressSummary();return;}
  let automaticRef:boolean=false;let build:boolean=false;let run:boolean=false;let check:boolean=false;let verbose:boolean=false;let animate:boolean=true;let entry:string="";let libraryOverride:string="";let output:string="";let binary:string="";let fromIr:string="";let emitIr:string="";let emitInterface:boolean=false;let release:boolean=false;let unchecked:boolean=false;let unity:boolean=false;let tree:boolean=false;let explainPerf:boolean=false;let shared:boolean=false;let configPath:string="";let cxx:string="";let options=new LoaderOptions();let flags:string[]=[];let links:string[]=[];let libraryRoots:string[]=[];let programArgs:string[]=[];
  let at:number=0;if(args.length>0&&(args[0]=="build"||args[0]=="run")){build=true;run=args[0]=="run";at=1;}
- for(;at<args.length;at=at+1){const arg=args[at];if(arg=="--"){for(let k:number=at+1;k<args.length;k=k+1)programArgs.push(args[k]);break;}if(arg=="--profile-analysis"){if(!configureAnalysisProfile())driverError(hostError());continue;}if(arg=="--dump-etsgen"){setEnvironment("ESTATIC_DUMP_ETSGEN","1");continue;}if(arg=="--jobs"){at=at+1;if(at>=args.length||!configureAnalysisJobs(args[at]))driverError("--jobs requiere un entero entre 1 y 32",2);continue;}if(arg=="--verbose"){verbose=true;continue;}if(arg=="--no-progress"){animate=false;continue;}if(arg=="--build"){build=true;continue;}if(arg=="--run"){run=true;build=true;continue;}if(arg=="--check"){check=true;continue;}if(arg=="--format"){at=at+1;if(at>=args.length||args[at]!="json")driverError("--format solo admite json",2);jsonDiagnostics=true;check=true;animate=false;continue;}if(arg=="--stdin-file"){at=at+1;if(at>=args.length)driverError("--stdin-file necesita la ruta del fichero",2);const normalized=normalizePath(args[at]);const existing=canonicalFile(normalized);const file=existing!=""?existing:normalized;const text=stdinText();setSourceOverride(file,text);setDiagnosticSource(file,text);continue;}if(arg=="--emit-interface"){emitInterface=true;continue;}if(arg=="--unity"){unity=true;continue;}if(arg=="--tree"){tree=true;continue;}if(arg=="--auto-ref"){automaticRef=true;continue;}if(arg=="--exceptions"){options.exceptions=true;continue;}if(arg=="--node"){enableNode(options);continue;}if(arg=="--ref-objects"){options.refObjects=true;continue;}if(arg=="--inheritance"){options.inheritance=true;continue;}if(arg=="--any"){options.anyValues=true;continue;}if(arg=="--unknown"){options.unknownValues=true;continue;}if(arg=="--node-imports"){options.nodeImports=true;continue;}if(arg=="--infer-returns"){options.inferReturns=true;continue;}if(arg=="--explain-perf"){explainPerf=true;check=true;continue;}if(arg=="--shared"){shared=true;flags.push("-fPIC");links.push("-shared");continue;}if(arg=="--unchecked"){unchecked=true;flags.push("-DETS_UNCHECKED");continue;}if(arg=="--release"){release=true;continue;}
+ for(;at<args.length;at=at+1){const arg=args[at];if(arg=="--"){for(let k:number=at+1;k<args.length;k=k+1)programArgs.push(args[k]);break;}if(arg=="--profile-analysis"){if(!configureAnalysisProfile())driverError(hostError());continue;}if(arg=="--dump-etsgen"){setEnvironment("ESTATIC_DUMP_ETSGEN","1");continue;}if(arg=="--fix"){fixMode=true;check=true;animate=false;continue;}if(arg=="--dry-run"){fixDryRun=true;continue;}if(arg=="--max-errors"){at=at+1;const parsedLim:number=at<args.length?parseNonNegInt(args[at]):-1;if(parsedLim<0)driverError("--max-errors requiere un entero >= 0",2);maxErrorsLimit=parsedLim;continue;}if(arg=="--jobs"){at=at+1;if(at>=args.length||!configureAnalysisJobs(args[at]))driverError("--jobs requiere un entero entre 1 y 32",2);continue;}if(arg=="--verbose"){verbose=true;continue;}if(arg=="--no-progress"){animate=false;continue;}if(arg=="--build"){build=true;continue;}if(arg=="--run"){run=true;build=true;continue;}if(arg=="--check"){check=true;continue;}if(arg=="--format"){at=at+1;if(at>=args.length||args[at]!="json")driverError("--format solo admite json",2);jsonDiagnostics=true;check=true;animate=false;continue;}if(arg=="--stdin-file"){at=at+1;if(at>=args.length)driverError("--stdin-file necesita la ruta del fichero",2);const normalized=normalizePath(args[at]);const existing=canonicalFile(normalized);const file=existing!=""?existing:normalized;const text=stdinText();setSourceOverride(file,text);setDiagnosticSource(file,text);continue;}if(arg=="--emit-interface"){emitInterface=true;continue;}if(arg=="--unity"){unity=true;continue;}if(arg=="--tree"){tree=true;continue;}if(arg=="--auto-ref"){automaticRef=true;continue;}if(arg=="--exceptions"){options.exceptions=true;continue;}if(arg=="--node"){enableNode(options);continue;}if(arg=="--ref-objects"){options.refObjects=true;continue;}if(arg=="--inheritance"){options.inheritance=true;continue;}if(arg=="--any"){options.anyValues=true;continue;}if(arg=="--unknown"){options.unknownValues=true;continue;}if(arg=="--node-imports"){options.nodeImports=true;continue;}if(arg=="--infer-returns"){options.inferReturns=true;continue;}if(arg=="--explain-perf"){explainPerf=true;check=true;continue;}if(arg=="--shared"){shared=true;flags.push("-fPIC");links.push("-shared");continue;}if(arg=="--unchecked"){unchecked=true;flags.push("-DETS_UNCHECKED");continue;}if(arg=="--release"){release=true;continue;}
  if(["-o","--binary","--from-ir","--emit-ir","--config","--cxx","--root","--cache","--alias","--cxx-flag","--link-flag","--library","--watch-list"].includes(arg)){at+=1;if(at>=args.length)driverError("Falta un valor para "+arg,2);const value=args[at];if(value.startsWith("-")&&arg!="--cxx-flag"&&arg!="--link-flag")driverError("Falta un valor para "+arg,2);if(arg=="-o")output=value;else if(arg=="--binary")binary=value;else if(arg=="--from-ir")fromIr=value;else if(arg=="--emit-ir")emitIr=value;else if(arg=="--config")configPath=value;else if(arg=="--cxx")cxx=value;else if(arg=="--cache")options.cacheDirectory=value;else if(arg=="--library")libraryOverride=value;else if(arg=="--watch-list")watchList=normalizePath(value);else if(arg=="--root")options.roots.push(normalizePath(value));else if(arg=="--cxx-flag")flags.push(value);else if(arg=="--link-flag")links.push(value);else if(arg=="--alias"){at+=1;if(at>=args.length)driverError("Falta la ruta del alias",2);options.aliases.push(new PathAlias(value,args[at]));}continue;}
  if(arg.startsWith("-")||entry!="")driverError("Argumento inesperado: "+arg,2);entry=arg;}
  if(entry!=""&&fromIr!="")driverError("Usa una fuente o --from-ir",2);if(emitInterface&&(fromIr!=""||build||run||check||emitIr!=""||output!=""||binary!=""))driverError("--emit-interface solo admite un módulo fuente y opciones de resolución (--config, --root, --alias, --cache)",2);if(check&&(build||run||output!=""||binary!=""))driverError("--check no admite generación o ejecución",2);if(programArgs.length>0&&!run)driverError("Los argumentos del programa requieren run",2);

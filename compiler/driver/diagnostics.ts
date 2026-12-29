@@ -81,7 +81,19 @@ function fill(template:string,names:string[],values:string[]):string{
 let explainable:string[]=[];
 // Explicación larga para `etsc --explain CÓDIGO`.
 export function explainCode(code:string):string{
- const text=catalogText(code,"explicacion");if(text!="")return code+": "+catalogText(code,"mensaje")+"\n\n"+text;
+ const text=catalogText(code,"explicacion");
+ if(text!=""){
+  const title=catalogText(code,"mensaje");
+  const header=paint(code+": "+title,"1;36");
+  const sep=paint(repeat("─",code.length+title.length+2),"2;34");
+  const lines=text.split("\n");
+  let formatted:string[]=[];
+  for(const ln of lines){
+   if(ln.startsWith("  "))formatted.push(paint(ln,"32"));
+   else formatted.push(ln);
+  }
+  return header+"\n"+sep+"\n\n"+formatted.join("\n");
+ }
  return uiText("sin_explicacion","No hay explicación para '{codigo}'.").split("{codigo}").join(code);
 }
 class RelatedSpan {
@@ -91,7 +103,7 @@ class RelatedSpan {
   }
 }
 
-class FixSuggestion {
+export class FixSuggestion {
   file: string; start: number; end: number; replacement: string; message: string;
   constructor(file: string, start: number, end: number, replacement: string, message: string) {
     this.file = file; this.start = start; this.end = end; this.replacement = replacement; this.message = message;
@@ -104,12 +116,16 @@ class ResolvedDiagnostic {
   notes: string[];
   related: RelatedSpan[];
   suggestions: FixSuggestion[];
-  constructor(headline: string, primaryLabel: string, notes: string[], related: RelatedSpan[], suggestions: FixSuggestion[]) {
+  expectedType: string;
+  actualType: string;
+  constructor(headline: string, primaryLabel: string, notes: string[], related: RelatedSpan[], suggestions: FixSuggestion[], expectedType: string = "", actualType: string = "") {
     this.headline = headline;
     this.primaryLabel = primaryLabel;
     this.notes = notes;
     this.related = related;
     this.suggestions = suggestions;
+    this.expectedType = expectedType;
+    this.actualType = actualType;
   }
 }
 
@@ -167,7 +183,7 @@ function parseSuggestionValue(raw: string): FixSuggestion {
   const repLen: number = parseDecimal(raw.slice(afterFile, c4));
   const afterRep: number = c4 + 1 + repLen;
   if (repLen < 0 || afterRep > raw.length) return new FixSuggestion("", -1, -1, "", "");
-  const replacement: string = raw.slice(c4 + 1, afterRep);
+  const replacement: string = raw.slice(c4 + 1, afterRep).split("\\n").join("\n");
   const message: string = raw.slice(afterRep, raw.length);
   return new FixSuggestion(file, start, end, replacement, message);
 }
@@ -215,6 +231,8 @@ function resolveStructured(code: string, message: string): ResolvedDiagnostic {
   let primaryLabel: string = "";
   let related: RelatedSpan[] = [];
   let suggestions: FixSuggestion[] = [];
+  let expectedType: string = "";
+  let actualType: string = "";
 
   for (let k: number = 1; k < parts.length; k = k + 1) {
     const line: string = parts[k];
@@ -233,6 +251,8 @@ function resolveStructured(code: string, message: string): ResolvedDiagnostic {
         const parsedFix: FixSuggestion = parseSuggestionValue(value);
         if (parsedFix.file != "" && parsedFix.start >= 0) suggestions.push(parsedFix);
       } else {
+        if (name == "esperado") expectedType = value;
+        if (name == "encontrado") actualType = value;
         names.push(name);
         values.push(value);
       }
@@ -265,7 +285,11 @@ function resolveStructured(code: string, message: string): ResolvedDiagnostic {
   for (let i: number = 0; i < suggestions.length; i = i + 1) {
     suggestions[i].message = fill(suggestions[i].message, names, values);
   }
-  return new ResolvedDiagnostic(headline, primaryLabel, notes, related, suggestions);
+  return new ResolvedDiagnostic(headline, primaryLabel, notes, related, suggestions, expectedType, actualType);
+}
+
+export function extractFixSuggestions(code: string, message: string): FixSuggestion[] {
+  return resolveStructured(code, message).suggestions;
 }
 
 // Mensaje resuelto: [titular, anotaciones…] ("ayuda: …", "nota: …").
@@ -279,6 +303,82 @@ function resolvedMessage(code: string, message: string): string[] {
 export function plainDiagnostic(code: string, message: string): string { return resolvedMessage(code, message).join("\n"); }
 // Los códigos W son avisos: no impiden compilar.
 function warningCode(code: string): boolean { return code.startsWith("W"); }
+
+// Diff estructural y por prefijo/sufijo común para tipos incompatibles (E3001/E3008).
+function splitTopLevelProps(body: string): string[] {
+  let parts: string[] = [];
+  let depth: number = 0;
+  let start: number = 0;
+  for (let k: number = 0; k < body.length; k = k + 1) {
+    const c: string = body.charAt(k);
+    if (c == "{" || c == "<" || c == "(" || c == "[") depth = depth + 1;
+    else if (c == "}" || c == ">" || c == ")" || c == "]") depth = depth - 1;
+    else if ((c == ";" || c == ",") && depth == 0) {
+      const seg: string = body.slice(start, k).trim();
+      if (seg != "") parts.push(seg);
+      start = k + 1;
+    }
+  }
+  const tail: string = body.slice(start, body.length).trim();
+  if (tail != "") parts.push(tail);
+  return parts;
+}
+
+function renderTypeDiff(expected: string, actual: string, gutter: string): string {
+  if (expected == "" || actual == "" || expected == actual) return "";
+  // Solo mostrar diff visual cuando aporta información (tipos compuestos, genéricos, funciones o largos).
+  const rich: boolean = expected.indexOf("<", 0) >= 0 || actual.indexOf("<", 0) >= 0
+    || expected.indexOf("{", 0) >= 0 || actual.indexOf("{", 0) >= 0
+    || expected.indexOf("=>", 0) >= 0 || actual.indexOf("=>", 0) >= 0
+    || expected.indexOf("|", 0) >= 0 || actual.indexOf("|", 0) >= 0
+    || expected.length > 14 || actual.length > 14;
+  if (!rich) return "";
+
+  let prefix: number = 0;
+  const minLen: number = expected.length < actual.length ? expected.length : actual.length;
+  while (prefix < minLen && expected.charCodeAt(prefix) == actual.charCodeAt(prefix)) prefix = prefix + 1;
+  let suffix: number = 0;
+  while (suffix < minLen - prefix && expected.charCodeAt(expected.length - 1 - suffix) == actual.charCodeAt(actual.length - 1 - suffix)) suffix = suffix + 1;
+
+  const expShow: string = expected.slice(0, prefix)
+    + paint(expected.slice(prefix, expected.length - suffix), "1;32")
+    + expected.slice(expected.length - suffix, expected.length);
+  const actShow: string = actual.slice(0, prefix)
+    + paint(actual.slice(prefix, actual.length - suffix), "1;31")
+    + actual.slice(actual.length - suffix, actual.length);
+
+  let out: string = "\n" + gutter + " " + paint("=", "1;34") + " " + paint(uiText("nota", "nota") + ":", "1") + " diferencia de tipos:"
+    + "\n" + gutter + "     esperado:   " + expShow
+    + "\n" + gutter + "     encontrado: " + actShow;
+
+  // Si ambos son tipos objeto estructurales `{ ... }`, señalar exactamente qué campo difiere o falta.
+  const eTrim: string = expected.trim();
+  const aTrim: string = actual.trim();
+  if (eTrim.startsWith("{") && eTrim.endsWith("}") && aTrim.startsWith("{") && aTrim.endsWith("}")) {
+    const eProps: string[] = splitTopLevelProps(eTrim.slice(1, eTrim.length - 1));
+    const aProps: string[] = splitTopLevelProps(aTrim.slice(1, aTrim.length - 1));
+    let aNames: string[] = [];
+    let aTypes: string[] = [];
+    for (const p of aProps) {
+      const col: number = p.indexOf(":", 0);
+      if (col > 0) { aNames.push(p.slice(0, col).trim()); aTypes.push(p.slice(col + 1, p.length).trim()); }
+    }
+    for (const p of eProps) {
+      const col: number = p.indexOf(":", 0);
+      if (col <= 0) continue;
+      const k: string = p.slice(0, col).trim();
+      const et: string = p.slice(col + 1, p.length).trim();
+      let found: number = -1;
+      for (let i: number = 0; i < aNames.length; i = i + 1) if (aNames[i] == k) { found = i; break; }
+      if (found < 0) {
+        out = out + "\n" + gutter + "     " + paint("→", "1;33") + " falta el campo '" + k + ": " + paint(et, "1;32") + "'";
+      } else if (aTypes[found] != et) {
+        out = out + "\n" + gutter + "     " + paint("→", "1;33") + " campo '" + k + "': esperado " + paint(et, "1;32") + ", encontrado " + paint(aTypes[found], "1;31");
+      }
+    }
+  }
+  return out;
+}
 
 function renderRelatedLine(text: string, item: RelatedSpan, gutterWidth: number, showSourceLine: boolean): string {
   const sStart: number = byteIndex(text, item.start);
@@ -309,14 +409,36 @@ function renderSuggestion(fix: FixSuggestion, gutterWidth: number): string {
   const sEnd: number = fix.end > fix.start ? byteIndex(text, fix.end) : sStart;
   const info: LineSpan = lineSpanAt(text, sStart);
   if (sEnd > info.lineEnd) return out;
-  const patched: string = text.slice(info.lineStart, sStart) + fix.replacement + text.slice(sEnd, info.lineEnd);
-  const pad: string = indentBefore(text, info.lineStart, sStart);
-  const repWidth: number = spanWidth(fix.replacement, 0, fix.replacement.length);
   const lineLabel: string = numberToString(info.line);
   const numPad: string = repeat(" ", gutterWidth - lineLabel.length);
+  const pad: string = indentBefore(text, info.lineStart, sStart);
+
+  // Inserción de nueva línea completa (ej. auto-import al inicio del fichero).
+  if (fix.start == fix.end && fix.replacement.indexOf("\n", 0) >= 0) {
+    const inserted: string = fix.replacement.split("\n")[0];
+    out = out + "\n" + gutter + " " + paint("|", "1;34");
+    out = out + "\n" + paint(numPad + lineLabel + " +", "1;32") + " " + paint(inserted, "32");
+    return out;
+  }
+
+  const patched: string = text.slice(info.lineStart, sStart) + fix.replacement + text.slice(sEnd, info.lineEnd);
+  const repWidth: number = fix.replacement.length > 0 ? spanWidth(fix.replacement, 0, fix.replacement.length) : 0;
+
   out = out + "\n" + gutter + " " + paint("|", "1;34");
+  // Reemplazo o borrado: muestra diff real (- roja / + verde).
+  if (sEnd > sStart) {
+    const delWidth: number = spanWidth(text, sStart, sEnd);
+    out = out + "\n" + paint(numPad + lineLabel + " -", "1;31") + " " + text.slice(info.lineStart, info.lineEnd);
+    out = out + "\n" + gutter + " " + paint("|", "1;34") + " " + pad + paint(repeat("-", delWidth), "1;31");
+    out = out + "\n" + paint(numPad + lineLabel + " +", "1;32") + " " + patched;
+    if (repWidth > 0) {
+      out = out + "\n" + gutter + " " + paint("|", "1;34") + " " + pad + paint(repeat("+", repWidth), "1;32");
+    }
+    return out;
+  }
+  // Inserción pura en línea (ej. `await `).
   out = out + "\n" + paint(numPad + lineLabel + " |", "1;34") + " " + patched;
-  out = out + "\n" + gutter + " " + paint("|", "1;34") + " " + pad + paint(repeat("+", repWidth), "1;32");
+  out = out + "\n" + gutter + " " + paint("|", "1;34") + " " + pad + paint(repeat("+", repWidth < 1 ? 1 : repWidth), "1;32");
   return out;
 }
 
@@ -340,13 +462,15 @@ export function renderDiagnostic(code: string, message: string, file: string, st
   }
 
   const primary: LineSpan = lineSpanAt(text, start);
+  const isMultiline: boolean = end > primary.lineEnd + 1;
+  const endInfo: LineSpan = isMultiline ? lineSpanAt(text, end > text.length ? text.length : end) : primary;
   let stop: number = (end > start) ? end : start + 1;
   if (stop > primary.lineEnd) stop = primary.lineEnd;
   const pad: string = indentBefore(text, primary.lineStart, start);
   const width: number = spanWidth(text, start, stop);
 
-  // Calcula el ancho máximo de línea (principal + secundarias del mismo archivo + sugerencias).
-  let gutterWidth: number = numberToString(primary.line).length;
+  // Calcula el ancho máximo de línea (principal + contexto + multilínea + secundarias + sugerencias).
+  let gutterWidth: number = numberToString(endInfo.line + 1).length;
   let beforeSameFile: RelatedSpan[] = [];
   let sameLineRelated: RelatedSpan[] = [];
   let afterSameFile: RelatedSpan[] = [];
@@ -392,21 +516,69 @@ export function renderDiagnostic(code: string, message: string, file: string, st
     rendered = rendered + renderRelatedLine(text, rel, gutterWidth, rLine != lastRenderedLine);
     lastRenderedLine = rLine;
   }
-  if (lastRenderedLine > 0 && primary.line > lastRenderedLine + 1) {
+  // Línea de contexto inmediatamente anterior (si no está vacía ni ya impresa).
+  if (primary.line > 1 && lastRenderedLine != primary.line - 1) {
+    const prevEnd: number = primary.lineStart - 1;
+    let prevStart: number = prevEnd;
+    while (prevStart > 0 && text.charCodeAt(prevStart - 1) != 10) prevStart = prevStart - 1;
+    const prevText: string = text.slice(prevStart, prevEnd);
+    if (prevText.trim() != "") {
+      if (lastRenderedLine > 0 && primary.line - 1 > lastRenderedLine + 1) rendered = rendered + "\n" + paint("...", "1;34");
+      const pLbl: string = numberToString(primary.line - 1);
+      const pPad: string = repeat(" ", gutterWidth - pLbl.length);
+      rendered = rendered + "\n" + paint(pPad + pLbl + " |", "2;34") + " " + paint(prevText, "2");
+      lastRenderedLine = primary.line - 1;
+    } else if (lastRenderedLine > 0 && primary.line > lastRenderedLine + 1) {
+      rendered = rendered + "\n" + paint("...", "1;34");
+    }
+  } else if (lastRenderedLine > 0 && primary.line > lastRenderedLine + 1) {
     rendered = rendered + "\n" + paint("...", "1;34");
   }
 
   const primarySuffix: string = resolved.primaryLabel != "" ? " " + paint(resolved.primaryLabel, tone) : "";
-  rendered = rendered + "\n" + paint(numPad + lineLabel + " |", "1;34") + " " + text.slice(primary.lineStart, primary.lineEnd);
-  rendered = rendered + "\n" + gutter + " " + paint("|", "1;34") + " " + pad + paint(repeat("^", width), tone) + primarySuffix;
+  if (isMultiline && endInfo.line > primary.line && endInfo.line - primary.line <= 6) {
+    rendered = rendered + "\n" + paint(numPad + lineLabel + " |", "1;34") + "   " + text.slice(primary.lineStart, primary.lineEnd);
+    rendered = rendered + "\n" + gutter + " " + paint("|", "1;34") + " " + paint("╭", tone) + paint(repeat("─", pad.length + 1), tone) + paint("^", tone);
+    let curLineStart: number = primary.lineEnd + 1;
+    for (let ln: number = primary.line + 1; ln <= endInfo.line && curLineStart <= text.length; ln = ln + 1) {
+      let curLineEnd: number = curLineStart;
+      while (curLineEnd < text.length && text.charCodeAt(curLineEnd) != 10) curLineEnd = curLineEnd + 1;
+      const curLbl: string = numberToString(ln);
+      const curPad: string = repeat(" ", gutterWidth - curLbl.length);
+      rendered = rendered + "\n" + paint(curPad + curLbl + " |", "1;34") + " " + paint("│", tone) + " " + text.slice(curLineStart, curLineEnd);
+      if (ln == endInfo.line) {
+        const endCol: number = end > curLineStart ? spanWidth(text, curLineStart, end > curLineEnd ? curLineEnd : end) : 1;
+        rendered = rendered + "\n" + gutter + " " + paint("|", "1;34") + " " + paint("╰" + repeat("─", endCol) + "^", tone) + primarySuffix;
+      }
+      curLineStart = curLineEnd + 1;
+    }
+  } else {
+    rendered = rendered + "\n" + paint(numPad + lineLabel + " |", "1;34") + " " + text.slice(primary.lineStart, primary.lineEnd);
+    rendered = rendered + "\n" + gutter + " " + paint("|", "1;34") + " " + pad + paint(repeat("^", width), tone) + primarySuffix;
+  }
 
   // Ubicaciones secundarias en la misma línea.
   for (const rel of sameLineRelated) {
     rendered = rendered + renderRelatedLine(text, rel, gutterWidth, false);
   }
 
+  // Línea de contexto posterior (si no es multilínea y no hay relacionada en la línea siguiente).
+  lastRenderedLine = endInfo.line;
+  const hasNextRelated: boolean = afterSameFile.length > 0 && lineSpanAt(text, byteIndex(text, afterSameFile[0].start)).line == lastRenderedLine + 1;
+  if (!isMultiline && !hasNextRelated && primary.lineEnd + 1 < text.length) {
+    const nextStart: number = primary.lineEnd + 1;
+    let nextEnd: number = nextStart;
+    while (nextEnd < text.length && text.charCodeAt(nextEnd) != 10) nextEnd = nextEnd + 1;
+    const nextText: string = text.slice(nextStart, nextEnd);
+    if (nextText.trim() != "") {
+      const nLbl: string = numberToString(primary.line + 1);
+      const nPad: string = repeat(" ", gutterWidth - nLbl.length);
+      rendered = rendered + "\n" + paint(nPad + nLbl + " |", "2;34") + " " + paint(nextText, "2");
+      lastRenderedLine = primary.line + 1;
+    }
+  }
+
   // Ubicaciones secundarias en líneas posteriores del mismo fichero.
-  lastRenderedLine = primary.line;
   for (const rel of afterSameFile) {
     const rLine: number = lineSpanAt(text, byteIndex(text, rel.start)).line;
     if (rLine > lastRenderedLine + 1) rendered = rendered + "\n" + paint("...", "1;34");
@@ -423,8 +595,10 @@ export function renderDiagnostic(code: string, message: string, file: string, st
     rendered = rendered + renderRelatedLine(otherText, rel, gutterWidth, true);
   }
 
-  if (notes.length > 0 || resolved.suggestions.length > 0) {
+  const typeDiffBlock: string = renderTypeDiff(resolved.expectedType, resolved.actualType, gutter);
+  if (notes.length > 0 || resolved.suggestions.length > 0 || typeDiffBlock != "") {
     rendered = rendered + "\n" + gutter + " " + paint("|", "1;34");
+    if (typeDiffBlock != "") rendered = rendered + typeDiffBlock;
     for (const note of notes) rendered = rendered + "\n" + gutter + " " + paint("=", "1;34") + " " + noteText(note);
     for (const fix of resolved.suggestions) rendered = rendered + renderSuggestion(fix, gutterWidth);
   }
@@ -440,10 +614,18 @@ function noteText(note: string): string {
   return paint(label + ":", "1") + note.slice(colon + 1, note.length);
 }
 // Resumen final: "error: no se pudo compilar por 3 errores".
-export function renderSummary(count: number): string {
+export function renderSummary(count: number, hidden: number = 0, fixable: number = 0, entryFile: string = ""): string {
   const summary: string = count == 1 ? uiText("resumen_uno", "no se pudo compilar por un error") : uiText("resumen_varios", "no se pudo compilar por {n} errores").split("{n}").join(numberToString(count));
   let rendered: string = paint(uiText("error", "error"), "1;31") + paint(": " + summary, "1");
   const label: string = uiText("nota", "nota");
+  const helpLabel: string = uiText("ayuda", "ayuda");
+  if (hidden > 0) {
+    rendered = rendered + "\n" + paint(label + ":", "1") + " " + numberToString(hidden) + " errores adicionales ocultos (usa --max-errors 0 para ver todos)";
+  }
+  if (fixable > 0) {
+    const cmd: string = entryFile != "" ? "etsc --fix " + displayPath(entryFile) : "etsc --fix";
+    rendered = rendered + "\n" + paint(helpLabel + ":", "1;32") + " " + numberToString(fixable) + (fixable == 1 ? " error tiene arreglo automático" : " errores tienen arreglo automático") + "; ejecuta '" + cmd + "' para aplicarlo";
+  }
   const template: string = uiText("explicar", "para más detalles: etsc --explain {codigo}");
   let codes: string[] = [];
   for (let k: number = 0; k < explainable.length; k = k + 1) codes.push(explainable[k]);

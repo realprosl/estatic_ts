@@ -19,8 +19,9 @@ export function relatedArg(file: string, start: number, end: number, message: st
 // Formato con prefijos de longitud:
 //   start:end:fileLen:file<repLen>:<replacement><message>
 export function suggestionArg(file: string, start: number, end: number, replacement: string, message: string): string {
+  const encoded: string = replacement.split("\n").join("\\n");
   return catalogArg(
     "_sugerencia",
-    numberToString(start) + ":" + numberToString(end) + ":" + numberToString(file.length) + ":" + file + numberToString(replacement.length) + ":" + replacement + message
+    numberToString(start) + ":" + numberToString(end) + ":" + numberToString(file.length) + ":" + file + numberToString(encoded.length) + ":" + encoded + message
   );
 }
