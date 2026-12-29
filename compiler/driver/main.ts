@@ -478,6 +478,44 @@ function compileCpp(result:constRef<IrCppResult>,cpp:string,binary:string,root:s
    }
   }
  }
+ // Agrupación en lotes (jumbo units) para builds fríos o grandes (> max(2*cores, 12) unidades pendientes):
+ // reduce drásticamente el arranque de g++, recarga de PCH e instanciación repetida de templates.
+ if(!unity&&includeSource!=cpp&&environment("ETSC_NO_BATCH")!="1"){
+  let pendingIndices:number[]=[];
+  for(let k:number=0;k<plan.programUnits;k=k+1)if(build[k])pendingIndices.push(k);
+  const minBatch:number=compileJobs()*2>12?compileJobs()*2:12;
+  if(pendingIndices.length>minBatch){
+   const batchCount:number=compileJobs()*2>=4?compileJobs()*2:4;
+   const batchDir:string=cpp+".units";
+   let batchParts:string[][]=[];for(let b:number=0;b<batchCount;b=b+1){let empty:string[]=[];batchParts.push(empty);}
+   for(let p:number=0;p<pendingIndices.length;p=p+1){
+    const k:number=pendingIndices[p];
+    batchParts[p%batchCount].push(stripUnitHeader(readText(sources[k])));
+   }
+   let newSources:string[]=[];let newTargets:string[]=[];let newBuild:boolean[]=[];let newPublish:string[]=[];let newDrop:boolean[]=[];
+   for(let k:number=0;k<plan.programUnits;k=k+1){
+    if(build[k])continue;
+    newSources.push(sources[k]);newTargets.push(targets[k]);newBuild.push(false);newPublish.push(publish[k]);newDrop.push(drop[k]);
+   }
+   for(let b:number=0;b<batchCount;b=b+1){
+    const batchText:string="// Generated batched unit.\n#include \"program.hpp\"\n"+batchParts[b].join("\n")+"\n";
+    const batchPath:string=batchDir+"/__batch_"+numberToString(b)+".cpp";
+    writeIfChanged(batchPath,batchText);
+    newSources.push(batchPath);
+    if(programCache!=""){
+     const object:string=programCache+"/batch-"+contentHash(identity+"\n"+plan.programFlags.join("\n")+"\n"+headerText+"\n"+dependencies+"\n"+batchText)+".o";
+     newTargets.push(object);newBuild.push(!exists(object));newPublish.push(object);newDrop.push(false);
+    }else{
+     newTargets.push(binary+".batch"+numberToString(b)+".o");newBuild.push(true);newPublish.push("");newDrop.push(true);
+    }
+   }
+   const newProgramUnits:number=newSources.length;
+   for(let k:number=plan.programUnits;k<sources.length;k=k+1){
+    newSources.push(sources[k]);newTargets.push(targets[k]);newBuild.push(build[k]);newPublish.push(publish[k]);newDrop.push(drop[k]);
+   }
+   sources=newSources;targets=newTargets;build=newBuild;publish=newPublish;drop=newDrop;plan.programUnits=newProgramUnits;
+  }
+ }
  let status=compileObjects(plan,sources,targets,build,publish);
 
  if(status!=0)driverError(cxx+" terminó con "+numberToString(status),status);
@@ -493,8 +531,18 @@ function compileCpp(result:constRef<IrCppResult>,cpp:string,binary:string,root:s
  for(let k:number=0;k<targets.length;k=k+1)if(drop[k])remove(targets[k]);
  if(userCache=="")remove(binary+".runtime.a");
  if(status!=0)driverError(cxx+" terminó con "+numberToString(status),status);if(!exists(binary))driverError("El compilador no creó "+binary);
- // La caché del proyecto solo guarda el objeto del programa vigente.
- if(programCache!=""){let current:string[]=[];for(let k:number=0;k<plan.programUnits;k=k+1)current.push(targets[k]);for(const file of files(programCache))if(file.startsWith("program-")&&!current.includes(programCache+"/"+file))remove(programCache+"/"+file);}
+ // La caché del proyecto solo guarda los objetos del programa vigente.
+ if(programCache!=""){let current:string[]=[];for(let k:number=0;k<plan.programUnits;k=k+1)current.push(targets[k]);for(const file of files(programCache))if((file.startsWith("program-")||file.startsWith("batch-"))&&!current.includes(programCache+"/"+file))remove(programCache+"/"+file);}
+}
+function stripUnitHeader(text:string):string{
+ let pos:number=0;
+ while(pos<text.length){
+  let nl:number=text.indexOf("\n",pos);if(nl<0)nl=text.length;
+  const line:string=text.slice(pos,nl);
+  if(line==""||line.startsWith("//")||line.startsWith("#include")){pos=nl<text.length?nl+1:text.length;continue;}
+  break;
+ }
+ return text.slice(pos,text.length);
 }
 function shellQuote(text:string):string{return "'"+text.split("'").join("'\\''")+"'";}
 function withoutFlag(flags:constRef<string[]>,removed:string):string[]{let result:string[]=[];for(const flag of flags)if(flag!=removed)result.push(flag);return result;}
