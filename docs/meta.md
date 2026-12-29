@@ -196,12 +196,13 @@ function etiqueta<T>(): string {
 
 ## Derivación automática de métodos: `@derive(...)`
 
-`@derive(Debug, Eq, Clone, Json)` (o `@derive("Debug", "Eq")`) genera automáticamente métodos estándar sobre una `class` en tiempo de compilación, respetando cualquier método que el usuario ya haya definido manualmente:
+`@derive(Debug, Eq, Clone, Json, Hash)` (o `@derive("Debug", "Eq")`) genera automáticamente métodos estándar sobre una `class` en tiempo de compilación (incluyendo campos heredados del mismo módulo), respetando cualquier método que el usuario ya haya definido manualmente:
 
 - `Debug` → `toString(): string` (`"Clase { campo1: ..., campo2: ... }"`)
 - `Eq` → `equals(other: Clase): boolean` (comparación campo a campo)
 - `Clone` → `clone(): Clase` (construye una copia con los mismos campos)
 - `Json` → `toJson(): string` (serialización JSON con escape de comillas y barras)
+- `Hash` → `hash(): number` (hash FNV-1a de 32 bits determinista sobre los campos)
 
 Con `etsc --dump-etsgen` también se vuelcan los métodos generados por `@derive`.
 
