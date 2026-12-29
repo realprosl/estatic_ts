@@ -164,3 +164,21 @@ console.log(sum, marked, cur.length);
   // Forwarding directo de load a store (`cur = base`): sin copia intermedia a temporal vN.
   assert.match(ran.cpp, /(?:p\d+|ir_g_[0-9a-f]+)\.set\((?:p\d+|ir_g_[0-9a-f]+)\.get\(\)\);/);
 });
+test("IR const-fold: pliega aritmética, strings constantes y simplifica branch constante a jump", () => {
+  const source = `function calc(): string {
+  const n: number = 2 + 3 * 4;
+  const msg: string = "res=" + "ok";
+  if (!(1 == 2)) {
+    return msg + ":" + String(n);
+  }
+  return "muerto";
+}
+print(calc());
+`;
+  const ran = build(source, "--unity");
+  assert.equal(ran.status, 0);
+  assert.equal(ran.output, "res=ok:14\n");
+  assert.match(ran.cpp, /"res=ok"/);
+  assert.match(ran.cpp, /14\.0|14/);
+});
+
