@@ -79,4 +79,13 @@ ETS_API size_t size_of_part(bool b) noexcept { return b ? 4 : 5; }
 // también los compiladores que solo conocen la lista de fuentes de #377.
 #if defined(ETS_RUNTIME_PRECOMPILED)
 #include "runtime/ets_string.cpp"
+#define ETS_CORE_IMPL
+#include "runtime/ets_ir.hpp"
+namespace ets::ir {
+template struct Slot<double>;
+template struct Slot<bool>;
+template struct Slot<std::string>;
+template struct Slot<std::int64_t>;
+template struct Slot<std::int32_t>;
+} // namespace ets::ir
 #endif

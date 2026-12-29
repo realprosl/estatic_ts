@@ -2,6 +2,7 @@
 // Storage/CFG adapters for the IR backend. Language services remain in the
 // ordinary runtime headers; this file does not implement another runtime.
 #include <optional>
+#include <string>
 #include <atomic>
 #include <memory>
 #include <utility>
@@ -432,6 +433,13 @@ template<class T, class U> T shiftRight(T a, U b) {
     if (b<0 || b>=sizeof(V)*8) std::abort();
     return static_cast<T>(static_cast<V>(a) >> static_cast<unsigned>(b));
 }
+#if defined(ETS_RUNTIME_PRECOMPILED) && !defined(ETS_CORE_IMPL)
+extern template struct Slot<double>;
+extern template struct Slot<bool>;
+extern template struct Slot<std::string>;
+extern template struct Slot<std::int64_t>;
+extern template struct Slot<std::int32_t>;
+#endif
 }
 template<class I> struct std::hash<ets::ir::Shared<I>> {
     std::size_t operator()(const ets::ir::Shared<I>& value) const noexcept { return std::hash<const void*>{}(value.get()); }

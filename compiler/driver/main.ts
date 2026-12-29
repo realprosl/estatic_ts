@@ -206,7 +206,7 @@ function precompiledRuntimeSources(result:constRef<IrCppResult>):string[]{
 // precompiledRuntime (#377): con --release el runtime va header-only, para que
 // el optimizador pueda hacer inline de todo; al desarrollar se usa el .a.
 function cppPlan(result:constRef<IrCppResult>,root:string,cxx:string,flags:string[],archives:string[],precompiledRuntime:boolean):CppPlan{
- let plan=new CppPlan();for(const archive of archives)plan.libraries.push(archive);const throwing:boolean=result.capabilities.includes("exceptions");let base:string[]=[cxx,"-std=c++20","-O0","-pthread",throwing?"-fexceptions":"-fno-exceptions","-I"+root];if(throwing)base.push("-DETS_EXCEPTIONS");for(const flag of base)plan.flags.push(flag);if(precompiledRuntime)plan.flags.push(precompiledRuntimeFlag);for(const flag of flags)if(!throwing||flag!="-fno-exceptions")plan.flags.push(flag);
+ let plan=new CppPlan();for(const archive of archives)plan.libraries.push(archive);const throwing:boolean=result.capabilities.includes("exceptions");let base:string[]=[cxx,"-std=c++20","-O0","-pipe","-pthread",throwing?"-fexceptions":"-fno-exceptions","-I"+root];if(throwing)base.push("-DETS_EXCEPTIONS");for(const flag of base)plan.flags.push(flag);if(precompiledRuntime)plan.flags.push(precompiledRuntimeFlag);for(const flag of flags)if(!throwing||flag!="-fno-exceptions")plan.flags.push(flag);
  const noFlags:string[]=[];if(precompiledRuntime)for(const source of precompiledRuntimeSources(result)){plan.sources.push(root+"/runtime/"+source);plan.sourceFlags.push(noFlags);plan.archived.push(true);}
  if(result.runtimeBackends.libuv){const uv=root+"/build/libs/libuv";const none:string[]=[];if(exists(uv+"/include/uv.h"))plan.flags.push("-I"+uv+"/include");plan.sources.push(root+"/runtime/runtime_ets_libuv.cpp");plan.sourceFlags.push(none);plan.archived.push(false);plan.sources.push(root+"/runtime/runtime_ets_net_libuv.cpp");plan.sourceFlags.push(none);plan.archived.push(false);plan.libraries.push(exists(uv+"/lib/libuv.a")?uv+"/lib/libuv.a":"-luv");plan.libraries.push("-ldl");plan.libraries.push("-lrt");}
  if(result.headers.includes("runtime/ets_http_httplib.hpp")){plan.programFlags.push("-DCPPHTTPLIB_NO_EXCEPTIONS");plan.sources.push(root+"/runtime/external/httplib/httplib.cc");plan.sourceFlags.push(["-DCPPHTTPLIB_NO_EXCEPTIONS"]);plan.archived.push(false);}
@@ -226,10 +226,12 @@ function runtimeObjectCache():string{
  if(directory==""){const xdg=environment("XDG_CACHE_HOME");const home=environment("HOME");if(xdg!="")directory=xdg+"/estc/objects";else if(home!="")directory=home+"/.cache/estc/objects";}
  if(directory==""||!directories(directory))return "";return directory;
 }
-// Identidad del compilador C++: su salida de --version (cambia al actualizarlo).
+// Identidad del compilador C++: su salida de --version (cambia al actualizarlo), memorizada en memoria.
+let cachedCompilerKey:string="";let cachedCompilerText:string="";
 function compilerIdentity(cxx:string,scratch:string):string{
- const file=scratch+".cxx-version";const pid=launch([cxx,"--version"],file,"/dev/null");if(pid<0)return cxx;let status=poll(pid);while(status<0){pause(5);status=poll(pid);}
- const text=readText(file);remove(file);return cxx+"\n"+text;
+ if(cachedCompilerKey==cxx&&cachedCompilerText!="")return cachedCompilerText;
+ const file=scratch+".cxx-version";const pid=launch([cxx,"--version"],file,"/dev/null");if(pid<0)return cxx;let status=poll(pid);while(status<0){pause(2);status=poll(pid);}
+ const text=readText(file);remove(file);cachedCompilerKey=cxx;cachedCompilerText=cxx+"\n"+text;return cachedCompilerText;
 }
 // Huella de los ficheros del runtime instalado: ruta, tamaño y fecha de cada
 // fuente o cabecera. La instalación es inmutable; en un checkout de desarrollo
@@ -249,7 +251,7 @@ function executeAll(commands:string[][]):number{
   while(running<limit&&next<commands.length){progressDetail(commands[next].join(" "));const pid=launch(commands[next]);if(pid<0)driverError(hostError());pids[next]=pid;next=next+1;running=running+1;}
   let finished:boolean=false;
   for(let k:number=0;k<next;k=k+1){if(statuses[k]<0){const status=poll(pids[k]);if(status>=0){statuses[k]=status;running=running-1;done=done+1;finished=true;}}}
-  if(!finished){progressTick();pause(40);}
+  if(!finished){progressTick();pause(5);}
  }
  for(const status of statuses)if(status!=0)return status;return 0;
 }
@@ -258,8 +260,15 @@ function compileJobs():number{
  const text=environment("ETSC_CXX_JOBS");if(text!=""){const value=JSON.parseValue(text);if(jsonIsNumber(value)&&jsonAsNumber(value)>=1)return Math.floor(jsonAsNumber(value));}
  const cores=processors();return cores>=1?cores:1;
 }
+function fastLinkerFlag(links:constRef<string[]>):string{
+ if(exists("/System/Library"))return "";
+ for(const f of links)if(f.startsWith("-fuse-ld="))return "";
+ if(exists("/usr/bin/ld.mold")||exists("/usr/local/bin/ld.mold"))return "-fuse-ld=mold";
+ if(exists("/usr/bin/ld.lld")||exists("/usr/local/bin/ld.lld"))return "-fuse-ld=lld";
+ return "";
+}
 function linkCommand(plan:constRef<CppPlan>,objects:string[],links:string[],binary:string):string[]{
- let command:string[]=[];for(const flag of plan.flags)command.push(flag);for(const flag of plan.programFlags)command.push(flag);for(const object of objects)command.push(object);for(const library of plan.libraries)command.push(library);for(const link of links)command.push(link);command.push("-o");command.push(binary);return command;
+ let command:string[]=[];for(const flag of plan.flags)command.push(flag);for(const flag of plan.programFlags)command.push(flag);const fastLd:string=fastLinkerFlag(links);if(fastLd!="")command.push(fastLd);for(const object of objects)command.push(object);for(const library of plan.libraries)command.push(library);for(const link of links)command.push(link);command.push("-o");command.push(binary);return command;
 }
 // --- Cabecera precompilada compuesta según el uso (#149, fase 2) -----------
 // GCC admite una sola PCH por unidad, así que se compone una por combinación:
@@ -370,12 +379,12 @@ function compileCpp(result:constRef<IrCppResult>,cpp:string,binary:string,root:s
  // cada unidad es un objeto con su propia clave. --unity compila solo `cpp`.
  let units:string[]=[cpp];let includeSource:string=cpp;
  // Paso 3b (#192): cabecera de cada unidad y cabeceras propias de las librerías.
- let unitHeaders:string[]=[];let libraryNames:string[]=[];let libraryRoots:string[]=[];let libraryTexts:string[]=[];
+ let unitHeaders:string[]=[];let unitModules:string[]=[];let libraryNames:string[]=[];let libraryRoots:string[]=[];let libraryTexts:string[]=[];
  if(!unity&&result.units.length>0){
   // Copias locales: escribir archivos es un efecto opaco y no puede ocurrir
   // mientras se presta `result`.
   let header:string=result.header;let unitNames:string[]=[];let unitTexts:string[]=[];
-  for(const unit of result.units){unitNames.push(unit.name);unitTexts.push(unit.text);unitHeaders.push(unit.header);}
+  for(const unit of result.units){unitNames.push(unit.name);unitTexts.push(unit.text);unitHeaders.push(unit.header);unitModules.push(unit.module);}
   for(const library of result.libraries){libraryNames.push(library.name);libraryRoots.push(library.root);libraryTexts.push(library.text);}
   const directory=cpp+".units";if(!directories(directory))driverError(hostError());
   writeIfChanged(directory+"/program.hpp",header);units=[];includeSource=directory+"/program.hpp";
@@ -422,6 +431,11 @@ function compileCpp(result:constRef<IrCppResult>,cpp:string,binary:string,root:s
     const object=libraryRoots[libraryIndex]+"/.estatic-cache/objects/lib-"+contentHash(identity+"\n"+plan.programFlags.join("\n")+"\n"+libraryTexts[libraryIndex]+"\n"+dependencies+"\n"+readText(sources[k]))+".o";
     targets.push(object);build.push(!exists(object));publish.push(object);drop.push(false);continue;
    }
+   // Módulos de runtime/ cuando comparten program.hpp (p. ej. --node / --ref-objects): cachear por contenido en userCache.
+   if(cacheObjects&&userCache!=""&&k<unitModules.length&&unitModules[k].startsWith(root+"/runtime/")){
+    const name="rt-"+contentHash(identity+"\n"+plan.programFlags.join("\n")+"\n"+headerText+"\n"+readText(sources[k]))+".o";
+    targets.push(userCache+"/"+name);build.push(!exists(userCache+"/"+name));publish.push(userCache+"/"+name);drop.push(false);continue;
+   }
    // Con cabecera propia (#377) la clave depende de ella y no de program.hpp:
    // cambiar un tipo de otro módulo no recompila esta unidad si no lo usa.
    if(programCache!=""){const object=programCache+"/program-"+contentHash(identity+"\n"+plan.programFlags.join("\n")+"\n"+sources[k]+"\n"+(libraryIndex>=0?libraryTexts[libraryIndex]:headerText)+"\n"+dependencies+"\n"+readText(sources[k]))+".o";targets.push(object);build.push(!exists(object));publish.push(object);drop.push(false);}
@@ -438,16 +452,14 @@ function compileCpp(result:constRef<IrCppResult>,cpp:string,binary:string,root:s
  if(buildsProgram){
   const generated=generatedIncludes(includeSource);const compiler=compilerIdentity(cxx,binary);
   if(generated.length>0){
-   // Solo con los flags comunes: si una unidad añade otros incompatibles (-fexceptions),
-   // g++ descarta la PCH y analiza las cabeceras normalmente.
    const includes=runtimePchLines(generated);
-   const key=contentHash(identity+"\n"+includes.join("\n")+"\n"+includesIdentity(root,includes));
+   const key=contentHash(identity+"\n"+plan.programFlags.join("\n")+"\n"+includes.join("\n")+"\n"+includesIdentity(root,includes));
    const shippedHeader=shipped+"/../pch/"+key+"/pch.hpp";
    if(cacheObjects&&exists(pchArtifact(shippedHeader,compiler)))plan.pchHeader=shippedHeader;
    else if(userCache!=""&&directories(userCache+"/../pch/"+key)){
     const header=userCache+"/../pch/"+key+"/pch.hpp";if(!exists(header))checkedWrite(header,includes.join("\n")+"\n");
     if(exists(pchArtifact(header,compiler)))plan.pchHeader=header;
-    else{pchFinal=pchArtifact(header,compiler);pchPartial=pchFinal+"."+numberToString(now())+".tmp";let command:string[]=[];for(const flag of plan.flags)command.push(flag);command.push("-x");command.push("c++-header");command.push(header);command.push("-o");command.push(pchPartial);
+    else{pchFinal=pchArtifact(header,compiler);pchPartial=pchFinal+"."+numberToString(now())+".tmp";let command:string[]=[];for(const flag of plan.flags)command.push(flag);for(const flag of plan.programFlags)command.push(flag);command.push("-x");command.push("c++-header");command.push(header);command.push("-o");command.push(pchPartial);
      // #361: crear la PCH primero compensa cuando hay muchas unidades por
      // compilar: cuesta ~2 veces analizar la cabecera, y en paralelo cada núcleo
      // la analizaría una vez por unidad. Con pocas (p. ej., las librerías ya
@@ -455,13 +467,13 @@ function compileCpp(result:constRef<IrCppResult>,cpp:string,binary:string,root:s
      // paralelo para el siguiente build.
      let pending:number=0;for(let k:number=0;k<plan.programUnits;k=k+1)if(build[k])pending=pending+1;
      // ESTATIC_PCH_SYNC=1 (install.sh, #450): crearla ya y esperar, para dejarla en la instalación.
-     if(pending>2*compileJobs()||environment("ESTATIC_PCH_SYNC")=="1"){progressStart("Precompilando cabeceras del runtime");const pchStatus=executeAll([command]);if(pchStatus==0&&exists(pchPartial)&&rename(pchPartial,pchFinal)){plan.pchHeader=header;prunePch(userCache+"/../pch",5);}else remove(pchPartial);pchPartial="";}
+     if(pending>2*compileJobs()||environment("ESTATIC_PCH_SYNC")=="1"){progressStart("Precompilando cabeceras del runtime");const pchStatus=executeAll([command]);if(pchStatus==0&&exists(pchPartial)&&rename(pchPartial,pchFinal)){plan.pchHeader=header;prunePch(userCache+"/../pch",24);}else remove(pchPartial);pchPartial="";}
      else{
       // La PCH nueva es para el siguiente build: se crea en segundo plano y se
       // publica sola (mv atómico) al terminar; etsc no la espera (#377).
       let quoted:string[]=[];for(const part of command)quoted.push(shellQuote(part));
       pchPid=launch(["sh","-c",quoted.join(" ")+" && mv -f "+shellQuote(pchPartial)+" "+shellQuote(pchFinal)+" || rm -f "+shellQuote(pchPartial)],"/dev/null","/dev/null");
-      prunePch(userCache+"/../pch",5);
+      prunePch(userCache+"/../pch",24);
      }}
    }
   }
@@ -654,6 +666,7 @@ function main():void{
  if(fingerprintPath!=""&&exists(fingerprintPath))remove(fingerprintPath);
  options.verbose=verbose||progressInteractive();progressStart(fromIr==""?"Analizando fuentes y verificando IR":"Leyendo IR");let ir:IrProject=fromIr==""?sourceIr(entry,options,verbose,!check||explainPerf):parseIrProject(checkedRead(fromIr));if(warnings.length>0&&!jsonDiagnostics){progressFinish();printWarnings();}if(emitIr!="")checkedWrite(emitIr,(formattedIr!=""?formattedIr:formatIr(ir))+"\n");if(check){if(jsonDiagnostics){printJsonDiagnostics(ir);return;}progressSummary();if(explainPerf&&automaticRef)autoRef(ir,root+"/runtime/",shared);if(explainPerf)printCopies(explainCopies(ir,root+"/runtime/"));return;}
  if(tree){progressStart("Quitando lo que no se usa");const report=shakeIr(ir,shared);progressFinish();if(animate||verbose)progressNote("tree",`quedan ${report.functionsAfter} de ${report.functionsBefore} funciones y ${report.globalsAfter} de ${report.globalsBefore} globales`);}
+ else if(willCompile&&emitIr==""&&fromIr==""){shakeIr(ir,shared,root+"/runtime/");}
  if(automaticRef){progressStart("Buscando copias que se pueden quitar");const lent=autoRef(ir,root+"/runtime/",shared);progressFinish();if(animate||verbose)progressNote("auto-ref",`${lent.copies} argumentos pasan por referencia en ${lent.parameters} parámetros`);}
  progressStart("Generando C++ desde IR verificado");// #377: cada módulo de estatic: y del preludio es una librería más: su unidad
  // incluye solo su cabecera y el objeto se reutiliza entre proyectos.
@@ -669,7 +682,7 @@ function main():void{
   const index=versions+"/versions";let kept:string[]=[];if(exists(index))for(const line of checkedRead(index).split("\n"))if(line!=""&&line!=name)kept.push(line);kept.push(name);
   while(kept.length>10){const old=kept[0];kept=kept.slice(1,kept.length);if(exists(versions+"/"+old))remove(versions+"/"+old);}
   checkedWrite(index,kept.join("\n")+"\n");checkedWrite(versions+"/latest.cpp",generated.cpp);}}
- if(build||jsonAsBool(jsonObjectGet(compiler,"enabled"))){if(binary==""){const configured=jsonAsString(jsonObjectGet(outConfig,"binary"));binary=(configured!=""?pathAt(base,configured):output+(shared?".so":".bin"));}if(cxx=="")cxx=jsonAsString(jsonObjectGet(compiler,"command"));if(cxx=="")cxx=environment("CXX");if(cxx=="")cxx="g++";let compileFlags=configStrings(jsonObjectGet(compiler,"flags"));for(const flag of flags)compileFlags.push(flag);if(release){let releaseFlags=configStrings(jsonObjectGet(compiler,"releaseFlags"));if(releaseFlags.length==0)releaseFlags.push("-O2");for(const flag of releaseFlags)compileFlags.push(flag);if(unchecked)compileFlags.push("-O3");}let linkFlags=configStrings(jsonObjectGet(compiler,"linkFlags"));for(const flag of links)linkFlags.push(flag);for(const library of configStrings(jsonObjectGet(config,"linkLibraries")))linkFlags.push("-l"+library);let archives:string[]=[];if(configPath!=""){progressStart("Preparando código nativo de las dependencias");const native=nativeDependencies(config,base,cxx);if(native.failed)driverError("No se pudo preparar el código nativo de las dependencias");for(const flag of native.includeFlags)compileFlags.push(flag);for(const flag of native.linkFlags)linkFlags.push(flag);for(const archive of native.archives)archives.push(archive);}{let moduleFiles:string[]=[];for(const module of ir.modules)moduleFiles.push(module.file);const bindings=nativeBindings(root,moduleFiles,cxx);if(bindings.failed)driverError("No se pudo preparar el código nativo de las bindings");for(const flag of bindings.includeFlags)compileFlags.push(flag);for(const archive of bindings.archives)archives.push(archive);for(const flag of bindings.linkFlags)if(!linkFlags.includes(flag))linkFlags.push(flag);}if(tree){for(const flag of treeCompileFlags())compileFlags.push(flag);for(const flag of treeLinkFlags())linkFlags.push(flag);}compileCpp(generated,output,binary,root,cxx,compileFlags,linkFlags,incrementalEnabled,options.cacheDirectory,unity,archives,!release&&!tree);if(fingerprintPath!=""){let inputs:string[]=[];for(const file of analyzedFiles)inputs.push(file);if(configPath!="")inputs.push(configPath);for(let k:number=0;k+1<flags.length;k=k+1)if(flags[k]=="-include"&&exists(flags[k+1]))inputs.push(flags[k+1]);checkedWrite(fingerprintPath,fingerprintText(fingerprintKey,inputs,[output,binary]));}}
+ if(build||jsonAsBool(jsonObjectGet(compiler,"enabled"))){if(binary==""){const configured=jsonAsString(jsonObjectGet(outConfig,"binary"));binary=(configured!=""?pathAt(base,configured):output+(shared?".so":".bin"));}if(cxx=="")cxx=jsonAsString(jsonObjectGet(compiler,"command"));if(cxx=="")cxx=environment("CXX");if(cxx=="")cxx="g++";let compileFlags=configStrings(jsonObjectGet(compiler,"flags"));for(const flag of flags)compileFlags.push(flag);if(release){let releaseFlags=configStrings(jsonObjectGet(compiler,"releaseFlags"));if(releaseFlags.length==0)releaseFlags.push("-O2");for(const flag of releaseFlags)compileFlags.push(flag);if(unchecked)compileFlags.push("-O3");}let linkFlags=configStrings(jsonObjectGet(compiler,"linkFlags"));for(const flag of links)linkFlags.push(flag);for(const library of configStrings(jsonObjectGet(config,"linkLibraries")))linkFlags.push("-l"+library);let archives:string[]=[];if(configPath!=""){progressStart("Preparando código nativo de las dependencias");const native=nativeDependencies(config,base,cxx);if(native.failed)driverError("No se pudo preparar el código nativo de las dependencias");for(const flag of native.includeFlags)compileFlags.push(flag);for(const flag of native.linkFlags)linkFlags.push(flag);for(const archive of native.archives)archives.push(archive);}{let moduleFiles:string[]=[];for(const module of ir.modules)moduleFiles.push(module.file);const bindings=nativeBindings(root,moduleFiles,cxx);if(bindings.failed)driverError("No se pudo preparar el código nativo de las bindings");for(const flag of bindings.includeFlags)compileFlags.push(flag);for(const archive of bindings.archives)archives.push(archive);for(const flag of bindings.linkFlags)if(!linkFlags.includes(flag))linkFlags.push(flag);}if(tree){for(const flag of treeCompileFlags())compileFlags.push(flag);for(const flag of treeLinkFlags())linkFlags.push(flag);}compileCpp(generated,output,binary,root,cxx,compileFlags,linkFlags,incrementalEnabled,options.cacheDirectory,unity,archives,!tree);if(fingerprintPath!=""){let inputs:string[]=[];for(const file of analyzedFiles)inputs.push(file);if(configPath!="")inputs.push(configPath);for(let k:number=0;k+1<flags.length;k=k+1)if(flags[k]=="-include"&&exists(flags[k+1]))inputs.push(flags[k+1]);checkedWrite(fingerprintPath,fingerprintText(fingerprintKey,inputs,[output,binary]));}}
  finishIrCache();publishWatchList(binary);progressSummary(output,(build||jsonAsBool(jsonObjectGet(compiler,"enabled")))?binary:"");if(warnSlow)warnUnoptimized();if(run){let command:string[]=[normalizePath(binary)];for(const arg of programArgs)command.push(arg);exitProcess(execute(command));}
 }
 main();
