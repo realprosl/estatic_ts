@@ -1,4 +1,4 @@
-import { catalogArg, catalogVariant, closestName, diagnosticAt, relatedArg, SourceDiagnostic, quoteSource } from "../diag/index";
+import { catalogArg, catalogVariant, closestName, diagnosticAt, relatedArg, suggestionArg, SourceDiagnostic, quoteSource } from "../diag/index";
 import { AttributeKind, EdgeRole, NodeKind, nodeKindName, AstNode, ParserToken } from "../parser/index";
 import { nativeBuiltinNames, nativeBuiltinTypes } from "./builtins";
 import { ModuleGraph } from "../modules/index";
@@ -101,17 +101,39 @@ export class Binder {
     }
     return -1;
   }
-  // "No existe 'x'" con una sugerencia del nombre visible más parecido.
-  undeclared(scope: number, name: string): string {
+  // "No existe 'x'" con sugerencia de typo aplicable o auto-import de estatic:*/proyecto.
+  suggestStdlibImport(name: string): string {
+    if (name == "readFile" || name == "writeFile" || name == "readDir" || name == "mkdir" || name == "exists" || name == "remove" || name == "stat") return "estatic:fs";
+    if (name == "join" || name == "dirname" || name == "basename" || name == "extname" || name == "resolve" || name == "normalize") return "estatic:path";
+    if (name == "nameof" || name == "typeName" || name == "funcInfo" || name == "paramNames" || name == "currentFunction" || name == "currentParams" || name == "callerName" || name == "callerLine" || name == "argText" || name == "fieldNames" || name == "fieldsOf" || name == "methodsOf" || name == "enumValues" || name == "hasField" || name == "isSameType" || name == "forEachField" || name == "staticAssert" || name == "compileError" || name == "compileWarning" || name == "embedText" || name == "embedBytes" || name == "buildEnv") return "estatic:meta";
+    if (name == "describe" || name == "test" || name == "testAsync" || name == "expect" || name == "beforeEach" || name == "afterEach" || name == "assertEqual" || name == "assertThrows") return "estatic:test";
+    if (name == "sha256" || name == "hmacSha256" || name == "randomBytes" || name == "randomUUID") return "estatic:crypto";
+    if (name == "sleep" || name == "nowMs" || name == "monotonicMs") return "estatic:time";
+    if (name == "fetch" || name == "serve") return "estatic:http";
+    return "";
+  }
+  undeclared(module: number, node: number, scope: number, name: string): string {
     if (name == "super") return "E4506: 'super' solo se usa en los métodos y el constructor de una clase que extiende a otra";
     if (name == "any" || name == "unknown") return "E2001: No existe '" + name + "' en este ámbito\nayuda: compila con --" + name + ", o pon \"compiler\": { \"" + name + "\": true } en estatic.config.json" + catalogArg("nombre", name) + catalogVariant("dinamico");
+    const file: string = this.graph.modules[module].file;
+    const n: rc<AstNode> = this.graph.modules[module].cached.result.ast.nodes[node];
     let visible: string[] = []; let current: number = scope;
     while (current >= 0) {
       for (const symbol of this.result.scopes[current].symbols) if (!isBindingMember(this.result.symbols[symbol].kind)) visible.push(this.result.symbols[symbol].name);
       current = this.result.scopes[current].parent;
     }
     const suggestion: string = closestName(name, visible);
-    if (suggestion != "") return "E2001: No existe '" + name + "' en este ámbito\nayuda: ¿querías decir '" + suggestion + "'?" + catalogArg("nombre", name) + catalogArg("sugerencia", suggestion) + catalogVariant("sugerencia");
+    if (suggestion != "") {
+      const fix: string = n.kind == NodeKind.IdentifierExpression
+        ? suggestionArg(file, n.start.offset, n.end.endOffset, suggestion, "cambia '" + name + "' por '" + suggestion + "'")
+        : "";
+      return "E2001: No existe '" + name + "' en este ámbito\nayuda: ¿querías decir '" + suggestion + "'?" + catalogArg("nombre", name) + catalogArg("sugerencia", suggestion) + catalogVariant("sugerencia") + fix;
+    }
+    const stdlibMod: string = this.suggestStdlibImport(name);
+    if (stdlibMod != "") {
+      const impLine: string = "import { " + name + " } from \"" + stdlibMod + "\";\n";
+      return "E2001: No existe '" + name + "' en este ámbito\nayuda: impórtalo desde '" + stdlibMod + "'" + catalogArg("nombre", name) + suggestionArg(file, 0, 0, impLine, "importa '" + name + "' desde '" + stdlibMod + "'");
+    }
     return "E2001: No existe '" + name + "' en este ámbito\nayuda: declárala con 'let' o 'const', o impórtala de otro módulo" + catalogArg("nombre", name);
   }
   lookup(scope: number, name: string, space: string): number {
@@ -374,7 +396,7 @@ export class Binder {
     if (name == "this" && space == "type" && this.graph.modules[module].refObjects) { let at: number = scope; while (at >= 0 && this.result.scopes[at].kind != "ClassDeclaration") at = this.result.scopes[at].parent; if (at >= 0) sid = this.result.files[module].declarations[this.result.scopes[at].node]; }
     if (sid < 0) {
       const other: number = this.lookup(scope, name, "any");
-      this.report(module, node, other >= 0 ? "E2002: El nombre '" + name + "' no está disponible como " + space + catalogArg("nombre", name) + catalogArg("espacio", space) : this.undeclared(scope, name));
+      this.report(module, node, other >= 0 ? "E2002: El nombre '" + name + "' no está disponible como " + space + catalogArg("nombre", name) + catalogArg("espacio", space) : this.undeclared(module, node, scope, name));
     }
     const target: number = this.origin(sid);
     this.result.references.push(new BoundReference(module, node, scope, name, space, sid, target, false)); return sid;
