@@ -604,4 +604,68 @@ test("@derive(Debug, Eq, Clone, Json): clases, parameter properties, genéricos,
   checkFail(`@derive(Inventado)\nclass Bad { x: number = 1; }\n`, /@derive no reconoce 'Inventado'/);
 });
 
+test("meta v2.1: if comptime/staticAssert con const, .length y aritmética, @derive(Hash) y caché incremental de buildEnv", () => {
+  const src = `
+    import { fieldsOf, enumValues, staticAssert } from "estatic:meta";
+
+    enum Estado { Inicio, Activo, Fin }
+
+    @derive(Debug, Eq, Hash)
+    class Registro {
+      clave: string;
+      valor: number;
+      ok: boolean;
+      constructor(clave: string, valor: number, ok: boolean) {
+        this.clave = clave;
+        this.valor = valor;
+        this.ok = ok;
+      }
+    }
+
+    const MODO_RAPIDO: boolean = true;
+    const BASE: number = 2;
+    staticAssert(MODO_RAPIDO, "const boolean");
+    staticAssert(BASE + 3 * 2 == 8, "aritmética constante");
+    staticAssert(fieldsOf<Registro>().length == 3, "Registro tiene 3 campos");
+    staticAssert(enumValues<Estado>().length == 3, "Estado tiene 3 valores");
+
+    let tag: string = "no";
+    if comptime (MODO_RAPIDO && fieldsOf<Registro>().length > 2) {
+      tag = "rapido";
+    } else {
+      tag = "lento";
+    }
+
+    const r1 = new Registro("abc", 42, true);
+    const r2 = new Registro("abc", 42, true);
+    const r3 = new Registro("xyz", 99, false);
+    print("TAG=" + tag);
+    print("HASH_EQ=" + String(r1.hash() == r2.hash()) + "," + String(r1.hash() != r3.hash()));
+  `;
+  const expected = "TAG=rapido\nHASH_EQ=true,true";
+  assert.equal(compileAndRun(src).trim(), expected);
+  assert.equal(compileAndRun(src, ["--ref-objects"]).trim(), expected);
+
+  // Invalidación de caché incremental cuando cambia una variable de buildEnv().
+  const cacheDir = join(directory, "env_cache_dir");
+  const envFile = write(`import { buildEnv } from "estatic:meta";\nprint(buildEnv("META_CACHE_ENV_TEST", "def"));\n`, "env_cache_test.ts");
+  const cpp = envFile.replace(/\.ts$/, ".cpp");
+  const bin = envFile.replace(/\.ts$/, ".bin");
+
+  const b1 = spawnSync(etsc, [envFile, "--build", "-o", cpp, "--binary", bin, "--cache", cacheDir, "--no-progress"], {
+    cwd: directory, encoding: "utf8", timeout: 90000, env: { ...process.env, ESTC_ROOT: root, NO_COLOR: "1", META_CACHE_ENV_TEST: "uno" },
+  });
+  assert.equal(b1.status, 0, b1.stderr);
+  const r1 = spawnSync(bin, [], { cwd: directory, encoding: "utf8", timeout: 30000 });
+  assert.equal(r1.stdout.trim(), "uno");
+
+  const b2 = spawnSync(etsc, [envFile, "--build", "-o", cpp, "--binary", bin, "--cache", cacheDir, "--no-progress"], {
+    cwd: directory, encoding: "utf8", timeout: 90000, env: { ...process.env, ESTC_ROOT: root, NO_COLOR: "1", META_CACHE_ENV_TEST: "dos" },
+  });
+  assert.equal(b2.status, 0, b2.stderr);
+  const r2 = spawnSync(bin, [], { cwd: directory, encoding: "utf8", timeout: 30000 });
+  assert.equal(r2.stdout.trim(), "dos");
+});
+
+
 

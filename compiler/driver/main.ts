@@ -14,7 +14,7 @@ import {installCommand,dependencyAliases,dependencyLinkFlags,dependencyRoots,syn
 import {nativeDependencies,nativeBindings,prepareBindings} from "./native";
 import {convertCommand} from "./convert";
 import {watchCommand,formatWatchList} from "./watch";
-import { syntaxIdentity, forkWorker, finishWorker, waitWorker, readSnapshot, publishRecord, canonicalFile, processors, environment, setEnvironment, exists, readText, stdinText, writeText, hostError, launch, poll, pause, files, compilerHome, objectKeys, directories, remove, rename, now, executable, contentHash, fileMetadata, configureProgress, progressInteractive, progressStart, progressDetail, progressTick, progressFinish, progressSummary, progressNote } from "../platform/index";
+import { syntaxIdentity, forkWorker, finishWorker, waitWorker, readSnapshot, publishRecord, canonicalFile, processors, environment, environmentDefined, setEnvironment, exists, readText, stdinText, writeText, hostError, launch, poll, pause, files, compilerHome, objectKeys, directories, remove, rename, now, executable, contentHash, fileMetadata, configureProgress, progressInteractive, progressStart, progressDetail, progressTick, progressFinish, progressSummary, progressNote } from "../platform/index";
 import { quoteSource, SourceDiagnostic } from "../diag/index";
 import {renderDiagnostic,renderSummary,setDiagnosticCatalog,explainCode,diagnosticJson,setDiagnosticSource, byteIndex, displayPath } from "./diagnostics";
 function driverError(message:string,status:number=1):void{progressFinish(false);printError(message);exitProcess(status);}
@@ -105,13 +105,23 @@ function publishDiagnostics(diagnostics:constRef<SourceDiagnostic[]>,ir:ref<IrPr
 let irWriter:number=-1;
 function publishIr(path:string,key:string,text:string):void{if(publishRecord(path,key+"\n"+text))publishRecord(path+".key",key);}
 function finishIrCache():void{if(irWriter>0)waitWorker(irWriter);irWriter=-1;}
+function envDepsMatch(path:string):boolean{
+ const snap=readSnapshot(path);if(snap.length<2||snap[1]!=""||snap[0]=="")return true;
+ for(const line of snap[0].split("\n")){
+  if(line=="")continue;const eq=line.indexOf("=");if(eq<=0)continue;
+  const name=line.slice(0,eq);const expected=line.slice(eq+1,line.length);
+  const current=environmentDefined(name)?"1:"+environment(name):"0:";
+  if(current!=expected)return false;
+ }
+ return true;
+}
 function sourceIr(entry:string,options:LoaderOptions,verbose:boolean,needIr:boolean):IrProject{
  const loadProfile=profileBegin();let loader=new ModuleLoader(options);const graph=loader.load(entry);profileEnd("load",loadProfile);for(let m:number=0;m<graph.modules.length;m=m+1)analyzedFiles.push(graph.modules[m].file);
  publishWatchList("");
  const irKey=irCacheKey(graph,options);
  // La clave está también aparte, para no leer un IR de cientos de MB que no sirve.
  const keySnapshot=irKey!=""?readSnapshot(irCachePath(options,entry)+".key"):[""];
- if(irKey!=""&&keySnapshot[0]==irKey){const snapshot=readSnapshot(irCachePath(options,entry));const newline=snapshot.length>=2&&snapshot[1]==""?snapshot[0].indexOf("\n"):-1;
+ if(irKey!=""&&keySnapshot[0]==irKey&&envDepsMatch(irCachePath(options,entry)+".env")){const snapshot=readSnapshot(irCachePath(options,entry));const newline=snapshot.length>=2&&snapshot[1]==""?snapshot[0].indexOf("\n"):-1;
   if(newline>0&&snapshot[0].slice(0,newline)==irKey){const cachedProfile=profileBegin();progressDetail("Sin cambios en las fuentes: se reutiliza el IR verificado");const text=snapshot[0].slice(newline+1,snapshot[0].length);
    // Solo comprobar (--check): no hace falta reconstruir el IR, basta su texto.
    if(environment("ESTATIC_VERIFY_CACHE")=="1"){formattedIr=text;let reused=new IrProject();verifyCachedResult(entry,options,reused);}
@@ -126,6 +136,8 @@ function sourceIr(entry:string,options:LoaderOptions,verbose:boolean,needIr:bool
  if(ir.success&&ir.diagnostics.length==0)collectWarnings(ir,options.library);
  if(irKey!=""&&ir.success&&ir.diagnostics.length==0){
   if(warnings.length>0)writeText(irCachePath(options,entry)+".avisos",irKey);
+  if(project.checked.envDeps.length>0)publishRecord(irCachePath(options,entry)+".env",project.checked.envDeps.join("\n"));
+  else if(exists(irCachePath(options,entry)+".env"))remove(irCachePath(options,entry)+".env");
   // Al construir no hace falta el texto: un proceso hijo lo escribe en la caché
   // mientras este genera y compila el C++ (finishIrCache lo espera al final).
   if(needIr)irWriter=forkWorker();
@@ -705,7 +717,7 @@ function main():void{
   let nativeRoots:string[]=libraryRoots.slice(0,libraryRoots.length);for(const alias of options.aliases)if(!nativeRoots.includes(alias.target))nativeRoots.push(alias.target);
   for(const library of nativeRoots){keyArgs.push("library "+library);if(exists(library+"/estatic.config.json"))keyArgs.push("library-config "+contentHash(readText(library+"/estatic.config.json")));for(const file of files(library+"/native"))keyArgs.push("library-native "+file+" "+contentHash(readText(library+"/native/"+file)));}
   if(directories(options.cacheDirectory)){fingerprintPath=options.cacheDirectory+"/build-fingerprint";fingerprintKey=buildKey(keyArgs,configText,root,cxx,options.cacheDirectory+"/build-fingerprint");}
-  if(fingerprintPath!=""&&fingerprintCurrent(fingerprintPath,fingerprintKey)){
+  if(fingerprintPath!=""&&fingerprintCurrent(fingerprintPath,fingerprintKey)&&envDepsMatch(irCachePath(options,entry)+".env")){
    if(watchList!="")for(const line of readText(fingerprintPath).split("\n"))if(line.startsWith("in\t"))analyzedFiles.push(line.split("\t")[1]);
    publishWatchList(binary);progressStart("Sin cambios: se reutiliza el binario");progressSummary(output,binary);if(warnSlow)warnUnoptimized();
    if(run){let command:string[]=[normalizePath(binary)];for(const arg of programArgs)command.push(arg);exitProcess(execute(command));}

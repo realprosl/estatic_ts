@@ -102,13 +102,16 @@ flags+=(--cxx-flag -DESTATIC_FRONTEND_ID_EXTERN --link-flag "$build_dir/frontend
 # Análisis y compilación C++ en pasos separados: así no están los dos en memoria
 # a la vez (el análisis de compiler/ ocupa varios GB).
 # Con --one-step van juntos (un compilador posterior a #344 ocupa 1 o 2 GB).
+default_jobs="$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 1)"
+if (( default_jobs > 4 )); then default_jobs=4; fi
+compiler_jobs="${ESTATIC_COMPILER_JOBS:-$default_jobs}"
 if ((one_step)); then
   etsc_spin "Analizar y construir el compilador" "$seed/etsc" "$root/compiler/driver/main.ts" \
-    --build -o "$build_dir/etsc.cpp" --binary "$work/etsc" ${cache[@]+"${cache[@]}"} --jobs "${ESTATIC_COMPILER_JOBS:-1}" \
+    --build -o "$build_dir/etsc.cpp" --binary "$work/etsc" ${cache[@]+"${cache[@]}"} --jobs "$compiler_jobs" \
     "${flags[@]}" --no-progress
 else
   etsc_spin "Semilla · analizar compiler/" "$seed/etsc" "$root/compiler/driver/main.ts" \
-    --check --emit-ir "$work/driver.ir.json" ${cache[@]+"${cache[@]}"} --jobs "${ESTATIC_COMPILER_JOBS:-1}" --no-progress
+    --check --emit-ir "$work/driver.ir.json" ${cache[@]+"${cache[@]}"} --jobs "$compiler_jobs" --no-progress
   etsc_spin "Semilla · construir el compilador" "$seed/etsc" \
     --from-ir "$work/driver.ir.json" --build -o "$build_dir/etsc.cpp" --binary "$work/etsc" ${cache[@]+"${cache[@]}"} \
     "${flags[@]}" --no-progress

@@ -114,7 +114,7 @@ implementación: se mantienen aunque el resto de TypeScript se incorpore.
 - `new Promise(async (resolve) => …)`, y `resolve(otraPromesa)`: espera antes su valor.
 - `import()` solo con la ruta escrita como un texto; el módulo se incluye al
   compilar y el objeto no trae sus clases ni sus funciones genéricas.
-- Nombres globales `globalThis`, `eval`, `Buffer`.
+- Nombres globales `globalThis`, `eval`.
 
 ### Comportamiento distinto de TypeScript
 
