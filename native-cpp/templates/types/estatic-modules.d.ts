@@ -1017,6 +1017,7 @@ declare module "estatic:meta" {
   export function compileError(message: string): void;
   export function compileWarning(message: string): void;
   export function embedText(path: string): string;
+  export function embedBytes(path: string): number[];
   export function buildEnv(name: string, fallback?: string): string;
 }
 

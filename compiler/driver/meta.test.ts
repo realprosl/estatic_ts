@@ -667,5 +667,58 @@ test("meta v2.1: if comptime/staticAssert con const, .length y aritmética, @der
   assert.equal(r2.stdout.trim(), "dos");
 });
 
+test("meta v2.2: embedBytes binario (0x00..0xFF) y @derive(Json, Eq) con composición anidada y opcionales", () => {
+  const binPath = join(directory, "payload.bin");
+  writeFileSync(binPath, Buffer.from([0x00, 0x41, 0x7f, 0x80, 0xff]));
+
+  const src = `
+    import { embedBytes, staticAssert } from "estatic:meta";
+
+    staticAssert(embedBytes("./payload.bin").length == 5, "payload.bin debe tener 5 bytes");
+
+    @derive(Eq, Json)
+    class Direccion {
+      ciudad: string;
+      cp: number;
+      constructor(ciudad: string, cp: number) { this.ciudad = ciudad; this.cp = cp; }
+    }
+
+    @derive(Eq, Json)
+    class Cliente {
+      nombre: string;
+      dir: Direccion;
+      nota: string | undefined;
+      extra: Direccion | undefined;
+      constructor(nombre: string, dir: Direccion, nota: string | undefined, extra: Direccion | undefined) {
+        this.nombre = nombre;
+        this.dir = dir;
+        this.nota = nota;
+        this.extra = extra;
+      }
+    }
+
+    const bytes: number[] = embedBytes("./payload.bin");
+    print("BYTES=" + String(bytes.length) + ":" + String(bytes[0]) + "," + String(bytes[1]) + "," + String(bytes[3]) + "," + String(bytes[4]));
+
+    const c1 = new Cliente("Ana", new Direccion("Madrid", 28001), undefined, new Direccion("Bilbao", 48001));
+    const c2 = new Cliente("Ana", new Direccion("Madrid", 28001), undefined, new Direccion("Bilbao", 48001));
+    const c3 = new Cliente("Ana", new Direccion("Sevilla", 41001), "vip", undefined);
+    print("JSON1=" + c1.toJson());
+    print("JSON3=" + c3.toJson());
+    print("EQ=" + String(c1.equals(c2)) + "," + String(c1.equals(c3)));
+  `;
+  const expected = [
+    `BYTES=5:0,65,128,255`,
+    `JSON1={"nombre":"Ana","dir":{"ciudad":"Madrid","cp":28001},"nota":null,"extra":{"ciudad":"Bilbao","cp":48001}}`,
+    `JSON3={"nombre":"Ana","dir":{"ciudad":"Sevilla","cp":41001},"nota":"vip","extra":null}`,
+    `EQ=true,false`,
+  ].join("\n");
+  assert.equal(compileAndRun(src).trim(), expected);
+  assert.equal(compileAndRun(src, ["--ref-objects"]).trim(), expected);
+
+  checkFail(`import { embedBytes } from "estatic:meta"; print(embedBytes("./no_existe_bin.dat").length);`, /no existe el archivo a incrustar/);
+});
+
+
 
 

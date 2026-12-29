@@ -181,4 +181,23 @@ print(calc());
   assert.match(ran.cpp, /"res=ok"/);
   assert.match(ran.cpp, /14\.0|14/);
 });
+test("IR const-fold: propagación local store/load y DCE de instrucciones puras", () => {
+  const source = `function compute(): number {
+  const a: number = 1.5;
+  const b: number = a + 2.5;
+  const c: number = b * 2;
+  const unused: number = 111 + 222;
+  return c;
+}
+print(String(compute()));
+`;
+  const ran = build(source, "--unity");
+  assert.equal(ran.status, 0);
+  assert.equal(ran.output, "8\n");
+  assert.match(ran.cpp, /8\.0|8/);
+  assert.match(ran.cpp, /333\.0|333/);
+  assert.doesNotMatch(ran.cpp, /111\.0/);
+  assert.doesNotMatch(ran.cpp, /222\.0/);
+});
+
 
