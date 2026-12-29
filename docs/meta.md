@@ -157,12 +157,13 @@ const esNum: boolean = isSameType<T, number>(); // resuelto en cada instancia ge
 ## 8. Aserciones, diagnósticos y recursos en compilación
 
 ```ts
-import { staticAssert, compileError, compileWarning, embedText, buildEnv } from "estatic:meta";
+import { staticAssert, compileError, compileWarning, embedText, embedBytes, buildEnv } from "estatic:meta";
 
 staticAssert(hasField<Usuario>("id"), "Usuario debe tener id");
 compileWarning("API experimental");
 const plantilla: string = embedText("./plantilla.html"); // incrustado en el binario + invalida caché si cambia
-const version: string = buildEnv("APP_VERSION", "dev");  // leído en compilación
+const cabecera: number[] = embedBytes("./datos.bin");    // bytes 0..255 incrustados (soporta NUL y binarios)
+const version: string = buildEnv("APP_VERSION", "dev");  // leído en compilación (invalida caché si cambia)
 ```
 
 ## 9. Integración con `comptime` y `@etsgen`
@@ -199,9 +200,9 @@ function etiqueta<T>(): string {
 `@derive(Debug, Eq, Clone, Json, Hash)` (o `@derive("Debug", "Eq")`) genera automáticamente métodos estándar sobre una `class` en tiempo de compilación (incluyendo campos heredados del mismo módulo), respetando cualquier método que el usuario ya haya definido manualmente:
 
 - `Debug` → `toString(): string` (`"Clase { campo1: ..., campo2: ... }"`)
-- `Eq` → `equals(other: Clase): boolean` (comparación campo a campo)
+- `Eq` → `equals(other: Clase): boolean` (comparación campo a campo; delega en `.equals(...)` para clases anidadas del mismo módulo y soporta campos opcionales `T | undefined`)
 - `Clone` → `clone(): Clase` (construye una copia con los mismos campos)
-- `Json` → `toJson(): string` (serialización JSON con escape de comillas y barras)
+- `Json` → `toJson(): string` (serialización JSON con escape de comillas y barras, composición directa con `.toJson()` en clases anidadas y `null` para campos opcionales `undefined`)
 - `Hash` → `hash(): number` (hash FNV-1a de 32 bits determinista sobre los campos)
 
 Con `etsc --dump-etsgen` también se vuelcan los métodos generados por `@derive`.
@@ -221,7 +222,7 @@ Con `etsc --dump-etsgen` también se vuelcan los métodos generados por `@derive
 | `META_STATIC_ASSERT` | `staticAssert(cond, msg)` con condición falsa o no evaluable en compilación |
 | `META_COMPILE_ERROR` | Error explícito emitido por `compileError(msg)` |
 | `META_COMPILE_WARNING` | Aviso explícito emitido por `compileWarning(msg)` |
-| `META_EMBED_INVALID` / `META_EMBED_NOT_FOUND` | Ruta no literal o archivo inexistente en `embedText(path)` |
+| `META_EMBED_INVALID` / `META_EMBED_NOT_FOUND` | Ruta no literal o archivo inexistente en `embedText(path)` o `embedBytes(path)` |
 | `META_BUILD_ENV_INVALID` | Nombre o respaldo no literal en `buildEnv(name, fallback?)` |
 | `COMPTIME_IF_NONCONST` | `if comptime (...)` recibe una condición que no es constante ni genérica |
 | `DERIVE_UNKNOWN` / `DERIVE_INVALID` / `DERIVE_CLONE_CTOR` | Trait desconocido, argumento inválido o constructor incompatible en `@derive(...)` |

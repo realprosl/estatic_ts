@@ -152,5 +152,8 @@ export function compileWarning(message: string): void {}
 /** Lee un archivo de texto relativo al módulo actual en tiempo de compilación y lo incrusta como literal string. */
 export function embedText(path: string): string { return ""; }
 
+/** Lee un archivo binario relativo al módulo actual en tiempo de compilación y lo incrusta como array de bytes (0..255). */
+export function embedBytes(path: string): number[] { return []; }
+
 /** Lee una variable de entorno en tiempo de compilación como literal string (o `fallback` si no está definida). */
 export function buildEnv(name: string, fallback: string = ""): string { return ""; }
