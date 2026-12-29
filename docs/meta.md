@@ -173,7 +173,39 @@ Todos los intrínsecos están soportados en el evaluador `comptime` y en generad
 const aridad: number = comptime((): number => paramNames(sumar).length); // 2
 ```
 
-## Diagnósticos `META_*`
+## Ramas condicionales en compilación: `if comptime (...)`
+
+`if comptime (condición) { ... } else { ... }` evalúa la condición en tiempo de compilación y **solo tipa y compila la rama viva** (similar a `if constexpr` en C++ o `comptime if` en Zig). La rama descartada no genera código ni dispara errores como `compileError(...)`:
+
+```ts
+import { hasField, isSameType, compileError } from "estatic:meta";
+
+class Config { host: string; puerto: number; constructor(h: string, p: number) { this.host = h; this.puerto = p; } }
+
+if comptime (hasField<Config>("puerto")) {
+  print("tiene puerto");
+} else {
+  compileError("Config necesita puerto");
+}
+
+function etiqueta<T>(): string {
+  if comptime (isSameType<T, number>()) { return "num"; }
+  else { return "otro"; }
+}
+```
+
+## Derivación automática de métodos: `@derive(...)`
+
+`@derive(Debug, Eq, Clone, Json)` (o `@derive("Debug", "Eq")`) genera automáticamente métodos estándar sobre una `class` en tiempo de compilación, respetando cualquier método que el usuario ya haya definido manualmente:
+
+- `Debug` → `toString(): string` (`"Clase { campo1: ..., campo2: ... }"`)
+- `Eq` → `equals(other: Clase): boolean` (comparación campo a campo)
+- `Clone` → `clone(): Clase` (construye una copia con los mismos campos)
+- `Json` → `toJson(): string` (serialización JSON con escape de comillas y barras)
+
+Con `etsc --dump-etsgen` también se vuelcan los métodos generados por `@derive`.
+
+## Diagnósticos `META_*`, `COMPTIME_IF_*` y `DERIVE_*`
 
 | Código | Cuándo se produce |
 | --- | --- |
@@ -190,3 +222,6 @@ const aridad: number = comptime((): number => paramNames(sumar).length); // 2
 | `META_COMPILE_WARNING` | Aviso explícito emitido por `compileWarning(msg)` |
 | `META_EMBED_INVALID` / `META_EMBED_NOT_FOUND` | Ruta no literal o archivo inexistente en `embedText(path)` |
 | `META_BUILD_ENV_INVALID` | Nombre o respaldo no literal en `buildEnv(name, fallback?)` |
+| `COMPTIME_IF_NONCONST` | `if comptime (...)` recibe una condición que no es constante ni genérica |
+| `DERIVE_UNKNOWN` / `DERIVE_INVALID` / `DERIVE_CLONE_CTOR` | Trait desconocido, argumento inválido o constructor incompatible en `@derive(...)` |
+
