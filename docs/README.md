@@ -15,6 +15,7 @@
 | [`comptime.md`](./comptime.md) | Evaluación en compilación |
 | [`etsgen.md`](./etsgen.md) | Generación de código |
 | [`meta.md`](./meta.md) | `estatic:meta`: introspección en compilación |
+| [`test.md`](./test.md) | `estatic:test`: librería nativa de pruebas |
 | [`native-include-cppgen.md`](./native-include-cppgen.md) | C y C++ desde Estatic |
 | [`dynamic-libraries.md`](./dynamic-libraries.md) | Librerías dinámicas |
 | [`terminal.md`](./terminal.md) | `console` |
