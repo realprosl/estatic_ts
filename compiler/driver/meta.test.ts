@@ -379,3 +379,113 @@ test("interfaceHash se invalida al renombrar un parámetro o campo exportado", (
   assert.notEqual(outA, outB, "renombrar un campo exportado debe cambiar el contrato/interfaceHash");
   assert.notEqual(outA, outC, "renombrar un parámetro exportado debe cambiar el contrato/interfaceHash");
 });
+
+test("argText funciona con acentos y caracteres UTF-8 multibyte antes de la llamada", () => {
+  const out = compileAndRun(`
+    import { argText } from "estatic:meta";
+    const saludo: string = "diagnósticos rápidos con ñ y áéíóú";
+    function show(x: number, expr: string = argText(x)): void {
+      print(expr + "=" + String(x));
+    }
+    const base: number = 10;
+    show(base + 5);
+    print(saludo.length > 0 ? "ok" : "fail");
+  `);
+  assert.equal(out.trim(), "base + 5=15\nok");
+});
+
+test("fieldsOf, methodsOf, enumValues, hasField e isSameType (incluyendo genéricos y --ref-objects)", () => {
+  const src = `
+    import { fieldsOf, methodsOf, enumValues, hasField, isSameType, staticAssert } from "estatic:meta";
+
+    enum Color { Rojo, Verde, Azul }
+    union Forma = Circulo(number) | Cuadrado(number);
+
+    class Cuenta {
+      readonly id: number;
+      public saldo: number = 0;
+      private secreto: string;
+      constructor(id: number, secreto: string) { this.id = id; this.secreto = secreto; }
+      public ingresar(n: number): number { this.saldo = this.saldo + n; return this.saldo; }
+      public static version(): string { return "1"; }
+    }
+
+    function esNumero<T>(): boolean { return isSameType<T, number>(); }
+
+    staticAssert(hasField<Cuenta>("id"), "Cuenta debe tener id");
+    staticAssert(!hasField<Cuenta>("secreto"), "secreto no es visible fuera");
+    staticAssert(isSameType<number, number>(), "number == number");
+    staticAssert(!isSameType<number, string>(), "number != string");
+
+    const fs = fieldsOf<Cuenta>();
+    let fOut: string[] = [];
+    for (const f of fs) fOut.push(f.name + ":" + f.type + ":" + String(f.isReadonly) + ":" + String(f.hasDefault));
+    print("F=" + fOut.join(","));
+
+    const ms = methodsOf<Cuenta>();
+    let mOut: string[] = [];
+    for (const m of ms) mOut.push(m.name + ":" + m.returnType + ":" + String(m.paramCount) + ":" + String(m.isStatic));
+    print("M=" + mOut.join(","));
+
+    print("E=" + enumValues<Color>().join(","));
+    print("U=" + enumValues<Forma>().join(","));
+    print("H=" + String(hasField<Cuenta>("saldo")) + "," + String(hasField<Cuenta>("nope")));
+    print("G=" + String(esNumero<number>()) + "," + String(esNumero<string>()));
+  `;
+  const expected = [
+    "F=id:number:true:false,saldo:number:false:true",
+    "M=ingresar:number:1:false,version:string:0:true",
+    "E=Rojo,Verde,Azul",
+    "U=Circulo,Cuadrado",
+    "H=true,false",
+    "G=true,false",
+  ].join("\n");
+  assert.equal(compileAndRun(src).trim(), expected);
+  assert.equal(compileAndRun(src, ["--ref-objects"]).trim(), expected);
+});
+
+test("embedText, buildEnv, compileWarning, staticAssert fallido, compileError y --dump-etsgen", () => {
+  write("hola desde archivo incrustado\nlinea 2", "embedded_sample.txt");
+  const file = write(`
+    import { embedText, buildEnv, compileWarning } from "estatic:meta";
+    @etsgen
+    function generarSaludo(v: string): string {
+      return "print(\\"" + v + "\\");";
+    }
+    compileWarning("aviso de prueba meta");
+    generarSaludo("DESDE_ETSGEN");
+    const txt: string = embedText("./embedded_sample.txt");
+    const envVal: string = buildEnv("META_TEST_ENV_VAR", "defecto");
+    const envFallback: string = buildEnv("META_TEST_UNSET_VAR_XYZ", "respaldo");
+    print("TXT=" + txt.split("\\n").join("|"));
+    print("ENV=" + envVal + ":" + envFallback);
+  `, "meta_embed_test.ts");
+  const cpp = file.replace(/\.ts$/, ".cpp");
+  const out = file.replace(/\.ts$/, ".bin");
+  const build = spawnSync(etsc, [file, "--build", "-o", cpp, "--binary", out, "--no-progress", "--dump-etsgen", ...sanitize], {
+    cwd: directory,
+    encoding: "utf8",
+    timeout: 90000,
+    env: { ...process.env, ESTC_ROOT: root, NO_COLOR: "1", META_TEST_ENV_VAR: "valor42" },
+  });
+  assert.equal(build.status, 0, build.stderr);
+  assert.match(build.stderr, /aviso\[META_COMPILE_WARNING\]: aviso de prueba meta/);
+  assert.match(build.stderr, /\/\/ @etsgen .*meta_embed_test\.ts:/);
+  assert.match(build.stderr, /print\("DESDE_ETSGEN"\);/);
+
+  const run = spawnSync(out, [], {
+    cwd: directory,
+    encoding: "utf8",
+    timeout: 30000,
+    env: { ...process.env, ASAN_OPTIONS: "detect_leaks=1" },
+  });
+  assert.equal(run.status, 0, run.stderr);
+  assert.equal(run.stdout.trim(), "DESDE_ETSGEN\nTXT=hola desde archivo incrustado|linea 2\nENV=valor42:respaldo");
+
+  // Diagnósticos de error: staticAssert falso, compileError, embedText inexistente, enumValues inválido.
+  checkFail(`import { staticAssert } from "estatic:meta"; staticAssert(false, "invariante rota");`, /invariante rota/);
+  checkFail(`import { compileError } from "estatic:meta"; compileError("prohibido usar esto");`, /prohibido usar esto/);
+  checkFail(`import { embedText } from "estatic:meta"; print(embedText("./no_existe_xyz.txt"));`, /no existe el archivo a incrustar/);
+  checkFail(`import { enumValues } from "estatic:meta"; print(enumValues<number>());`, /requiere un enum o una union discriminada/);
+});
+

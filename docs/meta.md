@@ -142,7 +142,30 @@ forEachField(p, (name, value) => print(`${name}=${value}`)); // x=1  y=2
 - Respeta la visibilidad (`public` / `protected` / `private`) según el punto de llamada.
 - `value` se lee sin mover el objeto ni sus campos.
 
-## 7. Integración con `comptime` y `@etsgen`
+## 7. Metadatos ricos, `enumValues`, `hasField` e `isSameType`
+
+```ts
+import { fieldsOf, methodsOf, enumValues, hasField, isSameType } from "estatic:meta";
+
+const campos = fieldsOf<Usuario>();   // FieldInfo[] (name, type, optional, isReadonly, visibility, hasDefault)
+const metodos = methodsOf<Usuario>(); // MethodInfo[] (name, returnType, paramCount, isAsync, isStatic, visibility)
+const colores = enumValues<Color>();  // string[] (miembros de enum o tags de union)
+const tieneId: boolean = hasField<Usuario>("id");
+const esNum: boolean = isSameType<T, number>(); // resuelto en cada instancia genérica
+```
+
+## 8. Aserciones, diagnósticos y recursos en compilación
+
+```ts
+import { staticAssert, compileError, compileWarning, embedText, buildEnv } from "estatic:meta";
+
+staticAssert(hasField<Usuario>("id"), "Usuario debe tener id");
+compileWarning("API experimental");
+const plantilla: string = embedText("./plantilla.html"); // incrustado en el binario + invalida caché si cambia
+const version: string = buildEnv("APP_VERSION", "dev");  // leído en compilación
+```
+
+## 9. Integración con `comptime` y `@etsgen`
 
 Todos los intrínsecos están soportados en el evaluador `comptime` y en generadores `@etsgen`:
 
@@ -155,9 +178,15 @@ const aridad: number = comptime((): number => paramNames(sumar).length); // 2
 | Código | Cuándo se produce |
 | --- | --- |
 | `META_NAMEOF_INVALID` | `nameof` recibe una expresión que no es identificador, acceso a campo ni tipo |
-| `META_TYPE_REQUIRED` | Falta el argumento de tipo `<T>` (o expresión) en `nameof`, `typeName` o `fieldNames` |
+| `META_TYPE_REQUIRED` | Falta el argumento de tipo `<T>` (o expresión) en `nameof`, `typeName`, `fieldNames` o `isSameType` |
 | `META_FUNCTION_NOT_STATIC` | `funcInfo`/`paramNames` recibe un parámetro, variable dinámica o expresión no estática |
 | `META_AMBIGUOUS_OVERLOAD` | `funcInfo`/`paramNames` sobre una función sobrecargada sin `<Firma>` única |
 | `META_CALLER_DEFAULT_ONLY` | `callerName()` o `callerLine()` usado fuera de un valor por defecto de parámetro |
 | `META_ARGTEXT_INVALID` | `argText(...)` fuera de un valor por defecto o sin nombrar otro parámetro de la función |
-| `META_FIELD_TARGET_INVALID` | `fieldNames<T>()` o `forEachField(...)` sobre un tipo que no es clase/interfaz o sin arrow literal |
+| `META_FIELD_TARGET_INVALID` | `fieldNames<T>()`, `fieldsOf<T>()`, `methodsOf<T>()`, `hasField<T>()` o `forEachField(...)` sobre un tipo no válido |
+| `META_ENUM_TARGET_INVALID` | `enumValues<E>()` sobre un tipo que no es `enum` ni `union` |
+| `META_STATIC_ASSERT` | `staticAssert(cond, msg)` con condición falsa o no evaluable en compilación |
+| `META_COMPILE_ERROR` | Error explícito emitido por `compileError(msg)` |
+| `META_COMPILE_WARNING` | Aviso explícito emitido por `compileWarning(msg)` |
+| `META_EMBED_INVALID` / `META_EMBED_NOT_FOUND` | Ruta no literal o archivo inexistente en `embedText(path)` |
+| `META_BUILD_ENV_INVALID` | Nombre o respaldo no literal en `buildEnv(name, fallback?)` |
