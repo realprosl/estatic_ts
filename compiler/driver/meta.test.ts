@@ -489,3 +489,119 @@ test("embedText, buildEnv, compileWarning, staticAssert fallido, compileError y 
   checkFail(`import { enumValues } from "estatic:meta"; print(enumValues<number>());`, /requiere un enum o una union discriminada/);
 });
 
+test("if comptime (...): poda de rama muerta, compileError descartado, genéricos y diagnósticos", () => {
+  const src = `
+    import { hasField, isSameType, compileError } from "estatic:meta";
+
+    class Punto {
+      x: number;
+      y: number;
+      constructor(x: number, y: number) { this.x = x; this.y = y; }
+    }
+
+    function elegir(): number {
+      if comptime (hasField<Punto>("x")) {
+        return 42;
+      } else {
+        compileError("rama muerta que nunca debe ejecutarse");
+      }
+    }
+
+    function ramaFalsa(): string {
+      if comptime (hasField<Punto>("z")) {
+        compileError("tampoco debe ejecutarse");
+        return "mal";
+      } else {
+        return "ok";
+      }
+    }
+
+    function clasificar<T>(): string {
+      if comptime (isSameType<T, number>()) {
+        return "NUM";
+      } else {
+        return "OTRO";
+      }
+    }
+
+    print("E=" + String(elegir()));
+    print("F=" + ramaFalsa());
+    print("G=" + clasificar<number>() + "," + clasificar<string>());
+  `;
+  const expected = "E=42\nF=ok\nG=NUM,OTRO";
+  assert.equal(compileAndRun(src).trim(), expected);
+  assert.equal(compileAndRun(src, ["--ref-objects"]).trim(), expected);
+
+  checkFail(
+    `function f(x: boolean): void { if comptime (x) { print("a"); } } f(true);`,
+    /if comptime requiere una condición evaluable en tiempo de compilación/
+  );
+});
+
+test("@derive(Debug, Eq, Clone, Json): clases, parameter properties, genéricos, override manual, --ref-objects y --dump-etsgen", () => {
+  const src = `
+    @derive(Debug, Eq, Clone, Json)
+    class Persona {
+      nombre: string;
+      edad: number;
+      activo: boolean;
+      constructor(nombre: string, edad: number, activo: boolean) {
+        this.nombre = nombre;
+        this.edad = edad;
+        this.activo = activo;
+      }
+    }
+
+    @derive("Debug", "Eq")
+    class ConOverride {
+      constructor(public codigo: number) {}
+      toString(): string { return "CUSTOM:" + String(this.codigo); }
+    }
+
+    @derive(Eq, Clone)
+    class Caja<T> {
+      valor: T;
+      constructor(valor: T) { this.valor = valor; }
+    }
+
+    const p1 = new Persona("Ana \\"A\\"", 30, true);
+    const p2 = p1.clone();
+    const p3 = new Persona("Luis", 25, false);
+    print("DBG=" + p1.toString());
+    print("EQ=" + String(p1.equals(p2)) + "," + String(p1.equals(p3)));
+    print("JSON=" + p1.toJson());
+
+    const o1 = new ConOverride(7);
+    const o2 = new ConOverride(7);
+    print("OVR=" + o1.toString() + "," + String(o1.equals(o2)));
+
+    const c1 = new Caja<number>(99);
+    const c2 = c1.clone();
+    print("GEN=" + String(c2.valor) + "," + String(c1.equals(c2)));
+  `;
+  const expected = [
+    `DBG=Persona { nombre: Ana "A", edad: 30, activo: true }`,
+    `EQ=true,false`,
+    `JSON={"nombre":"Ana \\"A\\"","edad":30,"activo":true}`,
+    `OVR=CUSTOM:7,true`,
+    `GEN=99,true`,
+  ].join("\n");
+  assert.equal(compileAndRun(src).trim(), expected);
+  assert.equal(compileAndRun(src, ["--ref-objects"]).trim(), expected);
+
+  // Verificar --dump-etsgen vuelca // @derive
+  const file = write(`@derive(Debug)\nclass Mini { x: number; constructor(x: number) { this.x = x; } }\nprint(new Mini(5).toString());\n`, "derive_dump.ts");
+  const cpp = file.replace(/\.ts$/, ".cpp");
+  const out = file.replace(/\.ts$/, ".bin");
+  const build = spawnSync(etsc, [file, "--build", "-o", cpp, "--binary", out, "--no-progress", "--dump-etsgen", ...sanitize], {
+    cwd: directory, encoding: "utf8", timeout: 90000, env: { ...process.env, ESTC_ROOT: root, NO_COLOR: "1" },
+  });
+  assert.equal(build.status, 0, build.stderr);
+  assert.match(build.stderr, /\/\/ @derive Mini/);
+  assert.match(build.stderr, /toString\(\): string/);
+
+  // Diagnóstico de trait desconocido
+  checkFail(`@derive(Inventado)\nclass Bad { x: number = 1; }\n`, /@derive no reconoce 'Inventado'/);
+});
+
+
