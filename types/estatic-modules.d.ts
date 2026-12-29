@@ -975,6 +975,24 @@ declare module "estatic:meta" {
   line: number;
   constructor(name: string, params: ParamInfo[], returnType: string, isAsync: boolean, module: string, line: number);
   }
+  export class FieldInfo {
+  name: string;
+  type: string;
+  optional: boolean;
+  isReadonly: boolean;
+  visibility: string;
+  hasDefault: boolean;
+  constructor(name: string, type: string, optional: boolean, isReadonly: boolean, visibility: string, hasDefault: boolean);
+  }
+  export class MethodInfo {
+  name: string;
+  returnType: string;
+  paramCount: number;
+  isAsync: boolean;
+  isStatic: boolean;
+  visibility: string;
+  constructor(name: string, returnType: string, paramCount: number, isAsync: boolean, isStatic: boolean, visibility: string);
+  }
   export function nameof<T>(): string;
   export function nameof<T>(target: T): string;
   export function nameof<T>(target?: T): string;
@@ -989,7 +1007,17 @@ declare module "estatic:meta" {
   export function callerLine(): number;
   export function argText<T>(param: T): string;
   export function fieldNames<T>(): string[];
+  export function fieldsOf<T>(): FieldInfo[];
+  export function methodsOf<T>(): MethodInfo[];
+  export function enumValues<E>(): string[];
+  export function hasField<T>(name: string): boolean;
+  export function isSameType<A, B>(): boolean;
   export function forEachField<T>(obj: T, visit: (name: string, value: T[keyof T]) => void): void;
+  export function staticAssert(condition: boolean, message?: string): void;
+  export function compileError(message: string): void;
+  export function compileWarning(message: string): void;
+  export function embedText(path: string): string;
+  export function buildEnv(name: string, fallback?: string): string;
 }
 
 declare module "estatic:net" {

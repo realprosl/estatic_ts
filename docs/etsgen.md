@@ -21,6 +21,8 @@ emite(7);
 - Hay límites de instrucciones, recursión, valores y texto generado
   (`ETSGEN_*_LIMIT`).
 
+- Para depurar el código expandido de un generador, pasa `--dump-etsgen` a `etsc` (imprime cada fragmento generado con su archivo y línea de origen).
+
 Ejemplos: [`etsgen-publication`](../examples/etsgen-publication/main.ts),
 [`etsgen-limits`](../examples/etsgen-limits/main.ts),
 [`etsgen-hygiene`](../examples/etsgen-hygiene/main.ts),
