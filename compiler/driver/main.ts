@@ -308,6 +308,8 @@ const pchBase:string[]=["#include <array>","#include <tuple>","#include <functio
 function runtimePchLines(includes:constRef<string[]>):string[]{
  let lines:string[]=[];for(const line of pchBase)lines.push(line);
  if(includes.includes("#include \"runtime/ets_async.hpp\""))lines.push("#include \"runtime/ets_async.hpp\"");
+ if(includes.includes("#include \"runtime/ets_collections.hpp\""))lines.push("#include \"runtime/ets_collections.hpp\"");
+ if(includes.includes("#include \"runtime/ets_any.hpp\""))lines.push("#include \"runtime/ets_any.hpp\"");
  return lines;
 }
 function pchArtifact(header:string,compiler:string):string{return header+(compiler.includes("clang",0)?".pch":".gch");}
