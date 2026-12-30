@@ -312,13 +312,16 @@ test("wasm: etsc run --target wasm y configuración en estatic.config.json", () 
   assert.equal(cfgRun.stdout, "desde config wasm\n");
 });
 
-test("wasm: diagnóstico claro WASM_UNSUPPORTED para async/await", () => {
-  const { built } = buildWasm(`
-    async function f(): Promise<number> { return 1; }
-    f();
+test("wasm Fase 5: async/await básico y top-level await", () => {
+  const ran = compileAndRun(`
+    async function doble(x: number): Promise<number> {
+      return x * 2;
+    }
+    const res: number = await doble(21);
+    print(res);
   `);
-  assert.notEqual(built.status, 0);
-  assert.match(built.stderr + built.stdout, /WASM_UNSUPPORTED|async\/await/);
+  assert.equal(ran.status, 0, ran.errors);
+  assert.equal(ran.output, "42\n");
 });
 
 test("wasm Fase 3: strings avanzados, Number/parseInt/parseFloat y JSON.stringify", () => {
@@ -695,5 +698,113 @@ test("wasm Fase 4: estatic:regexp y literales /re/flags (exec, test, replace, sp
     "2024-01-15|2024|01|15|7\nfalse\ntrue\nx:gi\n1,22,5\na#b#c#\na#b22\ny-x\na|b|c|d\nbbb\n1,22,333|12.3\ntrue\n7\nk1:v1,k2:v2\n",
   );
 });
+
+test("wasm Fase 5: generadores (function*, yield, for-of, .next(), múltiples yields y Fibonacci)", () => {
+  const ran = compileAndRun(`
+    function* range(n: number): Generator<number> {
+      let i: number = 0;
+      while (i < n) {
+        yield i * 10;
+        i = i + 1;
+      }
+    }
+    function* fib(limit: number): Generator<number> {
+      let a: number = 0;
+      let b: number = 1;
+      let k: number = 0;
+      while (k < limit) {
+        yield a;
+        const next: number = a + b;
+        a = b;
+        b = next;
+        k = k + 1;
+      }
+    }
+    let out1: string[] = [];
+    for (const x of range(4)) out1.push(String(x));
+    print(out1.join(","));
+
+    let out2: string[] = [];
+    for (const f of fib(7)) out2.push(String(f));
+    print(out2.join(","));
+
+    const g = range(2);
+    const r1 = g.next();
+    const r2 = g.next();
+    const r3 = g.next();
+    console.log(r1.done, r1.value);
+    console.log(r2.done, r2.value);
+    console.log(r3.done, r3.value);
+  `);
+  assert.equal(ran.status, 0, ran.errors);
+  assert.equal(
+    ran.output,
+    "0,10,20,30\n0,1,1,2,3,5,8\nfalse 0\nfalse 10\ntrue undefined\n",
+  );
+});
+
+test("wasm Fase 5: async/await, sleep, Promise.all/race/any/allSettled/resolve/.then y try/catch sobre await", () => {
+  const ran = compileAndRun(`
+    async function failAsync(): Promise<number> {
+      throw new Error("async-boom");
+    }
+    async function slow(ms: number, v: number): Promise<number> {
+      await sleep(ms);
+      return v * 2;
+    }
+    async function main(): Promise<void> {
+      try {
+        const x: number = await failAsync();
+        print(x);
+      } catch (e) {
+        print("caught:" + e.message);
+      }
+      const todos = await Promise.all([slow(5, 3), slow(1, 1), slow(2, 2)]);
+      console.log(todos.length, todos[0], todos[1], todos[2]);
+      const primero = await Promise.race([slow(35, 10), slow(1, 20)]);
+      const cualquiera = await Promise.any([slow(30, 100), slow(2, 200)]);
+      console.log(primero, cualquiera);
+      const asentados = await Promise.allSettled([slow(1, 5), failAsync()]);
+      let okCount: number = 0;
+      let errCount: number = 0;
+      let okVal: number = 0;
+      for (const r of asentados) {
+        if (r.isOk()) { okCount = okCount + 1; okVal = r.value(); }
+        else { errCount = errCount + 1; }
+      }
+      console.log(asentados.length, okCount, errCount, okVal);
+      const chained: number = await Promise.resolve(3).then((x: number): number => x + 4);
+      const texto: string = await Promise.resolve("hola");
+      console.log(chained, texto);
+    }
+    await main();
+  `, ["--exceptions"]);
+  assert.equal(ran.status, 0, ran.errors);
+  assert.equal(
+    ran.output,
+    "caught:async-boom\n3 6 2 4\n40 400\n2 1 1 10\n7 hola\n",
+  );
+});
+
+test("wasm Fase 5: interoperabilidad JS con funciones async exportadas (await mod.computeAsync)", async () => {
+  const { glue, built } = buildWasm(`
+    export async function computeAsync(n: number): Promise<number> {
+      await sleep(2);
+      return n * 3 + 1;
+    }
+    export async function greetAsync(who: string): Promise<string> {
+      await sleep(1);
+      return "Hola async, " + who + "!";
+    }
+  `);
+  assert.equal(built.status, 0, built.stderr + built.stdout);
+  const mod = await import(pathToFileURL(glue).href);
+  const api = await mod.loadWasm();
+  const n = await api.computeAsync(14);
+  const s = await api.greetAsync("Wasm");
+  assert.equal(n, 43);
+  assert.equal(s, "Hola async, Wasm!");
+});
+
 
 

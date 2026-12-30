@@ -152,6 +152,12 @@ class FuncCompileState {
   // Estado de manejo de excepciones para el bloque actual (Fase 4).
   curUnwindTarget: number;
   curLoopDepth: number;
+  // Estado de máquina de estados para generadores (1) y funciones async (2) (Fase 5).
+  funcKind: number;
+  stepTableSlot: number;
+  valueFrameOff: number[];
+  cellFrameOff: number[];
+  envFrameOff: number;
 
   constructor(fnIndex: number, fn: rc<IrFunction>) {
     this.fnIndex = fnIndex;
@@ -177,6 +183,11 @@ class FuncCompileState {
     this.iterPlace = new Map<number, number>();
     this.curUnwindTarget = -1;
     this.curLoopDepth = -1;
+    this.funcKind = 0;
+    this.stepTableSlot = -1;
+    this.valueFrameOff = [];
+    this.cellFrameOff = [];
+    this.envFrameOff = -1;
   }
 
   allocLocal(valType: number): number {
@@ -198,6 +209,9 @@ class WasmGenerator {
   funcTableSlot: number[];
   // Funciones compiladas como closure (con parámetro envPtr al principio).
   funcIsClosure: boolean[];
+  // Índice Wasm y slot en tabla de la función step para generadores y async (Fase 5).
+  funcStepWasmIdx: number[];
+  funcStepTableSlot: number[];
   // Dirección en memoria lineal de cada global de project.globals.
   globalAddr: number[];
   // Funciones exportadas para el wrapper JS.
@@ -206,6 +220,8 @@ class WasmGenerator {
   reachable: boolean[];
   // Indica si alguna función alcanzable usa excepciones (--exceptions).
   hasExceptions: boolean;
+  // Indica si alguna función alcanzable es async o usa Promise (Fase 5).
+  hasAsync: boolean;
 
   constructor(project: IrProject) {
     this.project = project;
@@ -216,10 +232,13 @@ class WasmGenerator {
     this.funcWasmIdx = [];
     this.funcTableSlot = [];
     this.funcIsClosure = [];
+    this.funcStepWasmIdx = [];
+    this.funcStepTableSlot = [];
     this.globalAddr = [];
     this.exportedFuncs = [];
     this.reachable = [];
     this.hasExceptions = false;
+    this.hasAsync = false;
   }
 
   fail(message: string, source: rc<IrSource>): void {
@@ -270,7 +289,7 @@ class WasmGenerator {
     }
     for (let fi: number = 0; fi < n; fi = fi + 1) {
       const fn: rc<IrFunction> = this.project.functions[fi];
-      if (fn.blocks.length > 0 && fn.receiverType < 0 && fn.captureSymbols.length == 0 && !fn.asynchronous && !fn.generator
+      if (fn.blocks.length > 0 && fn.receiverType < 0 && fn.captureSymbols.length == 0 && !fn.generator
           && this.isExportableName(fn.name) && (entryFile == "" || fn.source.file == entryFile)) {
         this.markReachable(fi, queue);
       }
@@ -281,9 +300,11 @@ class WasmGenerator {
       head = head + 1;
       const fn: rc<IrFunction> = this.project.functions[fi];
       if (fn.tries.length > 0) this.hasExceptions = true;
+      if (fn.asynchronous) this.hasAsync = true;
       for (let bi: number = 0; bi < fn.blocks.length; bi = bi + 1) {
         const blk: rc<IrBlock> = fn.blocks[bi];
         if (blk.terminator == "throw" || blk.terminator == "invoke") this.hasExceptions = true;
+        if (blk.terminator == "suspend") this.hasAsync = true;
         for (let ii: number = 0; ii < blk.instructions.length; ii = ii + 1) {
           const ins: rc<IrInstruction> = blk.instructions[ii];
           if (ins.callee >= 0) {
@@ -296,6 +317,10 @@ class WasmGenerator {
               const d = this.project.dispatches[di];
               if (d.interfaceType == recvType && d.name == ins.text) this.markReachable(d.callee, queue);
             }
+          }
+          if (ins.op == "runtimeCall" && ins.contract >= 0 && ins.contract < this.project.runtimeContracts.length) {
+            const cn: string = this.project.runtimeContracts[ins.contract].name;
+            if (cn.startsWith("!Promise.") || cn.startsWith("Promise.") || cn == "builtin.sleep") this.hasAsync = true;
           }
         }
       }
@@ -332,7 +357,13 @@ class WasmGenerator {
     for (let fi: number = 0; fi < this.project.functions.length; fi = fi + 1) {
       this.funcWasmIdx.push(-1);
       this.funcTableSlot.push(-1);
+      this.funcStepWasmIdx.push(-1);
+      this.funcStepTableSlot.push(-1);
     }
+    let stepGenParams: number[] = [VAL_I32];
+    let stepGenResults: number[] = [VAL_I32];
+    let stepAsyncParams: number[] = [VAL_I32];
+    let stepAsyncResults: number[] = [];
     for (let fi: number = 0; fi < this.project.functions.length; fi = fi + 1) {
       if (!this.reachable[fi]) continue;
       const fn: rc<IrFunction> = this.project.functions[fi];
@@ -354,6 +385,15 @@ class WasmGenerator {
       if (this.funcIsClosure[fi]) {
         this.funcTableSlot[fi] = this.mod.addTableFunc(wIdx);
       }
+      if (fn.generator) {
+        const stepIdx: number = this.mod.reserveFunc(stepGenParams, stepGenResults);
+        this.funcStepWasmIdx[fi] = stepIdx;
+        this.funcStepTableSlot[fi] = this.mod.addTableFunc(stepIdx);
+      } else if (fn.asynchronous) {
+        const stepIdx: number = this.mod.reserveFunc(stepAsyncParams, stepAsyncResults);
+        this.funcStepWasmIdx[fi] = stepIdx;
+        this.funcStepTableSlot[fi] = this.mod.addTableFunc(stepIdx);
+      }
     }
 
     // 4. Reservar función ets_main / _start
@@ -369,6 +409,46 @@ class WasmGenerator {
       this.compileFunction(fi);
     }
 
+    // 5b. Trampolines exportados para async/await y Promise.then/catch (solo si hay código async)
+    if (this.hasAsync) {
+      let pStep: number[] = [VAL_I32, VAL_I32];
+      let rVoid: number[] = [];
+      const fnAsyncStep: number = this.mod.reserveFunc(pStep, rVoid);
+      let stepSigP: number[] = [VAL_I32];
+      const stepTypeIdx: number = this.mod.addType(stepSigP, rVoid);
+      let bStep: ByteBuf = new ByteBuf();
+      bStep.localGet(1); // framePtr
+      bStep.localGet(0); // stepSlot
+      bStep.u8(OP_CALL_INDIRECT); bStep.u32(stepTypeIdx); bStep.u32(0);
+      let noLoc: number[] = [];
+      this.mod.setFuncBody(fnAsyncStep, noLoc, bStep);
+      this.mod.addExport("__ets_async_step", EXPORT_FUNC, fnAsyncStep);
+
+      let pAdapt: number[] = [VAL_I32, VAL_I32, VAL_I32];
+      let rI32: number[] = [VAL_I32];
+      const fnCallAdapt: number = this.mod.reserveFunc(pAdapt, rI32);
+      const adaptTypeIdx: number = this.mod.addType(pStep, rI32);
+      let bAdapt: ByteBuf = new ByteBuf();
+      bAdapt.localGet(1); // cbPtr
+      bAdapt.localGet(2); // inBoxPtr
+      bAdapt.localGet(0); // adaptSlot
+      bAdapt.u8(OP_CALL_INDIRECT); bAdapt.u32(adaptTypeIdx); bAdapt.u32(0);
+      this.mod.setFuncBody(fnCallAdapt, noLoc, bAdapt);
+      this.mod.addExport("__ets_call_adapt", EXPORT_FUNC, fnCallAdapt);
+
+      const fnExcTake: number = this.mod.reserveFunc(noParams, rI32);
+      let bExc: ByteBuf = new ByteBuf();
+      bExc.globalGet(this.rt.globExcActive);
+      bExc.u8(OP_IF); bExc.u8(VAL_I32);
+        bExc.i32Const(0); bExc.globalSet(this.rt.globExcActive);
+        bExc.globalGet(this.rt.globExcVal);
+      bExc.u8(OP_ELSE);
+        bExc.i32Const(0);
+      bExc.u8(OP_END);
+      this.mod.setFuncBody(fnExcTake, noLoc, bExc);
+      this.mod.addExport("__ets_exc_take", EXPORT_FUNC, fnExcTake);
+    }
+
     // 6. Exportar funciones top-level del módulo de entrada
     let entryFile: string = "";
     if (this.project.modules.length > 0) {
@@ -377,11 +457,11 @@ class WasmGenerator {
         : this.project.modules.length - 1;
       if (lastMod >= 0 && lastMod < this.project.modules.length) entryFile = this.project.modules[lastMod].file;
     }
-    let usedExports: string[] = ["memory", "ets_alloc", "ets_main", "_start"];
+    let usedExports: string[] = ["memory", "ets_alloc", "ets_main", "_start", "__ets_async_step", "__ets_call_adapt", "__ets_exc_take"];
     for (let fi: number = 0; fi < this.project.functions.length; fi = fi + 1) {
       if (this.funcWasmIdx[fi] < 0) continue;
       const fn: rc<IrFunction> = this.project.functions[fi];
-      if (this.funcIsClosure[fi] || fn.receiverType >= 0 || fn.captureSymbols.length > 0) continue;
+      if (this.funcIsClosure[fi] || fn.receiverType >= 0 || fn.captureSymbols.length > 0 || fn.generator) continue;
       if (!this.isExportableName(fn.name)) continue;
       if (entryFile != "" && fn.source.file != entryFile) continue;
       if (usedExports.includes(fn.name)) continue;
@@ -392,7 +472,8 @@ class WasmGenerator {
         const l: WasmTypeLayout = this.layouts.of(fn.parameterTypes[pi]);
         if (!l.isVoid) pKinds.push(this.exportKindName(fn.parameterTypes[pi]));
       }
-      this.exportedFuncs.push(new WasmExportedFunc(fn.name, fn.name, pKinds, this.exportKindName(fn.returns)));
+      const retKind: string = fn.asynchronous ? ("promise:" + this.exportKindName(fn.bodyReturns)) : this.exportKindName(fn.returns);
+      this.exportedFuncs.push(new WasmExportedFunc(fn.name, fn.name, pKinds, retKind));
     }
 
     // 7. Emitir cuerpo de ets_main (ejecuta inicializadores en orden y entry si existe)
@@ -894,10 +975,325 @@ class WasmGenerator {
     return false;
   }
 
+  emitSpillFrame(st: ref<FuncCompileState>, code: ref<ByteBuf>): void {
+    for (let v: number = 0; v < st.valueLocal.length; v = v + 1) {
+      if (st.valueLocal[v] >= 0 && v < st.valueFrameOff.length && st.valueFrameOff[v] >= 0) {
+        code.localGet(st.framePtrLocal);
+        code.localGet(st.valueLocal[v]);
+        this.layouts.emitStore(code, st.fn.values[v], st.valueFrameOff[v]);
+      }
+    }
+    for (let p: number = 0; p < st.placeCellLocal.length; p = p + 1) {
+      if (st.placeCellLocal[p] >= 0 && p < st.cellFrameOff.length && st.cellFrameOff[p] >= 0) {
+        code.localGet(st.framePtrLocal);
+        code.localGet(st.placeCellLocal[p]);
+        code.mem(OP_I32_STORE, 2, st.cellFrameOff[p]);
+      }
+    }
+  }
+
+  emitReloadFrame(st: ref<FuncCompileState>, code: ref<ByteBuf>): void {
+    if (st.hasEnvParam && st.envLocal >= 0 && st.envFrameOff >= 0) {
+      code.localGet(st.framePtrLocal);
+      code.mem(OP_I32_LOAD, 2, st.envFrameOff);
+      code.localSet(st.envLocal);
+    }
+    for (let v: number = 0; v < st.valueLocal.length; v = v + 1) {
+      if (st.valueLocal[v] >= 0 && v < st.valueFrameOff.length && st.valueFrameOff[v] >= 0) {
+        code.localGet(st.framePtrLocal);
+        this.layouts.emitLoad(code, st.fn.values[v], st.valueFrameOff[v]);
+        code.localSet(st.valueLocal[v]);
+      }
+    }
+    for (let p: number = 0; p < st.placeCellLocal.length; p = p + 1) {
+      if (st.placeCellLocal[p] >= 0 && p < st.cellFrameOff.length && st.cellFrameOff[p] >= 0) {
+        code.localGet(st.framePtrLocal);
+        code.mem(OP_I32_LOAD, 2, st.cellFrameOff[p]);
+        code.localSet(st.placeCellLocal[p]);
+      }
+    }
+  }
+
+  // Compila una función generadora (function*) o asíncrona (async) como par (factory/creator, stepFn).
+  // Cabecera de 32 bytes en heap framePtr:
+  //   Generador: +0 stepSlot, +4 state, +8 done, +12 hasBuffered, +16 yieldVal(8B), +24 sentVal(8B)
+  //   Async:     +0 stepSlot, +4 pc,    +8 outPromId, +12 resumeOk, +16 resumeBoxPtr, +20 resumeErrPtr
+  compileStateMachineFunction(fi: number): void {
+    const fn: rc<IrFunction> = this.project.functions[fi];
+    const isGen: boolean = fn.generator;
+    const isAsync: boolean = fn.asynchronous;
+    let st: FuncCompileState = new FuncCompileState(fi, fn);
+    st.funcKind = isGen ? 1 : 2;
+    st.stepTableSlot = this.funcStepTableSlot[fi];
+    st.hasEnvParam = this.funcIsClosure[fi];
+    st.paramCount = 1; // stepFn recibe únicamente (framePtr: i32) en local 0
+    st.framePtrLocal = 0;
+    st.frameSize = 32;
+
+    if (st.hasEnvParam) {
+      st.envFrameOff = st.frameSize;
+      st.frameSize = st.frameSize + 8;
+      st.envLocal = st.allocLocal(VAL_I32);
+    }
+
+    // Mapear parámetros Wasm de la función factory/creator
+    let creatorParamCount: number = st.hasEnvParam ? 1 : 0;
+    let creatorParamWasm: number[] = [];
+    for (let pi: number = 0; pi < fn.parameterTypes.length; pi = pi + 1) {
+      const pl: WasmTypeLayout = this.layouts.of(fn.parameterTypes[pi]);
+      if (pl.isVoid) { creatorParamWasm.push(-1); }
+      else { creatorParamWasm.push(creatorParamCount); creatorParamCount = creatorParamCount + 1; }
+    }
+
+    // Detectar celdas e iteradores
+    let isCell: boolean[] = [];
+    for (let p: number = 0; p < fn.places.length; p = p + 1) isCell.push(false);
+    for (let bi: number = 0; bi < fn.blocks.length; bi = bi + 1) {
+      const blk: rc<IrBlock> = fn.blocks[bi];
+      for (let ii: number = 0; ii < blk.instructions.length; ii = ii + 1) {
+        const ins: rc<IrInstruction> = blk.instructions[ii];
+        if (ins.op == "cell" && ins.place >= 0 && ins.place < fn.places.length) isCell[ins.place] = true;
+        if (ins.op == "iterator" && ins.result >= 0 && ins.place >= 0) st.iterPlace.set(ins.result, ins.place);
+      }
+    }
+
+    // Todos los places locales viven directamente en heap framePtr (persistentes entre yield/await)
+    let curParamOrdinal: number = 0;
+    for (let p: number = 0; p < fn.places.length; p = p + 1) {
+      const pl: rc<IrPlace> = fn.places[p];
+      st.placeLocal.push(-1);
+      st.placeFrameOff.push(-1);
+      st.placeCellLocal.push(-1);
+      st.placeParamWasm.push(-1);
+      st.cellFrameOff.push(-1);
+      if (pl.kind != "local" || pl.global >= 0) continue;
+      let pWasm: number = -1;
+      if (pl.parameter) {
+        if (curParamOrdinal < creatorParamWasm.length) pWasm = creatorParamWasm[curParamOrdinal];
+        curParamOrdinal = curParamOrdinal + 1;
+        st.placeParamWasm[p] = pWasm;
+      }
+      const tl: WasmTypeLayout = this.layouts.of(pl.typeId);
+      if (tl.isVoid) continue;
+      if (isCell[p]) {
+        st.placeCellLocal[p] = st.allocLocal(VAL_I32);
+        st.frameSize = alignUp(st.frameSize, 4);
+        st.cellFrameOff[p] = st.frameSize;
+        st.frameSize = st.frameSize + 4;
+      } else {
+        const al: number = tl.slotAlign > 0 ? tl.slotAlign : 4;
+        st.frameSize = alignUp(st.frameSize, al);
+        st.placeFrameOff[p] = st.frameSize;
+        st.frameSize = st.frameSize + tl.slotSize;
+      }
+    }
+
+    // Asignar local Wasm + slot de spill en heap framePtr para cada valor IR vN no void
+    for (let v: number = 0; v < fn.values.length; v = v + 1) {
+      const tl: WasmTypeLayout = this.layouts.of(fn.values[v]);
+      if (tl.isVoid) {
+        st.valueLocal.push(-1);
+        st.valueFrameOff.push(-1);
+      } else {
+        st.valueLocal.push(st.allocLocal(tl.wasmType));
+        const al: number = tl.slotAlign > 0 ? tl.slotAlign : 4;
+        st.frameSize = alignUp(st.frameSize, al);
+        st.valueFrameOff.push(st.frameSize);
+        st.frameSize = st.frameSize + tl.slotSize;
+      }
+    }
+    st.frameSize = alignUp(st.frameSize, 16);
+
+    st.pcLocal = st.allocLocal(VAL_I32);
+    st.tmpI32A = st.allocLocal(VAL_I32);
+    st.tmpI32B = st.allocLocal(VAL_I32);
+    st.tmpF64A = st.allocLocal(VAL_F64);
+    st.tmpF64B = st.allocLocal(VAL_F64);
+
+    // 1. Emitir cuerpo de factory/creator (this.funcWasmIdx[fi])
+    {
+      let creatorCode: ByteBuf = new ByteBuf();
+      let creatorLocals: number[] = [VAL_I32, VAL_I32, VAL_I32];
+      const frameLoc: number = creatorParamCount;
+      const promLoc: number = creatorParamCount + 1;
+      const cellTmpLoc: number = creatorParamCount + 2;
+
+      creatorCode.i32Const(st.frameSize);
+      creatorCode.call(this.rt.fnAlloc);
+      creatorCode.localSet(frameLoc);
+
+      creatorCode.localGet(frameLoc); creatorCode.i32Const(st.stepTableSlot); creatorCode.mem(OP_I32_STORE, 2, 0);
+      creatorCode.localGet(frameLoc); creatorCode.i32Const(0); creatorCode.mem(OP_I32_STORE, 2, 4);
+
+      if (isGen) {
+        creatorCode.localGet(frameLoc); creatorCode.i32Const(0); creatorCode.mem(OP_I32_STORE, 2, 8);
+        creatorCode.localGet(frameLoc); creatorCode.i32Const(0); creatorCode.mem(OP_I32_STORE, 2, 12);
+      } else {
+        creatorCode.call(this.rt.impPromiseNew); creatorCode.localSet(promLoc);
+        creatorCode.localGet(frameLoc); creatorCode.localGet(promLoc); creatorCode.mem(OP_I32_STORE, 2, 8);
+        creatorCode.localGet(frameLoc); creatorCode.i32Const(1); creatorCode.mem(OP_I32_STORE, 2, 12);
+      }
+
+      if (st.hasEnvParam && st.envFrameOff >= 0) {
+        creatorCode.localGet(frameLoc); creatorCode.localGet(0); creatorCode.mem(OP_I32_STORE, 2, st.envFrameOff);
+      }
+      for (let p: number = 0; p < fn.places.length; p = p + 1) {
+        if (st.placeParamWasm[p] < 0) continue;
+        if (st.cellFrameOff[p] >= 0) {
+          const tl: WasmTypeLayout = this.layouts.of(fn.places[p].typeId);
+          creatorCode.i32Const(tl.slotSize > 8 ? tl.slotSize : 8);
+          creatorCode.call(this.rt.fnAlloc);
+          creatorCode.localTee(cellTmpLoc);
+          creatorCode.localGet(st.placeParamWasm[p]);
+          this.layouts.emitStore(creatorCode, fn.places[p].typeId, 0);
+          creatorCode.localGet(frameLoc);
+          creatorCode.localGet(cellTmpLoc);
+          creatorCode.mem(OP_I32_STORE, 2, st.cellFrameOff[p]);
+        } else if (st.placeFrameOff[p] >= 0) {
+          creatorCode.localGet(frameLoc);
+          creatorCode.localGet(st.placeParamWasm[p]);
+          this.layouts.emitStore(creatorCode, fn.places[p].typeId, st.placeFrameOff[p]);
+        }
+      }
+
+      if (isGen) {
+        creatorCode.localGet(frameLoc);
+      } else {
+        const retVoid: boolean = this.layouts.of(fn.returns).isVoid;
+        if (retVoid) {
+          creatorCode.localGet(promLoc);
+          creatorCode.call(this.rt.impPromiseSetMain);
+        }
+        // Ejecutar síncronamente hasta el primer suspend/return (semántica JS async)
+        creatorCode.localGet(frameLoc);
+        creatorCode.call(this.funcStepWasmIdx[fi]);
+        if (!retVoid) creatorCode.localGet(promLoc);
+      }
+      this.mod.setFuncBody(this.funcWasmIdx[fi], creatorLocals, creatorCode);
+    }
+
+    // 2. Emitir cuerpo de stepFn (this.funcStepWasmIdx[fi])
+    let code: ByteBuf = new ByteBuf();
+    const nBlocks: number = fn.blocks.length;
+
+    if (isGen) {
+      // Si el generador ya terminó (done != 0), devolver 0 de inmediato
+      code.localGet(st.framePtrLocal); code.mem(OP_I32_LOAD, 2, 8);
+      code.u8(OP_IF); code.u8(BLOCK_VOID);
+        code.i32Const(0); code.u8(OP_RETURN);
+      code.u8(OP_END);
+
+      // Dividir bloques en segmentos en cada instrucción 'yield'
+      // Estados 0..nBlocks-1: inicio de cada bloque original; estados >= nBlocks: continuación tras cada yield.
+      let segBlock: number[] = [];
+      let segStart: number[] = [];
+      let segEnd: number[] = [];
+      let segYieldNext: number[] = [];
+      let segResumeVal: number[] = [];
+      for (let b: number = 0; b < nBlocks; b = b + 1) {
+        segBlock.push(b); segStart.push(0); segEnd.push(fn.blocks[b].instructions.length);
+        segYieldNext.push(-1); segResumeVal.push(-1);
+      }
+      for (let b: number = 0; b < nBlocks; b = b + 1) {
+        const blk: rc<IrBlock> = fn.blocks[b];
+        let curState: number = b;
+        for (let ii: number = 0; ii < blk.instructions.length; ii = ii + 1) {
+          if (blk.instructions[ii].op == "yield") {
+            const nextState: number = segBlock.length;
+            segEnd[curState] = ii;
+            segYieldNext[curState] = nextState;
+            segBlock.push(b);
+            segStart.push(ii + 1);
+            segEnd.push(blk.instructions.length);
+            segYieldNext.push(-1);
+            segResumeVal.push(blk.instructions[ii].result);
+            curState = nextState;
+          }
+        }
+      }
+      const nStates: number = segBlock.length;
+      const genDef: rc<IrType> = this.layouts.shape(fn.returns);
+      const yieldTid: number = genDef.arguments.length > 0 ? genDef.arguments[0] : -1;
+
+      this.emitReloadFrame(st, code);
+      code.localGet(st.framePtrLocal); code.mem(OP_I32_LOAD, 2, 4); code.localSet(st.pcLocal);
+
+      code.u8(OP_LOOP); code.u8(BLOCK_VOID);
+      for (let s: number = 0; s < nStates; s = s + 1) {
+        code.u8(OP_BLOCK); code.u8(BLOCK_VOID);
+      }
+      code.localGet(st.pcLocal);
+      code.u8(OP_BR_TABLE);
+      code.u32(nStates);
+      for (let s: number = 0; s < nStates; s = s + 1) code.u32(s);
+      code.u32(0);
+      for (let s: number = 0; s < nStates; s = s + 1) {
+        code.u8(OP_END);
+        const loopDepth: number = nStates - 1 - s;
+        const bi: number = segBlock[s];
+        const blk: rc<IrBlock> = fn.blocks[bi];
+        st.curLoopDepth = loopDepth;
+        st.curUnwindTarget = (blk.region >= 0 && blk.region < fn.tries.length) ? fn.tries[blk.region].handler : -1;
+        if (segResumeVal[s] >= 0 && st.valueLocal[segResumeVal[s]] >= 0) {
+          code.localGet(st.framePtrLocal);
+          this.layouts.emitLoad(code, fn.values[segResumeVal[s]], 24);
+          code.localSet(st.valueLocal[segResumeVal[s]]);
+        }
+        for (let ii: number = segStart[s]; ii < segEnd[s]; ii = ii + 1) {
+          this.emitInstruction(st, code, blk.instructions[ii]);
+        }
+        if (segYieldNext[s] >= 0) {
+          const yIns: rc<IrInstruction> = blk.instructions[segEnd[s]];
+          if (yIns.operands.length > 0 && yieldTid >= 0 && !this.layouts.of(yieldTid).isVoid) {
+            code.localGet(st.framePtrLocal);
+            this.emitGetValue(st, code, yIns.operands[0]);
+            this.emitConvert(code, fn.values[yIns.operands[0]], yieldTid);
+            this.layouts.emitStore(code, yieldTid, 16);
+          }
+          code.localGet(st.framePtrLocal);
+          code.i32Const(segYieldNext[s]);
+          code.mem(OP_I32_STORE, 2, 4);
+          this.emitSpillFrame(st, code);
+          code.i32Const(1);
+          code.u8(OP_RETURN);
+        } else {
+          this.emitTerminator(st, code, blk, loopDepth);
+        }
+      }
+      code.u8(OP_END);
+      code.i32Const(0);
+      this.mod.setFuncBody(this.funcStepWasmIdx[fi], st.extraLocals, code);
+      return;
+    }
+
+    if (isAsync) {
+      this.emitReloadFrame(st, code);
+      code.localGet(st.framePtrLocal); code.mem(OP_I32_LOAD, 2, 4); code.localSet(st.pcLocal);
+      code.u8(OP_LOOP); code.u8(BLOCK_VOID);
+      for (let b: number = 0; b < nBlocks; b = b + 1) {
+        code.u8(OP_BLOCK); code.u8(BLOCK_VOID);
+      }
+      code.localGet(st.pcLocal);
+      code.u8(OP_BR_TABLE);
+      code.u32(nBlocks);
+      for (let b: number = 0; b < nBlocks; b = b + 1) code.u32(b);
+      code.u32(0);
+      for (let b: number = 0; b < nBlocks; b = b + 1) {
+        code.u8(OP_END);
+        const loopDepth: number = nBlocks - 1 - b;
+        this.emitBlock(st, code, b, loopDepth);
+      }
+      code.u8(OP_END);
+      this.mod.setFuncBody(this.funcStepWasmIdx[fi], st.extraLocals, code);
+    }
+  }
+
   compileFunction(fi: number): void {
     const fn: rc<IrFunction> = this.project.functions[fi];
-    if (fn.asynchronous) { this.fail("async/await aún no está soportado en --target wasm", fn.source); return; }
-    if (fn.generator) { this.fail("generadores (function*) aún no están soportados en --target wasm", fn.source); return; }
+    if (fn.generator || fn.asynchronous) {
+      this.compileStateMachineFunction(fi);
+      return;
+    }
 
     const nativeSym: string = this.nativeSymbolFor(fn);
     if (nativeSym != "" && this.emitNativeShim(fi, nativeSym)) return;
@@ -1051,6 +1447,33 @@ class WasmGenerator {
   }
 
   emitEpilogueAndReturn(st: ref<FuncCompileState>, code: ref<ByteBuf>, retValIdx: number): void {
+    if (st.funcKind == 1) {
+      // Generador terminado: done = 1, devolver 0
+      code.localGet(st.framePtrLocal); code.i32Const(1); code.mem(OP_I32_STORE, 2, 8);
+      code.i32Const(0);
+      code.u8(OP_RETURN);
+      return;
+    }
+    if (st.funcKind == 2) {
+      // Async terminado: resolver outPromId con caja de 8 bytes (o 0 si void)
+      const bodyRetTid: number = st.fn.bodyReturns >= 0 ? st.fn.bodyReturns : st.fn.returns;
+      const bodyRetL: WasmTypeLayout = this.layouts.of(bodyRetTid);
+      if (bodyRetL.isVoid || retValIdx < 0 || st.valueLocal[retValIdx] < 0) {
+        code.localGet(st.framePtrLocal); code.mem(OP_I32_LOAD, 2, 8);
+        code.i32Const(0);
+        code.call(this.rt.impPromiseResolve);
+      } else {
+        code.i32Const(8); code.call(this.rt.fnAlloc); code.localTee(st.tmpI32A);
+        code.localGet(st.valueLocal[retValIdx]);
+        this.emitConvert(code, st.fn.values[retValIdx], bodyRetTid);
+        this.layouts.emitStore(code, bodyRetTid, 0);
+        code.localGet(st.framePtrLocal); code.mem(OP_I32_LOAD, 2, 8);
+        code.localGet(st.tmpI32A);
+        code.call(this.rt.impPromiseResolve);
+      }
+      code.u8(OP_RETURN);
+      return;
+    }
     const retLayout: WasmTypeLayout = this.layouts.of(st.fn.returns);
     if (retLayout.isVoid) {
       if (st.frameSize > 0) {
@@ -1078,6 +1501,26 @@ class WasmGenerator {
     code.u8(OP_RETURN);
   }
 
+  // Desenrolla la función actual por una excepción no atrapada en ella.
+  emitExceptionUnwind(st: ref<FuncCompileState>, code: ref<ByteBuf>): void {
+    if (st.funcKind == 2) {
+      // En función async: limpiar estado de excepción y rechazar la Promise de salida
+      code.i32Const(0); code.globalSet(this.rt.globExcActive);
+      code.localGet(st.framePtrLocal); code.mem(OP_I32_LOAD, 2, 8);
+      code.globalGet(this.rt.globExcVal);
+      code.call(this.rt.impPromiseReject);
+      code.u8(OP_RETURN);
+      return;
+    }
+    if (st.funcKind == 1) {
+      code.localGet(st.framePtrLocal); code.i32Const(1); code.mem(OP_I32_STORE, 2, 8);
+      code.i32Const(0);
+      code.u8(OP_RETURN);
+      return;
+    }
+    this.emitEpilogueAndReturn(st, code, -1);
+  }
+
   // Comprueba tras una llamada si se propagó una excepción y salta al handler del try o desenrolla la función.
   emitExceptionCheck(st: ref<FuncCompileState>, code: ref<ByteBuf>): void {
     if (!this.hasExceptions) return;
@@ -1088,18 +1531,12 @@ class WasmGenerator {
         code.localSet(st.pcLocal);
         code.u8(OP_BR); code.u32(st.curLoopDepth + 1);
       } else {
-        this.emitEpilogueAndReturn(st, code, -1);
+        this.emitExceptionUnwind(st, code);
       }
     code.u8(OP_END);
   }
 
-  emitBlock(st: ref<FuncCompileState>, code: ref<ByteBuf>, bi: number, loopDepth: number): void {
-    const blk: rc<IrBlock> = st.fn.blocks[bi];
-    st.curLoopDepth = loopDepth;
-    st.curUnwindTarget = (blk.region >= 0 && blk.region < st.fn.tries.length) ? st.fn.tries[blk.region].handler : -1;
-    for (let ii: number = 0; ii < blk.instructions.length; ii = ii + 1) {
-      this.emitInstruction(st, code, blk.instructions[ii]);
-    }
+  emitTerminator(st: ref<FuncCompileState>, code: ref<ByteBuf>, blk: rc<IrBlock>, loopDepth: number): void {
     const term: string = blk.terminator;
     if (term == "return") {
       this.emitEpilogueAndReturn(st, code, blk.value);
@@ -1111,6 +1548,26 @@ class WasmGenerator {
         code.localSet(st.pcLocal);
         code.u8(OP_BR); code.u32(loopDepth);
       }
+      return;
+    }
+    if (term == "suspend") {
+      // Guardar próximo pc (resumeBlock), volcar frame y suspender esperando a la Promise blk.value
+      code.localGet(st.framePtrLocal);
+      code.i32Const(blk.targets[0]);
+      code.mem(OP_I32_STORE, 2, 4);
+      this.emitSpillFrame(st, code);
+      this.emitGetValue(st, code, blk.value);
+      code.localGet(st.framePtrLocal);
+      code.i32Const(st.stepTableSlot);
+      code.call(this.rt.impPromiseAwait);
+      code.u8(OP_RETURN);
+      return;
+    }
+    if (term == "cancel") {
+      code.localGet(st.framePtrLocal); code.mem(OP_I32_LOAD, 2, 8);
+      code.i32Const(0);
+      code.call(this.rt.impPromiseReject);
+      code.u8(OP_RETURN);
       return;
     }
     if (term == "throw") {
@@ -1125,7 +1582,7 @@ class WasmGenerator {
         code.localSet(st.pcLocal);
         code.u8(OP_BR); code.u32(loopDepth);
       } else {
-        this.emitEpilogueAndReturn(st, code, -1);
+        this.emitExceptionUnwind(st, code);
       }
       return;
     }
@@ -1146,6 +1603,16 @@ class WasmGenerator {
     }
     this.fail("Terminador IR no soportado en --target wasm: " + term, blk.source);
     code.u8(OP_UNREACHABLE);
+  }
+
+  emitBlock(st: ref<FuncCompileState>, code: ref<ByteBuf>, bi: number, loopDepth: number): void {
+    const blk: rc<IrBlock> = st.fn.blocks[bi];
+    st.curLoopDepth = loopDepth;
+    st.curUnwindTarget = (blk.region >= 0 && blk.region < st.fn.tries.length) ? st.fn.tries[blk.region].handler : -1;
+    for (let ii: number = 0; ii < blk.instructions.length; ii = ii + 1) {
+      this.emitInstruction(st, code, blk.instructions[ii]);
+    }
+    this.emitTerminator(st, code, blk, loopDepth);
   }
 
   emitGetValue(st: ref<FuncCompileState>, code: ref<ByteBuf>, valIdx: number): void {
@@ -1362,7 +1829,26 @@ class WasmGenerator {
     if (l.isString) return;
     if (l.isBool) { code.call(this.rt.fnBoolToStr); return; }
     if (l.wasmType == VAL_I64) { code.call(this.rt.fnI64ToStr); return; }
-    if (l.wasmType == VAL_I32 || l.wasmType == VAL_F32 || l.wasmType == VAL_F64) {
+    const innerDef: rc<IrType> = this.layouts.shape(innerTid);
+    if (innerDef.kind == "Optional" && innerDef.arguments.length > 0) {
+      const optInner: number = innerDef.arguments[0];
+      const optLoc: number = st.allocLocal(VAL_I32);
+      code.localSet(optLoc);
+      code.localGet(optLoc); code.mem(OP_I32_LOAD, 2, 0); code.i32Const(1); code.u8(OP_I32_EQ);
+      code.u8(OP_IF); code.u8(VAL_I32);
+        code.localGet(optLoc); this.layouts.emitLoad(code, optInner, 8);
+        this.emitStackValToString(code, optInner);
+      code.u8(OP_ELSE);
+        code.localGet(optLoc); code.mem(OP_I32_LOAD, 2, 0); code.i32Const(2); code.u8(OP_I32_EQ);
+        code.u8(OP_IF); code.u8(VAL_I32);
+          code.i32Const(this.rt.strNullPtr);
+        code.u8(OP_ELSE);
+          code.i32Const(this.rt.strUndefinedPtr);
+        code.u8(OP_END);
+      code.u8(OP_END);
+      return;
+    }
+    if (l.isFloat || l.isInt) {
       this.emitToF64(code, innerTid);
       code.call(this.rt.fnF64ToStr);
       return;
@@ -1999,6 +2485,28 @@ class WasmGenerator {
       }
       return;
     }
+    if (op == "resume") {
+      // Comprobar si la Promise esperada fue rechazada (resumeOk == 0 en framePtr+12)
+      code.localGet(st.framePtrLocal); code.mem(OP_I32_LOAD, 2, 12); code.u8(OP_I32_EQZ);
+      code.u8(OP_IF); code.u8(BLOCK_VOID);
+        code.localGet(st.framePtrLocal); code.mem(OP_I32_LOAD, 2, 20);
+        code.globalSet(this.rt.globExcVal);
+        code.i32Const(1); code.globalSet(this.rt.globExcActive);
+        if (st.curUnwindTarget >= 0 && st.curLoopDepth >= 0) {
+          code.i32Const(st.curUnwindTarget);
+          code.localSet(st.pcLocal);
+          code.u8(OP_BR); code.u32(st.curLoopDepth + 1);
+        } else {
+          this.emitExceptionUnwind(st, code);
+        }
+      code.u8(OP_END);
+      if (resLoc >= 0) {
+        code.localGet(st.framePtrLocal); code.mem(OP_I32_LOAD, 2, 16); // resumeBoxPtr
+        this.layouts.emitLoad(code, ins.typeId, 0);
+        code.localSet(resLoc);
+      }
+      return;
+    }
     if (op == "iterator") {
       if (resLoc < 0) return;
       code.i32Const(0);
@@ -2011,17 +2519,42 @@ class WasmGenerator {
       const iterP: number = st.iterPlace.get(curVal) ?? -1;
       if (iterP < 0) { this.fail("Iterador sin origen en --target wasm", ins.source); return; }
       const pl: rc<IrPlace> = st.fn.places[iterP];
+      const innerTid: number = this.layouts.unwrapMemory(pl.typeId);
+      const innerDef: rc<IrType> = this.layouts.shape(innerTid);
       this.emitLoadPlace(st, code, iterP);
       this.emitDerefToInner(code, pl.typeId);
-      code.localSet(st.tmpI32A); // arrPtr o strPtr
+      code.localSet(st.tmpI32A); // arrPtr, strPtr o genPtr
+      if (innerDef.kind == "Generator") {
+        if (op == "iterHasNext") {
+          let p1: number[] = [VAL_I32];
+          let r1: number[] = [VAL_I32];
+          const genStepSig: number = this.mod.addType(p1, r1);
+          // Si no hay valor en búfer (hasBuffered == 0 en +12), avanzar el generador una vez
+          code.localGet(st.tmpI32A); code.mem(OP_I32_LOAD, 2, 12); code.u8(OP_I32_EQZ);
+          code.u8(OP_IF); code.u8(BLOCK_VOID);
+            code.localGet(st.tmpI32A);
+            code.localGet(st.tmpI32A);
+            code.localGet(st.tmpI32A); code.mem(OP_I32_LOAD, 2, 0);
+            code.u8(OP_CALL_INDIRECT); code.u32(genStepSig); code.u32(0);
+            code.mem(OP_I32_STORE, 2, 12);
+          code.u8(OP_END);
+          code.localGet(st.tmpI32A); code.mem(OP_I32_LOAD, 2, 12);
+          code.localSet(resLoc);
+        } else {
+          // Consumir el valor en búfer y devolver *(genPtr + 16)
+          code.localGet(st.tmpI32A); code.i32Const(0); code.mem(OP_I32_STORE, 2, 12);
+          code.localGet(st.tmpI32A);
+          this.layouts.emitLoad(code, ins.typeId, 16);
+          code.localSet(resLoc);
+        }
+        return;
+      }
       if (op == "iterHasNext") {
         this.emitGetValue(st, code, curVal);
         code.localGet(st.tmpI32A); code.mem(OP_I32_LOAD, 2, 0);
         code.u8(OP_I32_LT_S);
         code.localSet(resLoc);
       } else {
-        const innerTid: number = this.layouts.unwrapMemory(pl.typeId);
-        const innerDef: rc<IrType> = this.layouts.shape(innerTid);
         if (this.layouts.of(innerTid).isString) {
           code.localGet(st.tmpI32A);
           this.emitGetValue(st, code, curVal);
@@ -2102,7 +2635,7 @@ class WasmGenerator {
       code.localSet(resLoc);
       return;
     }
-    if (op == "call") {
+    if (op == "call" || op == "taskCreate") {
       const targetIdx: number = this.funcWasmIdx[ins.callee];
       if (targetIdx < 0) {
         this.fail("Función no disponible en --target wasm: " + this.project.functions[ins.callee].name, ins.source);
@@ -2722,11 +3255,15 @@ class WasmGenerator {
     if (name == "Console.log" || name == "Console.info" || name == "Console.debug" || name == "Console.warn" || name == "Console.error") {
       const isErr: boolean = name == "Console.warn" || name == "Console.error";
       const sep: number = this.rt.internString(" ");
-      if (ins.operands.length <= 1) {
+      let start: number = 0;
+      if (ins.operands.length > 0 && this.project.types[this.layouts.unwrapMemory(st.fn.values[ins.operands[0]])] == "Console") {
+        start = 1;
+      }
+      if (ins.operands.length <= start) {
         code.i32Const(this.rt.strEmptyPtr);
       } else {
-        this.emitToString(st, code, ins.operands[1]);
-        for (let k: number = 2; k < ins.operands.length; k = k + 1) {
+        this.emitToString(st, code, ins.operands[start]);
+        for (let k: number = start + 1; k < ins.operands.length; k = k + 1) {
           code.i32Const(sep); code.call(this.rt.fnStrConcat);
           this.emitToString(st, code, ins.operands[k]); code.call(this.rt.fnStrConcat);
         }
@@ -2926,6 +3463,200 @@ class WasmGenerator {
     }
     if (name == "!Date.now") {
       if (resLoc >= 0) { code.call(this.rt.impDateNow); code.localSet(resLoc); }
+      return;
+    }
+
+    // Generadores (Fase 5)
+    if (name == "Generator.close") {
+      this.emitRuntimeArg(st, code, ins, 0);
+      code.i32Const(1); code.mem(OP_I32_STORE, 2, 8);
+      return;
+    }
+    if (name == "Generator.next") {
+      if (resLoc < 0) return;
+      const genLoc: number = st.allocLocal(VAL_I32);
+      const hasLoc: number = st.allocLocal(VAL_I32);
+      const resBoxLoc: number = st.allocLocal(VAL_I32);
+      let p1: number[] = [VAL_I32];
+      let r1: number[] = [VAL_I32];
+      const genStepSig: number = this.mod.addType(p1, r1);
+      this.emitRuntimeArg(st, code, ins, 0); code.localSet(genLoc);
+      if (ins.operands.length >= 2) {
+        const sentTid: number = this.layouts.unwrapMemory(st.fn.values[ins.operands[1]]);
+        if (!this.layouts.of(sentTid).isVoid) {
+          code.localGet(genLoc);
+          this.emitRuntimeArg(st, code, ins, 1);
+          this.layouts.emitStore(code, sentTid, 24);
+        }
+      }
+      // Si ya había un valor en búfer (hasBuffered en +12), consumirlo; si no, avanzar stepFn
+      code.localGet(genLoc); code.mem(OP_I32_LOAD, 2, 12);
+      code.u8(OP_IF); code.u8(VAL_I32);
+        code.localGet(genLoc); code.i32Const(0); code.mem(OP_I32_STORE, 2, 12);
+        code.i32Const(1);
+      code.u8(OP_ELSE);
+        code.localGet(genLoc);
+        code.localGet(genLoc); code.mem(OP_I32_LOAD, 2, 0);
+        code.u8(OP_CALL_INDIRECT); code.u32(genStepSig); code.u32(0);
+      code.u8(OP_END);
+      code.localSet(hasLoc);
+      // IteratorResult<Y>: [done: i32 en +0][pad][value: 8B en +8]
+      code.i32Const(16); code.call(this.rt.fnAlloc); code.localSet(resBoxLoc);
+      code.localGet(resBoxLoc); code.localGet(hasLoc); code.u8(OP_I32_EQZ); code.mem(OP_I32_STORE, 2, 0);
+      code.localGet(hasLoc);
+      code.u8(OP_IF); code.u8(BLOCK_VOID);
+        code.localGet(resBoxLoc); code.localGet(genLoc); code.mem(OP_I32_LOAD, 2, 16); code.mem(OP_I32_STORE, 2, 8);
+        code.localGet(resBoxLoc); code.localGet(genLoc); code.mem(OP_I32_LOAD, 2, 20); code.mem(OP_I32_STORE, 2, 12);
+      code.u8(OP_END);
+      code.localGet(resBoxLoc); code.localSet(resLoc);
+      return;
+    }
+    if (name == "IteratorResult.done") {
+      if (resLoc < 0) return;
+      this.emitRuntimeArg(st, code, ins, 0);
+      code.mem(OP_I32_LOAD, 2, 0);
+      code.localSet(resLoc);
+      return;
+    }
+    if (name == "IteratorResult.value") {
+      if (resLoc < 0) return;
+      const irLoc: number = st.allocLocal(VAL_I32);
+      const optLoc: number = st.allocLocal(VAL_I32);
+      const ol: WasmTypeLayout = this.layouts.of(ins.typeId);
+      this.emitRuntimeArg(st, code, ins, 0); code.localSet(irLoc);
+      code.i32Const(ol.bodySize > 0 ? ol.bodySize : 16); code.call(this.rt.fnAlloc); code.localSet(optLoc);
+      code.localGet(optLoc); code.localGet(irLoc); code.mem(OP_I32_LOAD, 2, 0); code.u8(OP_I32_EQZ); code.mem(OP_I32_STORE, 2, 0);
+      code.localGet(optLoc); code.localGet(irLoc); code.mem(OP_I32_LOAD, 2, 8); code.mem(OP_I32_STORE, 2, 8);
+      code.localGet(optLoc); code.localGet(irLoc); code.mem(OP_I32_LOAD, 2, 12); code.mem(OP_I32_STORE, 2, 12);
+      code.localGet(optLoc); code.localSet(resLoc);
+      return;
+    }
+
+    // Promise y sleep (Fase 5)
+    if (name == "builtin.sleep") {
+      this.emitRuntimeArg(st, code, ins, 0);
+      this.emitToF64(code, this.layouts.unwrapMemory(st.fn.values[ins.operands[0]]));
+      code.call(this.rt.impPromiseSleep);
+      if (resLoc >= 0) code.localSet(resLoc);
+      else code.u8(OP_DROP);
+      return;
+    }
+    if (name == "!Promise.resolve") {
+      const promDef: rc<IrType> = this.layouts.shape(ins.typeId);
+      const valTid: number = promDef.arguments.length > 0 ? promDef.arguments[0] : -1;
+      if (ins.operands.length > 0 && valTid >= 0 && !this.layouts.of(valTid).isVoid) {
+        code.i32Const(8); code.call(this.rt.fnAlloc); code.localTee(st.tmpI32A);
+        this.emitGetValue(st, code, ins.operands[0]);
+        this.emitConvert(code, st.fn.values[ins.operands[0]], valTid);
+        this.layouts.emitStore(code, valTid, 0);
+        code.localGet(st.tmpI32A);
+      } else {
+        code.i32Const(0);
+      }
+      code.call(this.rt.impPromiseResolved);
+      if (resLoc >= 0) code.localSet(resLoc);
+      else code.u8(OP_DROP);
+      return;
+    }
+    if (name == "!Promise.reject") {
+      if (ins.operands.length > 0) this.emitGetValue(st, code, ins.operands[0]);
+      else code.i32Const(0);
+      code.call(this.rt.impPromiseRejected);
+      if (resLoc >= 0) code.localSet(resLoc);
+      else code.u8(OP_DROP);
+      return;
+    }
+    if (name == "!Promise.all") {
+      const promDef: rc<IrType> = this.layouts.shape(ins.typeId);
+      const arrTid: number = promDef.arguments.length > 0 ? this.layouts.unwrapMemory(promDef.arguments[0]) : -1;
+      const arrDef: rc<IrType> = arrTid >= 0 ? this.layouts.shape(arrTid) : promDef;
+      const elemTid: number = arrDef.arguments.length > 0 ? arrDef.arguments[0] : -1;
+      const elemSz: number = elemTid >= 0 && this.layouts.of(elemTid).slotSize > 0 ? this.layouts.of(elemTid).slotSize : 4;
+      this.emitRuntimeArg(st, code, ins, 0);
+      code.i32Const(elemSz);
+      code.call(this.rt.impPromiseAll);
+      if (resLoc >= 0) code.localSet(resLoc);
+      else code.u8(OP_DROP);
+      return;
+    }
+    if (name == "!Promise.race" || name == "!Promise.any") {
+      this.emitRuntimeArg(st, code, ins, 0);
+      code.call(name == "!Promise.race" ? this.rt.impPromiseRace : this.rt.impPromiseAny);
+      if (resLoc >= 0) code.localSet(resLoc);
+      else code.u8(OP_DROP);
+      return;
+    }
+    if (name == "!Promise.allSettled") {
+      const promDef: rc<IrType> = this.layouts.shape(ins.typeId);
+      const arrTid: number = promDef.arguments.length > 0 ? this.layouts.unwrapMemory(promDef.arguments[0]) : -1;
+      const arrDef: rc<IrType> = arrTid >= 0 ? this.layouts.shape(arrTid) : promDef;
+      const resTid: number = arrDef.arguments.length > 0 ? this.layouts.unwrapMemory(arrDef.arguments[0]) : -1;
+      const resDef: rc<IrType> = resTid >= 0 ? this.layouts.shape(resTid) : promDef;
+      const valTid: number = resDef.arguments.length > 0 ? resDef.arguments[0] : -1;
+      const elemSz: number = valTid >= 0 && this.layouts.of(valTid).slotSize > 0 ? this.layouts.of(valTid).slotSize : 4;
+      this.emitRuntimeArg(st, code, ins, 0);
+      code.i32Const(elemSz);
+      code.call(this.rt.impPromiseAllSettled);
+      if (resLoc >= 0) code.localSet(resLoc);
+      else code.u8(OP_DROP);
+      return;
+    }
+    if (name == "Promise.then" || name == "Promise.catch") {
+      const isCatch: boolean = name == "Promise.catch";
+      const cbTid: number = this.layouts.unwrapMemory(st.fn.values[ins.operands[1]]);
+      const cbDef: rc<IrType> = this.layouts.shape(cbTid);
+      const nParams: number = cbDef.arguments.length > 0 ? cbDef.arguments.length - 1 : 0;
+      const cbRetTid: number = cbDef.arguments.length > 0 ? cbDef.arguments[cbDef.arguments.length - 1] : -1;
+      const cbRetL: WasmTypeLayout = cbRetTid >= 0 ? this.layouts.of(cbRetTid) : this.layouts.of(ins.typeId);
+      const returnsProm: boolean = cbRetTid >= 0 && this.layouts.shape(cbRetTid).kind == "Promise";
+
+      // Crear adaptador Wasm: (cbPtr: i32, inBoxOrErr: i32) -> i32 (outBoxPtr o promId)
+      let pAdapt: number[] = [VAL_I32, VAL_I32];
+      let rAdapt: number[] = [VAL_I32];
+      const adaptFnIdx: number = this.mod.reserveFunc(pAdapt, rAdapt);
+      const adaptSlot: number = this.mod.addTableFunc(adaptFnIdx);
+      let cbSigP: number[] = [VAL_I32];
+      for (let k: number = 0; k < nParams; k = k + 1) {
+        const pl: WasmTypeLayout = this.layouts.of(cbDef.arguments[k]);
+        if (!pl.isVoid) cbSigP.push(pl.wasmType);
+      }
+      let cbSigR: number[] = [];
+      if (cbRetTid >= 0 && !cbRetL.isVoid) cbSigR.push(cbRetL.wasmType);
+      const cbTypeIdx: number = this.mod.addType(cbSigP, cbSigR);
+
+      let ab: ByteBuf = new ByteBuf();
+      let aLocs: number[] = [VAL_I32]; // local 2 = outBoxPtr
+      if (cbRetTid >= 0 && !cbRetL.isVoid) aLocs.push(cbRetL.wasmType); // local 3 = retVal
+      ab.localGet(0); // envPtr
+      if (nParams >= 1 && !this.layouts.of(cbDef.arguments[0]).isVoid) {
+        ab.localGet(1);
+        if (!isCatch) this.layouts.emitLoad(ab, cbDef.arguments[0], 0);
+      }
+      ab.localGet(0); ab.mem(OP_I32_LOAD, 2, 0);
+      ab.u8(OP_CALL_INDIRECT); ab.u32(cbTypeIdx); ab.u32(0);
+      if (cbRetTid >= 0 && !cbRetL.isVoid) {
+        if (returnsProm) {
+          // Devolver directamente el promId (i32)
+        } else {
+          ab.localSet(3);
+          ab.i32Const(8); ab.call(this.rt.fnAlloc); ab.localTee(2);
+          ab.localGet(3);
+          this.layouts.emitStore(ab, cbRetTid, 0);
+          ab.localGet(2);
+        }
+      } else {
+        ab.i32Const(0);
+      }
+      this.mod.setFuncBody(adaptFnIdx, aLocs, ab);
+
+      this.emitRuntimeArg(st, code, ins, 0);
+      this.emitRuntimeArg(st, code, ins, 1);
+      code.i32Const(adaptSlot);
+      code.i32Const(isCatch ? 1 : 0);
+      code.i32Const(returnsProm ? 1 : 0);
+      code.call(this.rt.impPromiseThen);
+      if (resLoc >= 0) code.localSet(resLoc);
+      else code.u8(OP_DROP);
       return;
     }
 
@@ -3881,7 +4612,134 @@ class WasmGenerator {
     lines.push("        const idx = txt.search(new RegExp(readStr(srcPtr), readStr(flgPtr)));");
     lines.push("        return idx < 0 ? -1 : encoder.encode(txt.slice(0, idx)).length;");
     lines.push("      },");
+    lines.push("      promise_new() {");
+    lines.push("        let res;");
+    lines.push("        const p = new Promise((r) => { res = r; });");
+    lines.push("        return promPush(p, res);");
+    lines.push("      },");
+    lines.push("      promise_resolve(id, boxPtr) {");
+    lines.push("        const s = promPool[id];");
+    lines.push("        if (s && s.resolve) s.resolve({ ok: true, box: boxPtr });");
+    lines.push("      },");
+    lines.push("      promise_reject(id, errPtr) {");
+    lines.push("        const s = promPool[id];");
+    lines.push("        if (s && s.resolve) s.resolve({ ok: false, err: errPtr });");
+    lines.push("      },");
+    lines.push("      promise_resolved(boxPtr) { return promPush(Promise.resolve({ ok: true, box: boxPtr }), null); },");
+    lines.push("      promise_rejected(errPtr) { return promPush(Promise.resolve({ ok: false, err: errPtr }), null); },");
+    lines.push("      promise_sleep(ms) {");
+    lines.push("        return promPush(new Promise((r) => setTimeout(() => r({ ok: true, box: 0 }), Math.max(0, ms))), null);");
+    lines.push("      },");
+    lines.push("      promise_set_main(id) { mainPromId = id; },");
+    lines.push("      promise_await(childId, framePtr, stepSlot) {");
+    lines.push("        const s = promPool[childId];");
+    lines.push("        const p = s ? s.promise : Promise.resolve({ ok: true, box: 0 });");
+    lines.push("        p.then((out) => {");
+    lines.push("          const v = new DataView(mem.buffer);");
+    lines.push("          v.setInt32(framePtr + 12, out.ok ? 1 : 0, true);");
+    lines.push("          v.setInt32(framePtr + 16, out.ok ? (out.box || 0) : 0, true);");
+    lines.push("          v.setInt32(framePtr + 20, out.ok ? 0 : (out.err || 0), true);");
+    lines.push("          rawExports.__ets_async_step(stepSlot, framePtr);");
+    lines.push("        });");
+    lines.push("      },");
+    lines.push("      promise_all(arrPtr, elemSz) {");
+    lines.push("        const ids = readPromIds(arrPtr);");
+    lines.push("        const ps = ids.map((id) => promPool[id] ? promPool[id].promise : Promise.resolve({ ok: true, box: 0 }));");
+    lines.push("        return promPush(Promise.all(ps).then((outs) => {");
+    lines.push("          for (const o of outs) if (!o.ok) return { ok: false, err: o.err || 0 };");
+    lines.push("          const cap = Math.max(4, outs.length);");
+    lines.push("          const dataPtr = rawExports.ets_alloc(cap * elemSz);");
+    lines.push("          const hdrPtr = rawExports.ets_alloc(12);");
+    lines.push("          const outBox = rawExports.ets_alloc(8);");
+    lines.push("          const view = new DataView(mem.buffer);");
+    lines.push("          const u8 = new Uint8Array(mem.buffer);");
+    lines.push("          view.setInt32(hdrPtr, outs.length, true);");
+    lines.push("          view.setInt32(hdrPtr + 4, cap, true);");
+    lines.push("          view.setInt32(hdrPtr + 8, dataPtr, true);");
+    lines.push("          for (let i = 0; i < outs.length; i++) {");
+    lines.push("            if (outs[i].box) u8.copyWithin(dataPtr + i * elemSz, outs[i].box, outs[i].box + elemSz);");
+    lines.push("          }");
+    lines.push("          view.setInt32(outBox, hdrPtr, true);");
+    lines.push("          return { ok: true, box: outBox };");
+    lines.push("        }), null);");
+    lines.push("      },");
+    lines.push("      promise_race(arrPtr) {");
+    lines.push("        const ids = readPromIds(arrPtr);");
+    lines.push("        const ps = ids.map((id) => promPool[id] ? promPool[id].promise : Promise.resolve({ ok: true, box: 0 }));");
+    lines.push("        return promPush(Promise.race(ps), null);");
+    lines.push("      },");
+    lines.push("      promise_any(arrPtr) {");
+    lines.push("        const ids = readPromIds(arrPtr);");
+    lines.push("        const ps = ids.map((id) => (promPool[id] ? promPool[id].promise : Promise.resolve({ ok: true, box: 0 })).then((o) => { if (o.ok) return o; throw o.err || 0; }));");
+    lines.push("        return promPush(Promise.any(ps).catch((agg) => ({ ok: false, err: (agg && agg.errors && agg.errors[0]) || 0 })), null);");
+    lines.push("      },");
+    lines.push("      promise_all_settled(arrPtr, elemSz) {");
+    lines.push("        const ids = readPromIds(arrPtr);");
+    lines.push("        const ps = ids.map((id) => promPool[id] ? promPool[id].promise : Promise.resolve({ ok: true, box: 0 }));");
+    lines.push("        return promPush(Promise.all(ps).then((outs) => {");
+    lines.push("          const resPtrs = outs.map(() => rawExports.ets_alloc(16));");
+    lines.push("          const cap = Math.max(4, outs.length);");
+    lines.push("          const dataPtr = rawExports.ets_alloc(cap * 4);");
+    lines.push("          const hdrPtr = rawExports.ets_alloc(12);");
+    lines.push("          const outBox = rawExports.ets_alloc(8);");
+    lines.push("          const view = new DataView(mem.buffer);");
+    lines.push("          const u8 = new Uint8Array(mem.buffer);");
+    lines.push("          for (let i = 0; i < outs.length; i++) {");
+    lines.push("            const rp = resPtrs[i];");
+    lines.push("            if (outs[i].ok) {");
+    lines.push("              view.setInt32(rp, 1, true);");
+    lines.push("              if (outs[i].box) u8.copyWithin(rp + 8, outs[i].box, outs[i].box + elemSz);");
+    lines.push("            } else {");
+    lines.push("              view.setInt32(rp, 0, true);");
+    lines.push("              view.setInt32(rp + 8, outs[i].err || 0, true);");
+    lines.push("            }");
+    lines.push("            view.setInt32(dataPtr + i * 4, rp, true);");
+    lines.push("          }");
+    lines.push("          view.setInt32(hdrPtr, outs.length, true);");
+    lines.push("          view.setInt32(hdrPtr + 4, cap, true);");
+    lines.push("          view.setInt32(hdrPtr + 8, dataPtr, true);");
+    lines.push("          view.setInt32(outBox, hdrPtr, true);");
+    lines.push("          return { ok: true, box: outBox };");
+    lines.push("        }), null);");
+    lines.push("      },");
+    lines.push("      promise_then(promId, cbPtr, adaptSlot, isCatch, returnsProm) {");
+    lines.push("        const s = promPool[promId];");
+    lines.push("        const p = s ? s.promise : Promise.resolve({ ok: true, box: 0 });");
+    lines.push("        return promPush(p.then((out) => {");
+    lines.push("          if (isCatch ? out.ok : !out.ok) return out;");
+    lines.push("          const raw = rawExports.__ets_call_adapt(adaptSlot, cbPtr, isCatch ? (out.err || 0) : (out.box || 0));");
+    lines.push("          const exc = rawExports.__ets_exc_take ? rawExports.__ets_exc_take() : 0;");
+    lines.push("          if (exc) return { ok: false, err: exc };");
+    lines.push("          if (returnsProm) return (promPool[raw] ? promPool[raw].promise : Promise.resolve({ ok: true, box: 0 }));");
+    lines.push("          return { ok: true, box: raw };");
+    lines.push("        }), null);");
+    lines.push("      },");
     lines.push("    },");
+    lines.push("  };");
+    lines.push("  const promPool = [null];");
+    lines.push("  let mainPromId = 0;");
+    lines.push("  const promPush = (p, resolve) => { promPool.push({ promise: p, resolve }); return promPool.length - 1; };");
+    lines.push("  const readPromIds = (arrPtr) => {");
+    lines.push("    const v = new DataView(mem.buffer);");
+    lines.push("    const len = v.getInt32(arrPtr, true);");
+    lines.push("    const data = v.getInt32(arrPtr + 8, true);");
+    lines.push("    const ids = [];");
+    lines.push("    for (let i = 0; i < len; i++) ids.push(v.getInt32(data + i * 4, true));");
+    lines.push("    return ids;");
+    lines.push("  };");
+    lines.push("  const unwrapProm = async (id, kind) => {");
+    lines.push("    const s = promPool[id];");
+    lines.push("    if (!s) return undefined;");
+    lines.push("    const out = await s.promise;");
+    lines.push("    if (!out.ok) throw new Error('Uncaught Promise Rejection');");
+    lines.push("    if (kind === 'void' || !out.box) return undefined;");
+    lines.push("    const v = new DataView(mem.buffer);");
+    lines.push("    if (kind === 'number') return v.getFloat64(out.box, true);");
+    lines.push("    if (kind === 'boolean') return v.getInt32(out.box, true) !== 0;");
+    lines.push("    if (kind === 'i64') return v.getBigInt64(out.box, true);");
+    lines.push("    if (kind === 'i32') return v.getInt32(out.box, true);");
+    lines.push("    if (kind === 'string') return readStr(v.getInt32(out.box, true));");
+    lines.push("    return v.getInt32(out.box, true);");
     lines.push("  };");
     lines.push("  let bytes;");
     lines.push("  if (source instanceof Uint8Array || source instanceof ArrayBuffer) {");
@@ -3897,7 +4755,7 @@ class WasmGenerator {
     lines.push("  const { instance } = await WebAssembly.instantiate(bytes, imports);");
     lines.push("  rawExports = instance.exports;");
     lines.push("  mem = rawExports.memory;");
-    lines.push("  const api = { memory: mem, raw: rawExports, main: () => rawExports.ets_main() };");
+    lines.push("  const api = { memory: mem, raw: rawExports, main: () => { mainPromId = 0; rawExports.ets_main(); if (mainPromId > 0) return unwrapProm(mainPromId, 'void'); } };");
     for (let k: number = 0; k < this.exportedFuncs.length; k = k + 1) {
       const ex: WasmExportedFunc = this.exportedFuncs[k];
       let argNames: string[] = [];
@@ -3912,7 +4770,10 @@ class WasmGenerator {
       }
       const invoke: string = "rawExports[\"" + ex.wasmName + "\"](" + callArgs.join(", ") + ")";
       let retExpr: string = invoke;
-      if (ex.returnType == "string") retExpr = "readStr(" + invoke + ")";
+      if (ex.returnType.startsWith("promise:")) {
+        const innerKind: string = ex.returnType.slice(8, ex.returnType.length);
+        retExpr = "unwrapProm(" + invoke + ", \"" + innerKind + "\")";
+      } else if (ex.returnType == "string") retExpr = "readStr(" + invoke + ")";
       else if (ex.returnType == "boolean") retExpr = "(" + invoke + " !== 0)";
       lines.push("  api[\"" + ex.name + "\"] = (" + argNames.join(", ") + ") => " + retExpr + ";");
     }
@@ -3925,7 +4786,7 @@ class WasmGenerator {
     lines.push("  const { resolve } = await import('node:path');");
     lines.push("  if (fileURLToPath(import.meta.url) === resolve(process.argv[1])) {");
     lines.push("    const mod = await loadWasm();");
-    lines.push("    mod.main();");
+    lines.push("    await mod.main();");
     lines.push("  }");
     lines.push("}");
     lines.push("");

@@ -53,6 +53,20 @@ export class WasmRuntime {
   impRegexpMatch: number;
   impRegexpMatchAll: number;
   impRegexpSearch: number;
+  // Imports Promise / async-await (Fase 5)
+  impPromiseNew: number;
+  impPromiseResolve: number;
+  impPromiseReject: number;
+  impPromiseResolved: number;
+  impPromiseRejected: number;
+  impPromiseSleep: number;
+  impPromiseAwait: number;
+  impPromiseSetMain: number;
+  impPromiseAll: number;
+  impPromiseRace: number;
+  impPromiseAny: number;
+  impPromiseAllSettled: number;
+  impPromiseThen: number;
 
   // Globales internos
   globSp: number; // shadow stack pointer
@@ -124,6 +138,10 @@ export class WasmRuntime {
     this.impJsonStringify = -1; this.impJsonPretty = -1;
     this.impRegexpCheck = -1; this.impRegexpExec = -1; this.impRegexpReplace = -1;
     this.impRegexpSplit = -1; this.impRegexpMatch = -1; this.impRegexpMatchAll = -1; this.impRegexpSearch = -1;
+    this.impPromiseNew = -1; this.impPromiseResolve = -1; this.impPromiseReject = -1;
+    this.impPromiseResolved = -1; this.impPromiseRejected = -1; this.impPromiseSleep = -1;
+    this.impPromiseAwait = -1; this.impPromiseSetMain = -1; this.impPromiseAll = -1;
+    this.impPromiseRace = -1; this.impPromiseAny = -1; this.impPromiseAllSettled = -1; this.impPromiseThen = -1;
     this.globSp = -1; this.globHp = -1;
     this.globExcActive = -1; this.globExcVal = -1;
     this.fnAlloc = -1; this.fnMemcpy = -1; this.fnMemmove = -1;
@@ -216,6 +234,19 @@ export class WasmRuntime {
     this.impRegexpMatch = mod.addImportFunc("env", "regexp_match", pI32x3, rI32);
     this.impRegexpMatchAll = mod.addImportFunc("env", "regexp_match_all", pI32x3, rI32);
     this.impRegexpSearch = mod.addImportFunc("env", "regexp_search", pI32x3, rF64);
+    this.impPromiseNew = mod.addImportFunc("env", "promise_new", pNone, rI32);
+    this.impPromiseResolve = mod.addImportFunc("env", "promise_resolve", pI32x2, pNone);
+    this.impPromiseReject = mod.addImportFunc("env", "promise_reject", pI32x2, pNone);
+    this.impPromiseResolved = mod.addImportFunc("env", "promise_resolved", pI32, rI32);
+    this.impPromiseRejected = mod.addImportFunc("env", "promise_rejected", pI32, rI32);
+    this.impPromiseSleep = mod.addImportFunc("env", "promise_sleep", pF64, rI32);
+    this.impPromiseAwait = mod.addImportFunc("env", "promise_await", pI32x3, pNone);
+    this.impPromiseSetMain = mod.addImportFunc("env", "promise_set_main", pI32, pNone);
+    this.impPromiseAll = mod.addImportFunc("env", "promise_all", pI32x2, rI32);
+    this.impPromiseRace = mod.addImportFunc("env", "promise_race", pI32, rI32);
+    this.impPromiseAny = mod.addImportFunc("env", "promise_any", pI32, rI32);
+    this.impPromiseAllSettled = mod.addImportFunc("env", "promise_all_settled", pI32x2, rI32);
+    this.impPromiseThen = mod.addImportFunc("env", "promise_then", pI32x5, rI32);
 
     // Internar strings básicos del runtime
     this.strEmptyPtr = this.internString("");
