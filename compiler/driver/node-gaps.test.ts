@@ -48,7 +48,38 @@ test("import Number y RegExp a mano siguen valiendo, y sin null escrito un match
 console.log(Number("0x1f"), Number.isInteger(2), ["1", "b"].map(Number)); const m = "a".match(/b/); console.log(m === undefined, /b/.exec("a") === undefined);`, false);
   assert.equal(ran.output, "31 true [ 1, NaN ]\ntrue true\n", ran.errors);
 });
-test("lo que std::regex no tiene lo dice al ejecutar", () => { const ran = execute('console.log("abc".replace(/(?<=a)b/, "x"));', false); assert.equal(ran.status, 1); assert.match(ran.errors, /lookbehind/); });
+test("motor regex propio en Estatic: lookbehind, grupos con nombre, backrefs, flags s/u/d, ReDoS y SyntaxError", () => {
+  const ran = execute(`import RegExp from "estatic:regexp";
+console.log("abc".replace(/(?<=a)b/, "x"), "aaab cdb".replace(/(?<=a+)b/g, "X"), "ab cb".replace(/(?<!a)b/g, "X"));
+console.log("2026-12-30".replace(/(?<y>\\d{4})-(?<m>\\d{2})-(?<d>\\d{2})/, "$<d>/$<m>/$<y>"));
+console.log(/\\b(\\w+)\\s+\\1\\b/i.test("Hola hola"), /\\b(\\w+)\\s+\\1\\b/i.test("Hola adios"));
+console.log(/a.b/.test("a\\nb"), /a.b/s.test("a\\nb"), /^.$/u.test("😀"), /\\u{1F600}/u.test("hola 😀!"));
+console.log(/(a+)+b/.test("a".repeat(35) + "c"));`, false);
+  assert.equal(ran.status, 0, ran.errors);
+  assert.equal(ran.output, "axc aaaX cdb ab cX\n30/12/2026\ntrue false\nfalse true true true\nfalse\n");
+  const bad = execute('import RegExp from "estatic:regexp"; console.log(new RegExp("[unclosed").test("a"));', false);
+  assert.equal(bad.status, 1);
+  assert.match(bad.errors, /SyntaxError/);
+});
+test("motor regex @comptime (compileRegex/staticRegex) y @etsgen (defineRegex AOT con grupos tipados)", () => {
+  const ran = execute(`import RegExp, { compileRegex, staticRegex, defineRegex, CompiledRegex } from "estatic:regexp";
+const comp: CompiledRegex = compileRegex("(?<k>\\\\w+)=(?<v>\\\\d+)", "g");
+const re: RegExp = staticRegex(comp);
+const r1 = re.exec("a=1 b=2"); const k1 = re.group("k"); const v1 = re.group("v");
+console.log(r1 !== undefined, k1, v1);
+defineRegex("Fecha", "(?<year>\\\\d{4})-(?<month>\\\\d{2})-(?<day>\\\\d{2})", "g");
+const f: FechaMatch = execFecha("hoy es 2026-12-30!");
+console.log(f.matched, f.year, f.month, f.day, f.index, testFecha("2026-12-30"), testFecha("nope"));
+console.log(replaceFecha("2025-01-02 y 2026-12-30", "$<day>/$<month>/$<year>"));
+defineRegex("Dup", "(?<w>\\\\w+)\\\\s+\\\\k<w>", "i");
+const d: DupMatch = execDup("el perro PERRO");
+console.log(d.matched, d.w, testDup("uno dos"));`, false);
+  assert.equal(ran.status, 0, ran.errors);
+  assert.equal(ran.output, "true a 1\ntrue 2026 12 30 7 true false\n02/01/2025 y 30/12/2026\ntrue perro false\n");
+  const invalid = run([write('import { defineRegex } from "estatic:regexp"; defineRegex("Bad", "[unclosed");'), "--check", "--no-progress"]);
+  assert.notEqual(invalid.status, 0);
+  assert.match(invalid.stderr + invalid.stdout, /META_COMPILE_ERROR|Unterminated character class/);
+});
 const T = "class T { xs: number[] = [1]; *g(): Generator<number> { for (const x of this.xs) yield x; } }\nconst t = new T();\n";
 const P = "async function p(): Promise<number> { return 1; }\n";
 const wrong: [string, string, RegExp][] = [

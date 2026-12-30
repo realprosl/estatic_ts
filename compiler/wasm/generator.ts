@@ -7,7 +7,7 @@ import {
   VAL_I32, VAL_I64, VAL_F32, VAL_F64, BLOCK_VOID, EXPORT_FUNC,
   OP_UNREACHABLE, OP_NOP, OP_BLOCK, OP_LOOP, OP_IF, OP_ELSE, OP_END, OP_BR, OP_BR_IF, OP_BR_TABLE, OP_RETURN, OP_CALL, OP_CALL_INDIRECT,
   OP_DROP, OP_SELECT,
-  OP_I32_LOAD, OP_I32_STORE, OP_I32_LOAD8_U,
+  OP_I32_LOAD, OP_I32_STORE, OP_I32_LOAD8_U, OP_I32_STORE8,
   OP_I32_EQZ, OP_I32_EQ, OP_I32_NE, OP_I32_LT_S, OP_I32_LT_U, OP_I32_GT_S, OP_I32_GT_U, OP_I32_LE_S, OP_I32_LE_U, OP_I32_GE_S, OP_I32_GE_U,
   OP_I64_EQZ, OP_I64_EQ, OP_I64_NE, OP_I64_LT_S, OP_I64_LT_U, OP_I64_GT_S, OP_I64_GT_U, OP_I64_LE_S, OP_I64_LE_U, OP_I64_GE_S, OP_I64_GE_U,
   OP_F32_EQ, OP_F32_NE, OP_F32_LT, OP_F32_GT, OP_F32_LE, OP_F32_GE,
@@ -275,17 +275,17 @@ class WasmGenerator {
     }
     let queue: number[] = [];
     for (let k: number = 0; k < this.project.initializationOrder.length; k = k + 1) {
-      const mIdx: number = this.project.initializationOrder[k];
-      if (mIdx >= 0 && mIdx < this.project.modules.length) this.markReachable(this.project.modules[mIdx].initializer, queue);
+      const initFn: number = this.project.initializationOrder[k];
+      if (initFn >= 0 && initFn < n) this.markReachable(initFn, queue);
     }
     if (this.project.entry >= 0) this.markReachable(this.project.entry, queue);
     // Marcar también funciones top-level del módulo de entrada para poder exportarlas a JS
     let entryFile: string = "";
-    if (this.project.modules.length > 0) {
-      const lastMod: number = this.project.initializationOrder.length > 0
-        ? this.project.initializationOrder[this.project.initializationOrder.length - 1]
-        : this.project.modules.length - 1;
-      if (lastMod >= 0 && lastMod < this.project.modules.length) entryFile = this.project.modules[lastMod].file;
+    if (this.project.initializationOrder.length > 0) {
+      const lastInitFn: number = this.project.initializationOrder[this.project.initializationOrder.length - 1];
+      if (lastInitFn >= 0 && lastInitFn < n) entryFile = this.project.functions[lastInitFn].source.file;
+    } else if (this.project.modules.length > 0) {
+      entryFile = this.project.modules[this.project.modules.length - 1].file;
     }
     for (let fi: number = 0; fi < n; fi = fi + 1) {
       const fn: rc<IrFunction> = this.project.functions[fi];
@@ -451,11 +451,11 @@ class WasmGenerator {
 
     // 6. Exportar funciones top-level del módulo de entrada
     let entryFile: string = "";
-    if (this.project.modules.length > 0) {
-      const lastMod: number = this.project.initializationOrder.length > 0
-        ? this.project.initializationOrder[this.project.initializationOrder.length - 1]
-        : this.project.modules.length - 1;
-      if (lastMod >= 0 && lastMod < this.project.modules.length) entryFile = this.project.modules[lastMod].file;
+    if (this.project.initializationOrder.length > 0) {
+      const lastInitFn: number = this.project.initializationOrder[this.project.initializationOrder.length - 1];
+      if (lastInitFn >= 0 && lastInitFn < this.project.functions.length) entryFile = this.project.functions[lastInitFn].source.file;
+    } else if (this.project.modules.length > 0) {
+      entryFile = this.project.modules[this.project.modules.length - 1].file;
     }
     let usedExports: string[] = ["memory", "ets_alloc", "ets_main", "_start", "__ets_async_step", "__ets_call_adapt", "__ets_exc_take"];
     for (let fi: number = 0; fi < this.project.functions.length; fi = fi + 1) {
@@ -481,10 +481,8 @@ class WasmGenerator {
       let b: ByteBuf = new ByteBuf();
       const uncaughtPtr: number = this.hasExceptions ? this.rt.internString("Uncaught Error") : 0;
       for (let k: number = 0; k < this.project.initializationOrder.length; k = k + 1) {
-        const mIdx: number = this.project.initializationOrder[k];
-        if (mIdx < 0 || mIdx >= this.project.modules.length) continue;
-        const initFn: number = this.project.modules[mIdx].initializer;
-        if (initFn >= 0 && this.funcWasmIdx[initFn] >= 0) {
+        const initFn: number = this.project.initializationOrder[k];
+        if (initFn >= 0 && initFn < this.funcWasmIdx.length && this.funcWasmIdx[initFn] >= 0) {
           b.call(this.funcWasmIdx[initFn]);
           const rl: WasmTypeLayout = this.layouts.of(this.project.functions[initFn].returns);
           if (!rl.isVoid) b.u8(OP_DROP);
@@ -501,8 +499,7 @@ class WasmGenerator {
         const entryFn: number = this.project.entry;
         let alreadyInit: boolean = false;
         for (let k: number = 0; k < this.project.initializationOrder.length; k = k + 1) {
-          const mIdx: number = this.project.initializationOrder[k];
-          if (mIdx >= 0 && mIdx < this.project.modules.length && this.project.modules[mIdx].initializer == entryFn) alreadyInit = true;
+          if (this.project.initializationOrder[k] == entryFn) alreadyInit = true;
         }
         if (!alreadyInit) {
           b.call(this.funcWasmIdx[entryFn]);
@@ -968,6 +965,318 @@ class WasmGenerator {
       b.localTee(optLoc);
       b.i32Const(0); b.mem(OP_I32_STORE, 2, 0);
       b.localGet(optLoc);
+      this.mod.setFuncBody(this.funcWasmIdx[fi], extra, b);
+      return true;
+    }
+    if (sym == "ets_regexp::registerEngine") {
+      this.mod.setFuncBody(this.funcWasmIdx[fi], emptyLocals, b);
+      return true;
+    }
+    if (sym == "ets_regexp::syntaxError") {
+      this.emitShimParam(b, fn, p0, 0);
+      b.call(this.rt.fnEprintStrObj);
+      b.u8(OP_UNREACHABLE);
+      this.mod.setFuncBody(this.funcWasmIdx[fi], emptyLocals, b);
+      return true;
+    }
+    if (sym == "ets_regexp::byteLen") {
+      this.emitShimParam(b, fn, p0, 0);
+      b.mem(OP_I32_LOAD, 2, 0);
+      this.mod.setFuncBody(this.funcWasmIdx[fi], emptyLocals, b);
+      return true;
+    }
+    if (sym == "ets_regexp::byteAt") {
+      let extra: number[] = [VAL_I32, VAL_I32];
+      const sLoc: number = totalParams;
+      const idxLoc: number = totalParams + 1;
+      this.emitShimParam(b, fn, p0, 0); b.localSet(sLoc);
+      this.emitShimParam(b, fn, p0, 1); b.localSet(idxLoc);
+      b.localGet(idxLoc); b.i32Const(0); b.u8(OP_I32_LT_S);
+      b.localGet(idxLoc); b.localGet(sLoc); b.mem(OP_I32_LOAD, 2, 0); b.u8(OP_I32_GE_S);
+      b.u8(OP_I32_OR);
+      b.u8(OP_IF); b.u8(VAL_I32);
+        b.i32Const(-1);
+      b.u8(OP_ELSE);
+        b.localGet(sLoc); b.localGet(idxLoc); b.u8(OP_I32_ADD); b.mem(OP_I32_LOAD8_U, 0, 4);
+      b.u8(OP_END);
+      this.mod.setFuncBody(this.funcWasmIdx[fi], extra, b);
+      return true;
+    }
+    if (sym == "ets_regexp::ctz64") {
+      this.emitShimParam(b, fn, p0, 0);
+      b.u8(0x7a); // i64.ctz
+      b.u8(OP_I32_WRAP_I64);
+      this.mod.setFuncBody(this.funcWasmIdx[fi], emptyLocals, b);
+      return true;
+    }
+    if (sym == "ets_regexp::sliceBytes") {
+      let extra: number[] = [VAL_I32, VAL_I32, VAL_I32];
+      const sLoc: number = totalParams;
+      const fromLoc: number = totalParams + 1;
+      const toLoc: number = totalParams + 2;
+      this.emitShimParam(b, fn, p0, 0); b.localSet(sLoc);
+      this.emitShimParam(b, fn, p0, 1); b.localSet(fromLoc);
+      this.emitShimParam(b, fn, p0, 2); b.localSet(toLoc);
+      b.localGet(fromLoc); b.i32Const(0); b.u8(OP_I32_LT_S);
+      b.localGet(toLoc); b.localGet(fromLoc); b.u8(OP_I32_LE_S);
+      b.u8(OP_I32_OR);
+      b.u8(OP_IF); b.u8(VAL_I32);
+        b.i32Const(this.rt.strEmptyPtr);
+      b.u8(OP_ELSE);
+        b.localGet(sLoc); b.localGet(fromLoc); b.localGet(toLoc);
+        b.call(this.rt.fnStrSlice);
+      b.u8(OP_END);
+      this.mod.setFuncBody(this.funcWasmIdx[fi], extra, b);
+      return true;
+    }
+    if (sym == "ets_regexp::allocI32") {
+      let extra: number[] = [VAL_I32, VAL_I32, VAL_I32, VAL_I32, VAL_I32];
+      const nLoc: number = totalParams;
+      const fillLoc: number = totalParams + 1;
+      const arrLoc: number = totalParams + 2;
+      const dataLoc: number = totalParams + 3;
+      const iLoc: number = totalParams + 4;
+      this.emitShimParam(b, fn, p0, 0); b.localSet(nLoc);
+      this.emitShimParam(b, fn, p0, 1); b.localSet(fillLoc);
+      b.localGet(nLoc); b.i32Const(0); b.u8(OP_I32_LT_S);
+      b.u8(OP_IF); b.u8(BLOCK_VOID); b.i32Const(0); b.localSet(nLoc); b.u8(OP_END);
+      b.localGet(nLoc); b.i32Const(4); b.call(this.rt.fnArrNew); b.localSet(arrLoc);
+      b.localGet(arrLoc); b.localGet(nLoc); b.mem(OP_I32_STORE, 2, 0);
+      b.localGet(arrLoc); b.mem(OP_I32_LOAD, 2, 8); b.localSet(dataLoc);
+      b.i32Const(0); b.localSet(iLoc);
+      b.u8(OP_BLOCK); b.u8(BLOCK_VOID);
+        b.u8(OP_LOOP); b.u8(BLOCK_VOID);
+          b.localGet(iLoc); b.localGet(nLoc); b.u8(OP_I32_GE_S); b.u8(OP_BR_IF); b.u32(1);
+          b.localGet(dataLoc); b.localGet(iLoc); b.i32Const(2); b.u8(OP_I32_SHL); b.u8(OP_I32_ADD);
+          b.localGet(fillLoc); b.mem(OP_I32_STORE, 2, 0);
+          b.localGet(iLoc); b.i32Const(1); b.u8(OP_I32_ADD); b.localSet(iLoc);
+          b.u8(OP_BR); b.u32(0);
+        b.u8(OP_END);
+      b.u8(OP_END);
+      b.localGet(arrLoc);
+      this.mod.setFuncBody(this.funcWasmIdx[fi], extra, b);
+      return true;
+    }
+    if (sym == "ets_regexp::findByte") {
+      let extra: number[] = [VAL_I32, VAL_I32, VAL_I32, VAL_I32];
+      const sLoc: number = totalParams;
+      const bLoc: number = totalParams + 1;
+      const iLoc: number = totalParams + 2;
+      const lenLoc: number = totalParams + 3;
+      this.emitShimParam(b, fn, p0, 0); b.localSet(sLoc);
+      this.emitShimParam(b, fn, p0, 1); b.localSet(bLoc);
+      this.emitShimParam(b, fn, p0, 2); b.localSet(iLoc);
+      b.localGet(iLoc); b.i32Const(0); b.u8(OP_I32_LT_S);
+      b.u8(OP_IF); b.u8(BLOCK_VOID); b.i32Const(0); b.localSet(iLoc); b.u8(OP_END);
+      b.localGet(sLoc); b.mem(OP_I32_LOAD, 2, 0); b.localSet(lenLoc);
+      b.u8(OP_BLOCK); b.u8(BLOCK_VOID);
+        b.u8(OP_LOOP); b.u8(BLOCK_VOID);
+          b.localGet(iLoc); b.localGet(lenLoc); b.u8(OP_I32_GE_S); b.u8(OP_BR_IF); b.u32(1);
+          b.localGet(sLoc); b.localGet(iLoc); b.u8(OP_I32_ADD); b.mem(OP_I32_LOAD8_U, 0, 4);
+          b.localGet(bLoc); b.u8(OP_I32_EQ);
+          b.u8(OP_IF); b.u8(BLOCK_VOID); b.localGet(iLoc); b.u8(OP_RETURN); b.u8(OP_END);
+          b.localGet(iLoc); b.i32Const(1); b.u8(OP_I32_ADD); b.localSet(iLoc);
+          b.u8(OP_BR); b.u32(0);
+        b.u8(OP_END);
+      b.u8(OP_END);
+      b.i32Const(-1);
+      this.mod.setFuncBody(this.funcWasmIdx[fi], extra, b);
+      return true;
+    }
+    if (sym == "ets_regexp::findByte2") {
+      let extra: number[] = [VAL_I32, VAL_I32, VAL_I32, VAL_I32, VAL_I32, VAL_I32];
+      const sLoc: number = totalParams;
+      const b1Loc: number = totalParams + 1;
+      const b2Loc: number = totalParams + 2;
+      const iLoc: number = totalParams + 3;
+      const lenLoc: number = totalParams + 4;
+      const cLoc: number = totalParams + 5;
+      this.emitShimParam(b, fn, p0, 0); b.localSet(sLoc);
+      this.emitShimParam(b, fn, p0, 1); b.localSet(b1Loc);
+      this.emitShimParam(b, fn, p0, 2); b.localSet(b2Loc);
+      this.emitShimParam(b, fn, p0, 3); b.localSet(iLoc);
+      b.localGet(iLoc); b.i32Const(0); b.u8(OP_I32_LT_S);
+      b.u8(OP_IF); b.u8(BLOCK_VOID); b.i32Const(0); b.localSet(iLoc); b.u8(OP_END);
+      b.localGet(sLoc); b.mem(OP_I32_LOAD, 2, 0); b.localSet(lenLoc);
+      b.u8(OP_BLOCK); b.u8(BLOCK_VOID);
+        b.u8(OP_LOOP); b.u8(BLOCK_VOID);
+          b.localGet(iLoc); b.localGet(lenLoc); b.u8(OP_I32_GE_S); b.u8(OP_BR_IF); b.u32(1);
+          b.localGet(sLoc); b.localGet(iLoc); b.u8(OP_I32_ADD); b.mem(OP_I32_LOAD8_U, 0, 4); b.localSet(cLoc);
+          b.localGet(cLoc); b.localGet(b1Loc); b.u8(OP_I32_EQ);
+          b.localGet(cLoc); b.localGet(b2Loc); b.u8(OP_I32_EQ);
+          b.u8(OP_I32_OR);
+          b.u8(OP_IF); b.u8(BLOCK_VOID); b.localGet(iLoc); b.u8(OP_RETURN); b.u8(OP_END);
+          b.localGet(iLoc); b.i32Const(1); b.u8(OP_I32_ADD); b.localSet(iLoc);
+          b.u8(OP_BR); b.u32(0);
+        b.u8(OP_END);
+      b.u8(OP_END);
+      b.i32Const(-1);
+      this.mod.setFuncBody(this.funcWasmIdx[fi], extra, b);
+      return true;
+    }
+    if (sym == "ets_regexp::findLiteral") {
+      let extra: number[] = [VAL_I32, VAL_I32, VAL_I32, VAL_I32, VAL_I32, VAL_I32, VAL_I32, VAL_I32];
+      const sLoc: number = totalParams;
+      const litLoc: number = totalParams + 1;
+      const offLoc: number = totalParams + 2;
+      const llenLoc: number = totalParams + 3;
+      const iLoc: number = totalParams + 4;
+      const limLoc: number = totalParams + 5;
+      const jLoc: number = totalParams + 6;
+      const okLoc: number = totalParams + 7;
+      this.emitShimParam(b, fn, p0, 0); b.localSet(sLoc);
+      this.emitShimParam(b, fn, p0, 1); b.localSet(litLoc);
+      this.emitShimParam(b, fn, p0, 2); b.localSet(offLoc);
+      this.emitShimParam(b, fn, p0, 3); b.localSet(llenLoc);
+      this.emitShimParam(b, fn, p0, 4); b.localSet(iLoc);
+      b.localGet(iLoc); b.i32Const(0); b.u8(OP_I32_LT_S);
+      b.u8(OP_IF); b.u8(BLOCK_VOID); b.i32Const(0); b.localSet(iLoc); b.u8(OP_END);
+      b.localGet(sLoc); b.mem(OP_I32_LOAD, 2, 0); b.localGet(llenLoc); b.u8(OP_I32_SUB); b.localSet(limLoc);
+      b.u8(OP_BLOCK); b.u8(BLOCK_VOID);
+        b.u8(OP_LOOP); b.u8(BLOCK_VOID);
+          b.localGet(iLoc); b.localGet(limLoc); b.u8(OP_I32_GT_S); b.u8(OP_BR_IF); b.u32(1);
+          b.i32Const(1); b.localSet(okLoc);
+          b.i32Const(0); b.localSet(jLoc);
+          b.u8(OP_BLOCK); b.u8(BLOCK_VOID);
+            b.u8(OP_LOOP); b.u8(BLOCK_VOID);
+              b.localGet(jLoc); b.localGet(llenLoc); b.u8(OP_I32_GE_S); b.u8(OP_BR_IF); b.u32(1);
+              b.localGet(sLoc); b.localGet(iLoc); b.localGet(jLoc); b.u8(OP_I32_ADD); b.u8(OP_I32_ADD); b.mem(OP_I32_LOAD8_U, 0, 4);
+              b.localGet(litLoc); b.localGet(offLoc); b.localGet(jLoc); b.u8(OP_I32_ADD); b.u8(OP_I32_ADD); b.mem(OP_I32_LOAD8_U, 0, 4);
+              b.u8(OP_I32_NE);
+              b.u8(OP_IF); b.u8(BLOCK_VOID); b.i32Const(0); b.localSet(okLoc); b.u8(OP_BR); b.u32(2); b.u8(OP_END);
+              b.localGet(jLoc); b.i32Const(1); b.u8(OP_I32_ADD); b.localSet(jLoc);
+              b.u8(OP_BR); b.u32(0);
+            b.u8(OP_END);
+          b.u8(OP_END);
+          b.localGet(okLoc); b.u8(OP_IF); b.u8(BLOCK_VOID); b.localGet(iLoc); b.u8(OP_RETURN); b.u8(OP_END);
+          b.localGet(iLoc); b.i32Const(1); b.u8(OP_I32_ADD); b.localSet(iLoc);
+          b.u8(OP_BR); b.u32(0);
+        b.u8(OP_END);
+      b.u8(OP_END);
+      b.i32Const(-1);
+      this.mod.setFuncBody(this.funcWasmIdx[fi], extra, b);
+      return true;
+    }
+    if (sym == "ets_regexp::eqSlice") {
+      let extra: number[] = [VAL_I32, VAL_I32, VAL_I32, VAL_I32, VAL_I32, VAL_I32, VAL_I32, VAL_I32, VAL_I32];
+      const sLoc: number = totalParams;
+      const posLoc: number = totalParams + 1;
+      const llenLoc: number = totalParams + 2;
+      const litLoc: number = totalParams + 3;
+      const offLoc: number = totalParams + 4;
+      const icLoc: number = totalParams + 5;
+      const jLoc: number = totalParams + 6;
+      const c1Loc: number = totalParams + 7;
+      const c2Loc: number = totalParams + 8;
+      this.emitShimParam(b, fn, p0, 0); b.localSet(sLoc);
+      this.emitShimParam(b, fn, p0, 1); b.localSet(posLoc);
+      this.emitShimParam(b, fn, p0, 2); b.localSet(llenLoc);
+      this.emitShimParam(b, fn, p0, 3); b.localSet(litLoc);
+      this.emitShimParam(b, fn, p0, 4); b.localSet(offLoc);
+      this.emitShimParam(b, fn, p0, 5); b.localSet(icLoc);
+      b.localGet(posLoc); b.i32Const(0); b.u8(OP_I32_LT_S);
+      b.localGet(posLoc); b.localGet(llenLoc); b.u8(OP_I32_ADD); b.localGet(sLoc); b.mem(OP_I32_LOAD, 2, 0); b.u8(OP_I32_GT_S);
+      b.u8(OP_I32_OR);
+      b.u8(OP_IF); b.u8(BLOCK_VOID); b.i32Const(0); b.u8(OP_RETURN); b.u8(OP_END);
+      b.i32Const(0); b.localSet(jLoc);
+      b.u8(OP_BLOCK); b.u8(BLOCK_VOID);
+        b.u8(OP_LOOP); b.u8(BLOCK_VOID);
+          b.localGet(jLoc); b.localGet(llenLoc); b.u8(OP_I32_GE_S); b.u8(OP_BR_IF); b.u32(1);
+          b.localGet(sLoc); b.localGet(posLoc); b.localGet(jLoc); b.u8(OP_I32_ADD); b.u8(OP_I32_ADD); b.mem(OP_I32_LOAD8_U, 0, 4); b.localSet(c1Loc);
+          b.localGet(litLoc); b.localGet(offLoc); b.localGet(jLoc); b.u8(OP_I32_ADD); b.u8(OP_I32_ADD); b.mem(OP_I32_LOAD8_U, 0, 4); b.localSet(c2Loc);
+          b.localGet(icLoc);
+          b.u8(OP_IF); b.u8(BLOCK_VOID);
+            b.localGet(c1Loc); b.i32Const(65); b.u8(OP_I32_GE_S); b.localGet(c1Loc); b.i32Const(90); b.u8(OP_I32_LE_S); b.u8(OP_I32_AND);
+            b.u8(OP_IF); b.u8(BLOCK_VOID); b.localGet(c1Loc); b.i32Const(32); b.u8(OP_I32_ADD); b.localSet(c1Loc); b.u8(OP_END);
+            b.localGet(c2Loc); b.i32Const(65); b.u8(OP_I32_GE_S); b.localGet(c2Loc); b.i32Const(90); b.u8(OP_I32_LE_S); b.u8(OP_I32_AND);
+            b.u8(OP_IF); b.u8(BLOCK_VOID); b.localGet(c2Loc); b.i32Const(32); b.u8(OP_I32_ADD); b.localSet(c2Loc); b.u8(OP_END);
+          b.u8(OP_END);
+          b.localGet(c1Loc); b.localGet(c2Loc); b.u8(OP_I32_NE);
+          b.u8(OP_IF); b.u8(BLOCK_VOID); b.i32Const(0); b.u8(OP_RETURN); b.u8(OP_END);
+          b.localGet(jLoc); b.i32Const(1); b.u8(OP_I32_ADD); b.localSet(jLoc);
+          b.u8(OP_BR); b.u32(0);
+        b.u8(OP_END);
+      b.u8(OP_END);
+      b.i32Const(1);
+      this.mod.setFuncBody(this.funcWasmIdx[fi], extra, b);
+      return true;
+    }
+    if (sym == "ets_regexp::eqSubstr") {
+      let extra: number[] = [VAL_I32, VAL_I32, VAL_I32, VAL_I32, VAL_I32, VAL_I32, VAL_I32, VAL_I32, VAL_I32];
+      const sLoc: number = totalParams;
+      const p1Loc: number = totalParams + 1;
+      const p2Loc: number = totalParams + 2;
+      const llenLoc: number = totalParams + 3;
+      const icLoc: number = totalParams + 4;
+      const lenLoc: number = totalParams + 5;
+      const jLoc: number = totalParams + 6;
+      const c1Loc: number = totalParams + 7;
+      const c2Loc: number = totalParams + 8;
+      this.emitShimParam(b, fn, p0, 0); b.localSet(sLoc);
+      this.emitShimParam(b, fn, p0, 1); b.localSet(p1Loc);
+      this.emitShimParam(b, fn, p0, 2); b.localSet(p2Loc);
+      this.emitShimParam(b, fn, p0, 3); b.localSet(llenLoc);
+      this.emitShimParam(b, fn, p0, 4); b.localSet(icLoc);
+      b.localGet(sLoc); b.mem(OP_I32_LOAD, 2, 0); b.localSet(lenLoc);
+      b.localGet(p1Loc); b.i32Const(0); b.u8(OP_I32_LT_S);
+      b.localGet(p2Loc); b.i32Const(0); b.u8(OP_I32_LT_S); b.u8(OP_I32_OR);
+      b.localGet(p1Loc); b.localGet(llenLoc); b.u8(OP_I32_ADD); b.localGet(lenLoc); b.u8(OP_I32_GT_S); b.u8(OP_I32_OR);
+      b.localGet(p2Loc); b.localGet(llenLoc); b.u8(OP_I32_ADD); b.localGet(lenLoc); b.u8(OP_I32_GT_S); b.u8(OP_I32_OR);
+      b.u8(OP_IF); b.u8(BLOCK_VOID); b.i32Const(0); b.u8(OP_RETURN); b.u8(OP_END);
+      b.i32Const(0); b.localSet(jLoc);
+      b.u8(OP_BLOCK); b.u8(BLOCK_VOID);
+        b.u8(OP_LOOP); b.u8(BLOCK_VOID);
+          b.localGet(jLoc); b.localGet(llenLoc); b.u8(OP_I32_GE_S); b.u8(OP_BR_IF); b.u32(1);
+          b.localGet(sLoc); b.localGet(p1Loc); b.localGet(jLoc); b.u8(OP_I32_ADD); b.u8(OP_I32_ADD); b.mem(OP_I32_LOAD8_U, 0, 4); b.localSet(c1Loc);
+          b.localGet(sLoc); b.localGet(p2Loc); b.localGet(jLoc); b.u8(OP_I32_ADD); b.u8(OP_I32_ADD); b.mem(OP_I32_LOAD8_U, 0, 4); b.localSet(c2Loc);
+          b.localGet(icLoc);
+          b.u8(OP_IF); b.u8(BLOCK_VOID);
+            b.localGet(c1Loc); b.i32Const(65); b.u8(OP_I32_GE_S); b.localGet(c1Loc); b.i32Const(90); b.u8(OP_I32_LE_S); b.u8(OP_I32_AND);
+            b.u8(OP_IF); b.u8(BLOCK_VOID); b.localGet(c1Loc); b.i32Const(32); b.u8(OP_I32_ADD); b.localSet(c1Loc); b.u8(OP_END);
+            b.localGet(c2Loc); b.i32Const(65); b.u8(OP_I32_GE_S); b.localGet(c2Loc); b.i32Const(90); b.u8(OP_I32_LE_S); b.u8(OP_I32_AND);
+            b.u8(OP_IF); b.u8(BLOCK_VOID); b.localGet(c2Loc); b.i32Const(32); b.u8(OP_I32_ADD); b.localSet(c2Loc); b.u8(OP_END);
+          b.u8(OP_END);
+          b.localGet(c1Loc); b.localGet(c2Loc); b.u8(OP_I32_NE);
+          b.u8(OP_IF); b.u8(BLOCK_VOID); b.i32Const(0); b.u8(OP_RETURN); b.u8(OP_END);
+          b.localGet(jLoc); b.i32Const(1); b.u8(OP_I32_ADD); b.localSet(jLoc);
+          b.u8(OP_BR); b.u32(0);
+        b.u8(OP_END);
+      b.u8(OP_END);
+      b.i32Const(1);
+      this.mod.setFuncBody(this.funcWasmIdx[fi], extra, b);
+      return true;
+    }
+    if (sym == "ets_regexp::findFirstMask") {
+      let extra: number[] = [VAL_I32, VAL_I32, VAL_I32, VAL_I32, VAL_I32, VAL_I32];
+      const sLoc: number = totalParams;
+      const clsLoc: number = totalParams + 1;
+      const iLoc: number = totalParams + 2;
+      const lenLoc: number = totalParams + 3;
+      const dataLoc: number = totalParams + 4;
+      const cLoc: number = totalParams + 5;
+      this.emitShimParam(b, fn, p0, 0); b.localSet(sLoc);
+      this.emitShimParam(b, fn, p0, 1); b.localSet(clsLoc);
+      this.emitShimParam(b, fn, p0, 2); b.localSet(iLoc);
+      b.localGet(iLoc); b.i32Const(0); b.u8(OP_I32_LT_S);
+      b.u8(OP_IF); b.u8(BLOCK_VOID); b.i32Const(0); b.localSet(iLoc); b.u8(OP_END);
+      b.localGet(clsLoc); b.mem(OP_I32_LOAD, 2, 0); b.i32Const(8); b.u8(OP_I32_LT_S);
+      b.u8(OP_IF); b.u8(BLOCK_VOID); b.i32Const(-1); b.u8(OP_RETURN); b.u8(OP_END);
+      b.localGet(sLoc); b.mem(OP_I32_LOAD, 2, 0); b.localSet(lenLoc);
+      b.localGet(clsLoc); b.mem(OP_I32_LOAD, 2, 8); b.localSet(dataLoc);
+      b.u8(OP_BLOCK); b.u8(BLOCK_VOID);
+        b.u8(OP_LOOP); b.u8(BLOCK_VOID);
+          b.localGet(iLoc); b.localGet(lenLoc); b.u8(OP_I32_GE_S); b.u8(OP_BR_IF); b.u32(1);
+          b.localGet(sLoc); b.localGet(iLoc); b.u8(OP_I32_ADD); b.mem(OP_I32_LOAD8_U, 0, 4); b.localSet(cLoc);
+          b.localGet(dataLoc); b.localGet(cLoc); b.i32Const(5); b.u8(OP_I32_SHR_U); b.i32Const(2); b.u8(OP_I32_SHL); b.u8(OP_I32_ADD);
+          b.mem(OP_I32_LOAD, 2, 0);
+          b.localGet(cLoc); b.i32Const(31); b.u8(OP_I32_AND); b.u8(OP_I32_SHR_U);
+          b.i32Const(1); b.u8(OP_I32_AND);
+          b.u8(OP_IF); b.u8(BLOCK_VOID); b.localGet(iLoc); b.u8(OP_RETURN); b.u8(OP_END);
+          b.localGet(iLoc); b.i32Const(1); b.u8(OP_I32_ADD); b.localSet(iLoc);
+          b.u8(OP_BR); b.u32(0);
+        b.u8(OP_END);
+      b.u8(OP_END);
+      b.i32Const(-1);
       this.mod.setFuncBody(this.funcWasmIdx[fi], extra, b);
       return true;
     }
@@ -3657,6 +3966,54 @@ class WasmGenerator {
       code.call(this.rt.impPromiseThen);
       if (resLoc >= 0) code.localSet(resLoc);
       else code.u8(OP_DROP);
+      return;
+    }
+
+    if (name == "!String.fromCharCode" || name == "!String.fromCodePoint") {
+      const cpLoc: number = st.allocLocal(VAL_I32);
+      const outLoc: number = st.allocLocal(VAL_I32);
+      if (ins.operands.length > 0) {
+        this.emitRuntimeArg(st, code, ins, 0);
+        this.emitToI32(code, this.layouts.unwrapMemory(st.fn.values[ins.operands[0]]));
+        if (name == "!String.fromCharCode") { code.i32Const(65535); code.u8(OP_I32_AND); }
+      } else {
+        code.i32Const(0);
+      }
+      code.localSet(cpLoc);
+      code.i32Const(12);
+      code.call(this.rt.fnAlloc);
+      code.localSet(outLoc);
+      code.localGet(cpLoc); code.i32Const(128); code.u8(OP_I32_LT_U);
+      code.u8(OP_IF); code.u8(BLOCK_VOID);
+        code.localGet(outLoc); code.i32Const(1); code.mem(OP_I32_STORE, 2, 0);
+        code.localGet(outLoc); code.localGet(cpLoc); code.mem(OP_I32_STORE8, 0, 4);
+        code.localGet(outLoc); code.i32Const(0); code.mem(OP_I32_STORE8, 0, 5);
+      code.u8(OP_ELSE);
+        code.localGet(cpLoc); code.i32Const(2048); code.u8(OP_I32_LT_U);
+        code.u8(OP_IF); code.u8(BLOCK_VOID);
+          code.localGet(outLoc); code.i32Const(2); code.mem(OP_I32_STORE, 2, 0);
+          code.localGet(outLoc); code.i32Const(192); code.localGet(cpLoc); code.i32Const(6); code.u8(OP_I32_SHR_U); code.u8(OP_I32_OR); code.mem(OP_I32_STORE8, 0, 4);
+          code.localGet(outLoc); code.i32Const(128); code.localGet(cpLoc); code.i32Const(63); code.u8(OP_I32_AND); code.u8(OP_I32_OR); code.mem(OP_I32_STORE8, 0, 5);
+          code.localGet(outLoc); code.i32Const(0); code.mem(OP_I32_STORE8, 0, 6);
+        code.u8(OP_ELSE);
+          code.localGet(cpLoc); code.i32Const(65536); code.u8(OP_I32_LT_U);
+          code.u8(OP_IF); code.u8(BLOCK_VOID);
+            code.localGet(outLoc); code.i32Const(3); code.mem(OP_I32_STORE, 2, 0);
+            code.localGet(outLoc); code.i32Const(224); code.localGet(cpLoc); code.i32Const(12); code.u8(OP_I32_SHR_U); code.u8(OP_I32_OR); code.mem(OP_I32_STORE8, 0, 4);
+            code.localGet(outLoc); code.i32Const(128); code.localGet(cpLoc); code.i32Const(6); code.u8(OP_I32_SHR_U); code.i32Const(63); code.u8(OP_I32_AND); code.u8(OP_I32_OR); code.mem(OP_I32_STORE8, 0, 5);
+            code.localGet(outLoc); code.i32Const(128); code.localGet(cpLoc); code.i32Const(63); code.u8(OP_I32_AND); code.u8(OP_I32_OR); code.mem(OP_I32_STORE8, 0, 6);
+            code.localGet(outLoc); code.i32Const(0); code.mem(OP_I32_STORE8, 0, 7);
+          code.u8(OP_ELSE);
+            code.localGet(outLoc); code.i32Const(4); code.mem(OP_I32_STORE, 2, 0);
+            code.localGet(outLoc); code.i32Const(240); code.localGet(cpLoc); code.i32Const(18); code.u8(OP_I32_SHR_U); code.i32Const(7); code.u8(OP_I32_AND); code.u8(OP_I32_OR); code.mem(OP_I32_STORE8, 0, 4);
+            code.localGet(outLoc); code.i32Const(128); code.localGet(cpLoc); code.i32Const(12); code.u8(OP_I32_SHR_U); code.i32Const(63); code.u8(OP_I32_AND); code.u8(OP_I32_OR); code.mem(OP_I32_STORE8, 0, 5);
+            code.localGet(outLoc); code.i32Const(128); code.localGet(cpLoc); code.i32Const(6); code.u8(OP_I32_SHR_U); code.i32Const(63); code.u8(OP_I32_AND); code.u8(OP_I32_OR); code.mem(OP_I32_STORE8, 0, 6);
+            code.localGet(outLoc); code.i32Const(128); code.localGet(cpLoc); code.i32Const(63); code.u8(OP_I32_AND); code.u8(OP_I32_OR); code.mem(OP_I32_STORE8, 0, 7);
+            code.localGet(outLoc); code.i32Const(0); code.mem(OP_I32_STORE8, 0, 8);
+          code.u8(OP_END);
+        code.u8(OP_END);
+      code.u8(OP_END);
+      if (resLoc >= 0) { code.localGet(outLoc); code.localSet(resLoc); }
       return;
     }
 
