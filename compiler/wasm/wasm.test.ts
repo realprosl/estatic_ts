@@ -320,3 +320,166 @@ test("wasm: diagnóstico claro WASM_UNSUPPORTED para async/await", () => {
   assert.notEqual(built.status, 0);
   assert.match(built.stderr + built.stdout, /WASM_UNSUPPORTED|async\/await/);
 });
+
+test("wasm Fase 3: strings avanzados, Number/parseInt/parseFloat y JSON.stringify", () => {
+  const ran = compileAndRun(`
+    const raw: string = "  Hola, Mundo!  ";
+    const t: string = raw.trim();
+    print(t);
+    print(raw.trimStart());
+    print(raw.trimEnd());
+    print(t.toLowerCase());
+    print(t.toUpperCase());
+    print(t.endsWith("!"));
+    print(t.endsWith("Hola"));
+    print("banana".lastIndexOf("na"));
+    print("ab".repeat(3));
+    print("5".padStart(3, "0"));
+    print("5".padEnd(3, "."));
+    print(t.replace("Mundo", "Wasm"));
+    print("a-b-c".replaceAll("-", "_"));
+    const parts: string[] = "uno,dos,tres".split(",");
+    print(parts.length);
+    print(parts.join(" | "));
+    print(Number("42.5") + 0.5);
+    print(parseInt("123", 10));
+    print(parseFloat("3.25"));
+    print(isNaN(0 / 0));
+    print(isFinite(100));
+    print(JSON.stringify("hola\\"wasm\\n"));
+  `);
+  assert.equal(ran.status, 0, ran.errors);
+  assert.equal(
+    ran.output,
+    "Hola, Mundo!\nHola, Mundo!  \n  Hola, Mundo!\nhola, mundo!\nHOLA, MUNDO!\ntrue\nfalse\n4\nababab\n005\n5..\nHola, Wasm!\na_b_c\n3\nuno | dos | tres\n43\n123\n3.25\ntrue\ntrue\n\"hola\\\"wasm\\n\"\n",
+  );
+});
+
+test("wasm Fase 3: Array avanzado y orden superior (slice, concat, reverse, shift, unshift, map, filter, find, reduce)", () => {
+  const ran = compileAndRun(`
+    let a: number[] = [3, 1, 4, 1, 5];
+    print(a.includes(4));
+    print(a.includes(9));
+    print(a.indexOf(4));
+    print(a.slice(1, 4).join(","));
+    print(a.concat([9, 2]).join(","));
+    a.reverse();
+    print(a.join(","));
+    const first = a.shift();
+    print(first ?? -1);
+    a.unshift(10, 20);
+    print(a.join(","));
+
+    const factor: number = 3;
+    const nums: number[] = [1, 2, 3, 4, 5];
+    const scaled: number[] = nums.map((x: number): number => x * factor);
+    const big: number[] = scaled.filter((x: number): boolean => x >= 9);
+    const found = nums.find((x: number): boolean => x > 3);
+    const hasEven: boolean = nums.some((x: number): boolean => (x % 2) == 0);
+    const allPos: boolean = nums.every((x: number): boolean => x > 0);
+    const sum: number = nums.reduce((acc: number, x: number): number => acc + x, 100);
+    let sideSum: number = 0;
+    nums.forEach((x: number): void => { sideSum = sideSum + x; });
+    print(scaled.join(","));
+    print(big.join(","));
+    print(found ?? -1);
+    print(hasEven);
+    print(allPos);
+    print(sum);
+    print(sideSum);
+  `);
+  assert.equal(ran.status, 0, ran.errors);
+  assert.equal(
+    ran.output,
+    "true\nfalse\n2\n1,4,1\n3,1,4,1,5,9,2\n5,1,4,1,3\n5\n10,20,1,4,1,3\n3,6,9,12,15\n9,12,15\n4\ntrue\ntrue\n115\n15\n",
+  );
+});
+
+test("wasm Fase 3: Map<K, V> y Set<T> (set/get/has/delete/clear/keys/values/crecimiento/for-of)", () => {
+  const ran = compileAndRun(`
+    const m = new Map<string, number>();
+    m.set("a", 10);
+    m.set("b", 20);
+    m.set("c", 30);
+    m.set("d", 40);
+    m.set("e", 50);
+    m.set("b", 25);
+    print(m.size);
+    print(m.has("b"));
+    print(m.has("z"));
+    print(m.get("b") ?? -1);
+    print(m.get("z") ?? -1);
+    print(m.delete("c"));
+    print(m.delete("z"));
+    print(m.size);
+    print(m.keys().join(","));
+    print(m.values().join(","));
+    m.clear();
+    print(m.size);
+
+    const s = new Set<number>();
+    s.add(10);
+    s.add(20);
+    s.add(10);
+    s.add(30);
+    print(s.size);
+    print(s.has(20));
+    print(s.delete(20));
+    print(s.size);
+    let total: number = 0;
+    for (const v of s) total = total + v;
+    print(total);
+    s.clear();
+    print(s.size);
+  `);
+  assert.equal(ran.status, 0, ran.errors);
+  assert.equal(
+    ran.output,
+    "5\ntrue\nfalse\n25\n-1\ntrue\nfalse\n4\na,b,d,e\n10,25,40,50\n0\n3\ntrue\ntrue\n2\n40\n0\n",
+  );
+});
+
+test("wasm Fase 3: interfaces con despacho dinámico (interfaceCall) y Math avanzado", () => {
+  const ran = compileAndRun(`
+    interface Shape {
+      area(): number;
+      label(): string;
+    }
+    class Rect implements Shape {
+      w: number;
+      h: number;
+      constructor(w: number, h: number) { this.w = w; this.h = h; }
+      area(): number { return this.w * this.h; }
+      label(): string { return "rect"; }
+    }
+    class Circle implements Shape {
+      r: number;
+      constructor(r: number) { this.r = r; }
+      area(): number { return 3 * this.r * this.r; }
+      label(): string { return "circle"; }
+    }
+    function totalArea(shapes: Shape[]): number {
+      let total: number = 0;
+      for (const sh of shapes) {
+        print(sh.label() + ":" + String(sh.area()));
+        total = total + sh.area();
+      }
+      return total;
+    }
+    const shapes: Shape[] = [new Rect(3, 4), new Circle(2), new Rect(5, 2)];
+    print(totalArea(shapes));
+    print(Math.sign(-7));
+    print(Math.sign(0));
+    print(Math.sign(9));
+    print(Math.cbrt(27));
+    print(Math.log2(1024));
+    print(Math.log10(1000));
+    print(Math.hypot(3, 4));
+  `);
+  assert.equal(ran.status, 0, ran.errors);
+  assert.equal(
+    ran.output,
+    "rect:12\ncircle:12\nrect:10\n34\n-1\n0\n1\n3\n10\n3\n5\n",
+  );
+});
+

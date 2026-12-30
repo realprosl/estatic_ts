@@ -209,7 +209,7 @@ export class LayoutTable {
       layout.isArray = true;
       return layout;
     }
-    if (kind == "record" || kind == "tuple" || kind == "pack" || kind == "Optional" || kind == "Result" || kind == "sum" || kind == "interface") {
+    if (kind == "record" || kind == "tuple" || kind == "pack" || kind == "Optional" || kind == "Result" || kind == "sum" || kind == "interface" || kind == "Map" || kind == "Set") {
       layout.wasmType = VAL_I32;
       layout.slotSize = 4;
       layout.slotAlign = 4;
@@ -230,6 +230,11 @@ export class LayoutTable {
       const inner: WasmTypeLayout = this.layouts[def.arguments[0]];
       this.layouts[id].bodySize = inner.bodySize;
       this.layouts[id].fieldOffsets = inner.fieldOffsets;
+      return;
+    }
+    if (kind == "Map" || kind == "Set") {
+      // [count: i32][cap: i32][keysDataPtr: i32][valsDataPtr: i32]
+      this.layouts[id].bodySize = 16;
       return;
     }
     if (kind == "record") {
