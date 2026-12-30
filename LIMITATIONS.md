@@ -143,10 +143,14 @@ implementación: se mantienen aunque el resto de TypeScript se incorpore.
   fuera de rango o convertir `NaN`/infinito/fuera de rango con `as` aborta el programa con un mensaje en `stderr`
   (no envuelve en módulo 2^N).
 - Una función `(…) => void | Promise<void>` se trata como `async`: lo que lanza llega a su promesa.
-- `RegExp` usa `std::regex` sobre bytes UTF-8: sin lookbehind, grupos con nombre ni flags `s u v d`, y
-  los caracteres no ASCII dentro de clases `[…]` (como `[áéíóú]`) se tratan como bytes sueltos. Un grupo
-  que no participa en el match es `""`, no `undefined` (`m[1] === undefined` no compila; `m[1] || "x"` sí
-  vale): el resultado es un `string[]`, y tampoco tiene `index` ni `groups`.
+- `RegExp` usa un motor propio escrito 100 % en Estatic (`estatic:regexp`, sin `std::regex` ni
+  excepciones C++): PikeVM lineal (inmune a ReDoS) + VM de backtracking iterativa con
+  lookahead/lookbehind, backreferences (`\1`, `\k<nombre>`), grupos con nombre (`(?<x>…)`),
+  flags `d g i m s u y`, compilación `@comptime` (`compileRegex`/`staticRegex`) y generación AOT
+  `@etsgen` (`defineRegex`). Un grupo que no participa en el match es `""`, no `undefined`
+  (`m[1] === undefined` no compila; `m[1] || "x"` sí vale): el resultado de `exec` es `string[]`,
+  con `re.lastMatchIndex`, `re.group("x")` y `re.lastIndices()` (todavía sin flag `v` ni
+  propiedades Unicode `\p{…}`).
 - Con `import RegExp from "estatic:regexp"` y sin escribir `null` en el programa, un `match` o
   `exec` sin resultado es `undefined`; en los demás casos es `null`, como en Node. Lo mismo vale
   para un `null` leído con `JSON.parse`, que solo es `null` si el programa lo escribe.

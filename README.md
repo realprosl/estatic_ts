@@ -920,14 +920,22 @@ if (m !== null) print(m[1]);
 for (const par of "k1=v1&k2=v2".matchAll(/(\w+)=(\w+)/g)) print(par[1]);
 ```
 
-- El motor es `std::regex` con la gramática ECMAScript: flags `g`, `i`, `m` e
-  `y`, con `lastIndex` en `exec`/`test`. No hay lookbehind, grupos con nombre
-  ni los flags `s`, `u`, `v` y `d`. Un patrón que `std::regex` no acepta
-  termina el programa (el runtime se compila sin excepciones).
+- El motor está escrito 100 % en Estatic (sin `std::regex` ni excepciones C++):
+  prefiltro literal/máscara de primer byte, **PikeVM** (NFA lineal $O(n \cdot m)$, inmune a ReDoS)
+  y VM de backtracking iterativa para *lookahead* (`(?=…)`, `(?!…)`), *lookbehind* (`(?<=…)`, `(?<!…)`),
+  grupos con nombre (`(?<x>…)`) y *backreferences* (`\1`, `\k<x>`). Soporta los flags `d`, `g`, `i`,
+  `m`, `s`, `u` e `y`, con `lastIndex` en `exec`/`test`.
 - `exec` devuelve los grupos, o `null` si no hay match (un grupo que no participa es `""`);
-  el índice del match está en `re.lastMatchIndex`. `match` devuelve lo mismo y `matchAll` un array de matches. Los índices cuentan
-  bytes, como el resto de strings.
-- `replace` admite un texto (`$1`, `$&`…) o una función: `(todo, grupo1, …, posición) => string`.
+  el índice está en `re.lastMatchIndex`, los grupos con nombre en `re.group("x")` y los pares de
+  índices en `re.lastIndices()`. `match` devuelve lo mismo y `matchAll` un array de matches. Los
+  índices cuentan bytes, como el resto de strings.
+- `replace` admite un texto (`$1`, `$&`, `$<nombre>`, `` $` ``, `$'`, `$$`) o una función:
+  `(todo, grupo1, …, posición) => string`.
+- Compilación en compilación y metaprogramación: `compileRegex(patrón, flags)` (`@comptime`) +
+  `staticRegex(comp)` precompilan el bytecode como constante; `defineRegex("Nombre", patrón, flags)`
+  (`@etsgen`) valida el patrón al compilar, genera código AOT especializado y publica `<Nombre>Match`
+  (con campos tipados por cada grupo `(?<x>…)`), `test<Nombre>`, `exec<Nombre>`, `matchAll<Nombre>`
+  y `replace<Nombre>`.
 - El literal `/patrón/flags` es `new RegExp("patrón", "flags")`. No hace falta el
   import: sin él, `estatic:regexp` se carga solo en los ficheros que usan `RegExp` o un
   literal. Con el import y sin `null` en el programa, un match vacío es `undefined`.

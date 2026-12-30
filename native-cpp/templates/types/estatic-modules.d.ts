@@ -1167,6 +1167,19 @@ declare module "estatic:process/args" {
 }
 
 declare module "estatic:regexp" {
+  export class CompiledRegex {
+  source: string;
+  flags: string;
+  code: i32[];
+  classes: u32[];
+  literals: string;
+  groupNames: string[];
+  meta: i32[];
+  error: string;
+  constructor(source: string, flags: string, code: i32[], classes: u32[], literals: string, groupNames: string[], meta: i32[], error: string);
+  }
+  export function compileRegex(pattern: string, flags?: string): CompiledRegex;
+  export function defineRegex(name: string, pattern: string, flags?: string): string;
   export default class RegExp {
   source: string;
   flags: string;
@@ -1174,13 +1187,26 @@ declare module "estatic:regexp" {
   global: boolean;
   ignoreCase: boolean;
   multiline: boolean;
+  dotAll: boolean;
   sticky: boolean;
+  unicode: boolean;
+  hasIndices: boolean;
   lastMatchIndex: number;
+  code: i32[];
+  classes: u32[];
+  literals: string;
+  groupNames: string[];
+  meta: i32[];
+  lastOffsets: i32[];
+  lastGroups: string[];
   constructor(pattern: string, flags?: string);
   exec(text: string): string[] | undefined;
   test(text: string): boolean;
+  /** Pares `[inicio, fin]` del último match y cada grupo(equivalente al flag `d` / `indices`). */
+  lastIndices(): number[];
   toString(): string;
   }
+  export function staticRegex(comp: CompiledRegex): RegExp;
 }
 
 declare module "estatic:stream" {
