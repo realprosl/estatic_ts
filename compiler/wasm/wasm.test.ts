@@ -483,3 +483,217 @@ test("wasm Fase 3: interfaces con despacho dinámico (interfaceCall) y Math avan
   );
 });
 
+test("wasm Fase 4: herencia de clases (--inheritance --ref-objects), super, override, abstract e instanceof", () => {
+  const ran = compileAndRun(`
+    abstract class Animal {
+      name: string;
+      constructor(name: string) { this.name = name; }
+      abstract sound(): string;
+      describe(): string { return this.name + ":" + this.sound(); }
+    }
+    class Dog extends Animal {
+      breed: string;
+      constructor(name: string, breed: string) { super(name); this.breed = breed; }
+      override sound(): string { return "woof"; }
+    }
+    class Puppy extends Dog {
+      months: number;
+      constructor(name: string, breed: string, months: number) { super(name, breed); this.months = months; }
+      override sound(): string { return "yip"; }
+    }
+    class Cat extends Animal {
+      constructor(name: string) { super(name); }
+      override sound(): string { return "meow"; }
+    }
+    function hear(a: Animal): string {
+      return a.describe();
+    }
+    const d = new Dog("Rex", "shepherd");
+    const p = new Puppy("Toby", "beagle", 4);
+    const c = new Cat("Mimi");
+    const zoo: Animal[] = [d, p, c];
+    for (const a of zoo) {
+      print(hear(a));
+    }
+    const a1: Animal = p;
+    const a2: Animal = c;
+    print(a1 instanceof Animal);
+    print(a1 instanceof Dog);
+    print(a1 instanceof Puppy);
+    print(a1 instanceof Cat);
+    print(a2 instanceof Dog);
+    print(a2 instanceof Cat);
+  `, ["--inheritance", "--ref-objects"]);
+  assert.equal(ran.status, 0, ran.errors);
+  assert.equal(
+    ran.output,
+    "Rex:woof\nToby:yip\nMimi:meow\ntrue\ntrue\ntrue\nfalse\nfalse\ntrue\n",
+  );
+});
+
+test("wasm Fase 4: excepciones (--exceptions): try/catch/finally, desenrollado entre frames y re-throw", () => {
+  const ran = compileAndRun(`
+    let log: string[] = [];
+    function inner(x: number): number {
+      if (x < 0) throw new Error("negativo");
+      return x * 2;
+    }
+    function middle(x: number): number {
+      try {
+        return inner(x);
+      } finally {
+        log.push("mid-fin");
+      }
+    }
+    try {
+      print(middle(5));
+      print(middle(-1));
+      print(999);
+    } catch (e) {
+      log.push("catch:" + e.name + ":" + e.message);
+    } finally {
+      log.push("outer-fin");
+    }
+    // Re-throw desde catch anidado
+    try {
+      try {
+        throw new Error("boom");
+      } catch (e1) {
+        log.push("inner:" + e1.message);
+        throw e1;
+      } finally {
+        log.push("inner-fin");
+      }
+    } catch (e2) {
+      log.push("rethrow:" + e2.message);
+    }
+    print(log.join("|"));
+  `, ["--exceptions"]);
+  assert.equal(ran.status, 0, ran.errors);
+  assert.equal(
+    ran.output,
+    "10\nmid-fin|mid-fin|catch:Error:negativo|outer-fin|inner:boom|inner-fin|rethrow:boom\n",
+  );
+});
+
+test("wasm Fase 4: excepción no capturada (--exceptions) termina con código distinto de cero", () => {
+  const ran = compileAndRun(`
+    function fail(): void {
+      throw new Error("fatal");
+    }
+    fail();
+  `, ["--exceptions"]);
+  assert.notEqual(ran.status, 0);
+  assert.ok(ran.errors.includes("Uncaught Error"));
+});
+
+test("wasm Fase 4: estatic:json (JSON.parse dinámico JsonValue, JSON.parse<T> tipado, errores y JSON.stringify)", () => {
+  const ran = compileAndRun(`
+    import JSON, {
+      objectGet, objectKeys, arrayGet, arrayLength,
+      asString, asNumber, asBool,
+      isObject, isArray, isString, isNumber, isBool, isNull, escape,
+    } from "estatic:json";
+
+    const raw = '{"nombre":"Ana","edad":30,"activo":true,"nada":null,"tags":["a","b"]}';
+    const r = JSON.parse(raw);
+    print(r.isOk());
+    if (r.isOk()) {
+      const v = r.value();
+      print(isObject(v));
+      print(asString(objectGet(v, "nombre")));
+      print(asNumber(objectGet(v, "edad")));
+      print(asBool(objectGet(v, "activo")));
+      print(isNull(objectGet(v, "nada")));
+      print(isString(objectGet(v, "nombre")));
+      print(isNumber(objectGet(v, "edad")));
+      print(isBool(objectGet(v, "activo")));
+      print(isArray(objectGet(v, "tags")));
+      print(arrayLength(objectGet(v, "tags")));
+      print(asString(arrayGet(objectGet(v, "tags"), 1)));
+      print(objectKeys(v).join(","));
+    }
+    print(escape('a"b'));
+
+    const badText: string = "{" + "mal";
+    const bad = JSON.parse(badText);
+    print(bad.isOk());
+    if (!bad.isOk()) {
+      print(bad.error().name);
+    }
+
+    class Profile {
+      name: string;
+      scores: number[];
+      note?: string;
+      constructor(name: string, scores: number[], note?: string) {
+        this.name = name;
+        this.scores = scores;
+        this.note = note;
+      }
+    }
+    const typed = JSON.parse<Profile>('{"name":"Luis","scores":[10,20,30]}');
+    print(typed.isOk());
+    if (typed.isOk()) {
+      const u = typed.value();
+      print(u.name + ":" + String(u.scores.length) + ":" + String(u.scores[2]) + ":" + (u.note ?? "none"));
+      print(JSON.stringify(u));
+    }
+    const missingText: string = '{"name":' + '"Solo"}';
+    const missing = JSON.parse<Profile>(missingText);
+    print(missing.isOk());
+  `);
+  assert.equal(ran.status, 0, ran.errors);
+  assert.equal(
+    ran.output,
+    "true\ntrue\nAna\n30\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\n2\nb\nnombre,edad,activo,nada,tags\na\\\"b\nfalse\nSyntaxError\ntrue\nLuis:3:30:none\n{\"name\":\"Luis\",\"scores\":[10,20,30],\"note\":null}\nfalse\n",
+  );
+});
+
+test("wasm Fase 4: estatic:regexp y literales /re/flags (exec, test, replace, split, match, matchAll, search)", () => {
+  const ran = compileAndRun(`
+    import RegExp from "estatic:regexp";
+    const fecha = new RegExp("(\\\\d{4})-(\\\\d{2})-(\\\\d{2})");
+    const m = fecha.exec("hoy es 2024-01-15, fin");
+    if (m !== undefined) {
+      print(m[0] + "|" + m[1] + "|" + m[2] + "|" + m[3] + "|" + String(fecha.lastMatchIndex));
+    }
+    print(fecha.test("sin fecha"));
+    print(/^a+b$/i.test("AAAb"));
+    print(/x/.source + ":" + /x/gi.flags);
+
+    const g = /\\d+/g;
+    const r1 = g.exec("a1b22c333");
+    const r2 = g.exec("a1b22c333");
+    if (r1 !== undefined && r2 !== undefined) {
+      print(r1[0] + "," + r2[0] + "," + String(g.lastIndex));
+    }
+
+    print("a1b22c333".replace(/\\d+/g, "#"));
+    print("a1b22".replace(/\\d+/, "#"));
+    print("x-y".replace(/(\\w)-(\\w)/, "$2-$1"));
+    print("a, b;c ,d".split(/\\s*[,;]\\s*/).join("|"));
+    print("aaa".replaceAll(/a/g, "b"));
+
+    const todos = "a1b22c333".match(/\\d+/g);
+    const uno = "v12.3".match(/(\\d+)\\.(\\d+)/);
+    if (todos !== undefined && uno !== undefined) {
+      print(todos.join(",") + "|" + uno[1] + "." + uno[2]);
+    }
+    print("hola".match(/z/) === undefined);
+    print("buscar aqui".search(/aqu/));
+
+    let pairs: string[] = [];
+    for (const par of "k1=v1&k2=v2".matchAll(/(\\w+)=(\\w+)/g)) {
+      pairs.push(par[1] + ":" + par[2]);
+    }
+    print(pairs.join(","));
+  `);
+  assert.equal(ran.status, 0, ran.errors);
+  assert.equal(
+    ran.output,
+    "2024-01-15|2024|01|15|7\nfalse\ntrue\nx:gi\n1,22,5\na#b#c#\na#b22\ny-x\na|b|c|d\nbbb\n1,22,333|12.3\ntrue\n7\nk1:v1,k2:v2\n",
+  );
+});
+
+

@@ -33,10 +33,32 @@ export class WasmRuntime {
   impMathExp: number;
   impMathCbrt: number;
   impDateNow: number;
+  // Imports JSON y RegExp (Fase 4)
+  impJsonParse: number;
+  impJsonLastErr: number;
+  impJsonKind: number;
+  impJsonObjGet: number;
+  impJsonObjKeys: number;
+  impJsonArrGet: number;
+  impJsonArrLen: number;
+  impJsonAsStr: number;
+  impJsonAsNum: number;
+  impJsonAsBool: number;
+  impJsonStringify: number;
+  impJsonPretty: number;
+  impRegexpCheck: number;
+  impRegexpExec: number;
+  impRegexpReplace: number;
+  impRegexpSplit: number;
+  impRegexpMatch: number;
+  impRegexpMatchAll: number;
+  impRegexpSearch: number;
 
   // Globales internos
   globSp: number; // shadow stack pointer
   globHp: number; // heap bump pointer
+  globExcActive: number; // 1 si hay una excepción activa propagándose
+  globExcVal: number; // puntero i32 al objeto Error lanzado
 
   // Funciones auxiliares generadas en Wasm puro
   fnAlloc: number;
@@ -96,7 +118,14 @@ export class WasmRuntime {
     this.impMathAsin = -1; this.impMathAcos = -1; this.impMathAtan = -1; this.impMathAtan2 = -1;
     this.impMathLog = -1; this.impMathLog2 = -1; this.impMathLog10 = -1; this.impMathExp = -1; this.impMathCbrt = -1;
     this.impDateNow = -1;
+    this.impJsonParse = -1; this.impJsonLastErr = -1; this.impJsonKind = -1;
+    this.impJsonObjGet = -1; this.impJsonObjKeys = -1; this.impJsonArrGet = -1; this.impJsonArrLen = -1;
+    this.impJsonAsStr = -1; this.impJsonAsNum = -1; this.impJsonAsBool = -1;
+    this.impJsonStringify = -1; this.impJsonPretty = -1;
+    this.impRegexpCheck = -1; this.impRegexpExec = -1; this.impRegexpReplace = -1;
+    this.impRegexpSplit = -1; this.impRegexpMatch = -1; this.impRegexpMatchAll = -1; this.impRegexpSearch = -1;
     this.globSp = -1; this.globHp = -1;
+    this.globExcActive = -1; this.globExcVal = -1;
     this.fnAlloc = -1; this.fnMemcpy = -1; this.fnMemmove = -1;
     this.fnStrConcat = -1; this.fnStrEq = -1; this.fnStrSlice = -1;
     this.fnStrIndexOf = -1; this.fnStrIndexOfFrom = -1; this.fnStrLastIndexOf = -1; this.fnStrEndsWith = -1;
@@ -134,7 +163,12 @@ export class WasmRuntime {
 
   // Fase 1: registra los imports del host (debe llamarse ANTES de reservar cualquier función).
   registerImports(mod: ref<WasmModule>): void {
+    let pI32: number[] = [VAL_I32];
     let pI32x2: number[] = [VAL_I32, VAL_I32];
+    let pI32x3: number[] = [VAL_I32, VAL_I32, VAL_I32];
+    let pI32x4: number[] = [VAL_I32, VAL_I32, VAL_I32, VAL_I32];
+    let pI32x5: number[] = [VAL_I32, VAL_I32, VAL_I32, VAL_I32, VAL_I32];
+    let pI32F64I32: number[] = [VAL_I32, VAL_F64, VAL_I32];
     let pNone: number[] = [];
     let pF64I32: number[] = [VAL_F64, VAL_I32];
     let rI32: number[] = [VAL_I32];
@@ -163,6 +197,25 @@ export class WasmRuntime {
     this.impMathExp = mod.addImportFunc("env", "math_exp", pF64, rF64);
     this.impMathCbrt = mod.addImportFunc("env", "math_cbrt", pF64, rF64);
     this.impDateNow = mod.addImportFunc("env", "date_now", pNone, rF64);
+    this.impJsonParse = mod.addImportFunc("env", "json_parse", pI32, rI32);
+    this.impJsonLastErr = mod.addImportFunc("env", "json_last_err", pNone, rI32);
+    this.impJsonKind = mod.addImportFunc("env", "json_kind", pI32, rI32);
+    this.impJsonObjGet = mod.addImportFunc("env", "json_obj_get", pI32x2, rI32);
+    this.impJsonObjKeys = mod.addImportFunc("env", "json_obj_keys", pI32, rI32);
+    this.impJsonArrGet = mod.addImportFunc("env", "json_arr_get", pI32x2, rI32);
+    this.impJsonArrLen = mod.addImportFunc("env", "json_arr_len", pI32, rI32);
+    this.impJsonAsStr = mod.addImportFunc("env", "json_as_str", pI32, rI32);
+    this.impJsonAsNum = mod.addImportFunc("env", "json_as_num", pI32, rF64);
+    this.impJsonAsBool = mod.addImportFunc("env", "json_as_bool", pI32, rI32);
+    this.impJsonStringify = mod.addImportFunc("env", "json_stringify", pI32, rI32);
+    this.impJsonPretty = mod.addImportFunc("env", "json_pretty", pI32F64I32, rI32);
+    this.impRegexpCheck = mod.addImportFunc("env", "regexp_check", pI32x2, pNone);
+    this.impRegexpExec = mod.addImportFunc("env", "regexp_exec", pI32x4, rI32);
+    this.impRegexpReplace = mod.addImportFunc("env", "regexp_replace", pI32x5, rI32);
+    this.impRegexpSplit = mod.addImportFunc("env", "regexp_split", pI32x3, rI32);
+    this.impRegexpMatch = mod.addImportFunc("env", "regexp_match", pI32x3, rI32);
+    this.impRegexpMatchAll = mod.addImportFunc("env", "regexp_match_all", pI32x3, rI32);
+    this.impRegexpSearch = mod.addImportFunc("env", "regexp_search", pI32x3, rF64);
 
     // Internar strings básicos del runtime
     this.strEmptyPtr = this.internString("");
@@ -225,6 +278,8 @@ export class WasmRuntime {
 
     this.globSp = mod.addGlobalI32(true, 65536);
     this.globHp = mod.addGlobalI32(true, 65536);
+    this.globExcActive = mod.addGlobalI32(true, 0);
+    this.globExcVal = mod.addGlobalI32(true, 0);
 
     mod.addExport("memory", EXPORT_MEMORY, 0);
     mod.addExport("ets_alloc", EXPORT_FUNC, this.fnAlloc);
