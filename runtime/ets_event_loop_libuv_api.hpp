@@ -110,8 +110,10 @@ public:
     // sí mismo: si no queda nada más, el programa ha terminado, como en Node.
     void promiseWait(int change) noexcept { promiseWaits_ += change; }
     // Reanuda en esta vuelta del bucle, después del callback en curso. Solo desde su hilo.
-    // Los pasos de una promesa (resolve, .then): van todos antes del siguiente temporizador o E/S, como en JavaScript.
-    void resumeLater(std::coroutine_handle<> handle) { turns_.push_back(handle); }
+    // Los pasos de una promesa (resolve, .then) y queueMicrotask comparten la misma cola FIFO,
+    // que se vacía tras cada callback de libuv, como en JavaScript.
+    void resumeLater(std::coroutine_handle<> handle) { turns_.push_back(Turn{handle, {}}); }
+    void queueMicrotask(std::function<void()> callback) { turns_.push_back(Turn{{}, std::move(callback)}); }
     // Trabajo en otro hilo que acabará con post().
     void externalJob(int change) noexcept { externalJobs_.fetch_add(change); }
     bool stalled();
@@ -128,6 +130,7 @@ public:
 private:
     struct TimerEntry;
     struct PollState;
+    struct Turn { std::coroutine_handle<> handle{}; std::function<void()> callback; };
     struct PollEntry {
         int fd = -1;
         short events = 0;
@@ -194,7 +197,7 @@ private:
     std::mutex postedMutex_;
     std::vector<std::coroutine_handle<>> posted_;
     std::vector<std::coroutine_handle<>> ready_;
-    std::deque<std::coroutine_handle<>> turns_;
+    std::deque<Turn> turns_;
     bool drainTurns();
     std::vector<std::coroutine_handle<>> detached_to_reap_;
     // V26: stop() solicita al run() terminar.

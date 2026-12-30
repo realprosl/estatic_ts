@@ -5,8 +5,6 @@ Se ejecutan desde la raíz del repositorio.
 | Script | Qué hace |
 |---|---|
 | `build-runtime-deps.sh` | Descarga y compila las dependencias nativas en las versiones de `runtime-deps.versions` |
-| `build-runtime.sh` | Precompila el runtime a `.o` |
-| `build-libuv.sh`, `build-boringssl.sh`, `build-curl.sh` | Compilan cada librería desde `third_party/` |
 | `build-tree-sitter.sh`, `regenerate-tree-sitter.sh` | Gramática Tree-sitter |
 | `build-ast-dump.sh` | Herramienta para inspeccionar el AST |
 | `postinstall.sh` | Se ejecuta tras `npm install` |

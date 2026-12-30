@@ -413,6 +413,29 @@ fi
 
 etsc_done "Publicado en $prefix"
 
+# --- Limpieza de versiones antiguas (#28) ------------------------------------
+# Conserva las dos últimas versiones en <prefix>/lib/estc/releases (la actual y
+# la inmediatamente anterior) para evitar acumular cientos de MB tras `etsc update`.
+prune_old_releases() {
+  local releases_dir="$library/releases"
+  [ -d "$releases_dir" ] || return 0
+  local current_base=""
+  [ -L "$current" ] && current_base="$(basename "$(readlink "$current")")"
+  local kept=0
+  while IFS= read -r name; do
+    [ -n "$name" ] || continue
+    if [ "$name" = "$current_base" ]; then
+      kept=$((kept + 1))
+      continue
+    fi
+    if [ "$kept" -lt 2 ]; then
+      kept=$((kept + 1))
+      continue
+    fi
+    rm -rf "${releases_dir:?}/${name:?}"
+  done < <(ls -1t "$releases_dir" 2>/dev/null || true)
+}
+
 # --- Runtime precompilado ----------------------------------------------------
 # Los .cpp del runtime se compilan una vez aqui y quedan dentro de la
 # distribucion (<release>/build/objects), de solo lectura y comunes a todos los
@@ -421,9 +444,9 @@ etsc_done "Publicado en $prefix"
 # llevan los flags por defecto de estatic.config.json.
 probe="$work/probe"
 # Todo el calentamiento va en una funcion para pasarlo por etsc_spin (la etiqueta
-# [install] se anima mientras compila). Devuelve 1 solo si ni el programa base
-# compila; una libreria suelta que falle solo avisa. El recuento queda en un fichero
-# porque la funcion corre en un subproceso.
+# [install] se anima mientras compila). Con las dependencias propias, cualquier
+# libreria que no precompile hace fallar la instalacion; con --system-deps solo
+# avisa. El recuento queda en un fichero porque la funcion corre en un subproceso.
 warm_runtime() {
   mkdir -p "$release/build/objects"
   if ESTC_ROOT="$current" "$destination" init "$probe" >"$work/warm.log" 2>&1; then
@@ -443,16 +466,21 @@ EOF
   fi
   # Librerias estatic: precompiladas (#377): cada modulo es una unidad propia
   # (su cabecera solo depende de el), asi que su objeto sirve a cualquier
-  # proyecto con los flags por defecto. Un programa minimo por libreria: si
-  # una no compila (p. ej., falta OpenSSL o curl), las demas quedan listas.
+  # proyecto con los flags por defecto.
   libraries_ok=0
-  while IFS='|' read -r library source; do
-    [ -n "$library" ] || continue
+  libraries_failed=0
+  while IFS='|' read -r library_name source; do
+    [ -n "$library_name" ] || continue
     printf '%s\n' "$source" > "$probe/src/main.ts"
     if (cd "$probe" && ESTC_ROOT="$current" ESTC_OBJECT_CACHE="$release/build/objects" "$destination" build --no-progress) >>"$work/warm.log" 2>&1; then
       libraries_ok=$((libraries_ok + 1))
     else
-      etsc_warn "estatic:$library no se precompiló (se compilará al primer uso)"
+      libraries_failed=$((libraries_failed + 1))
+      if [ "$system_deps" -eq 0 ]; then
+        etsc_error "estatic:$library_name no se precompiló"
+      else
+        etsc_warn "estatic:$library_name no se precompiló (se compilará al primer uso)"
+      fi
     fi
   done <<'LIBRARIES'
 fs|import { existsSync } from "estatic:fs"; print(existsSync("/"));
@@ -470,6 +498,9 @@ terminal|import { isTTY } from "estatic:terminal"; print(isTTY());
 number|import { toFixed } from "estatic:number"; print(toFixed(1.5, 1));
 math|import { PI } from "estatic:math"; print(PI);
 LIBRARIES
+  if [ "$system_deps" -eq 0 ] && [ "$libraries_failed" -gt 0 ]; then
+    return 1
+  fi
   # Cabeceras precompiladas del runtime (#450): son dos y fijas (con y sin
   # asincronia), asi que valen para cualquier proyecto con los flags por defecto.
   rm -rf "$release/build/pch"
@@ -489,8 +520,11 @@ LIBRARIES
 if etsc_spin "Preparando el runtime · libuv, red, HTTP y regex" warm_runtime; then
   etsc_info "Runtime precompilado: $(find "$release/build/objects" -name '*.o' | wc -l | tr -d ' ') objetos, $(cat "$work/libraries.ok") librerías estatic:"
 else
-  etsc_warn "no se pudo precompilar el runtime; el compilador lo hará al primer uso"
   sed 's/^/    /' "$work/warm.log" >&2 || true
+  if [ "$system_deps" -eq 0 ]; then
+    fail "no se pudo precompilar el runtime con las dependencias incluidas; revisa el registro anterior"
+  fi
+  etsc_warn "no se pudo precompilar el runtime; el compilador lo hará al primer uso"
 fi
 
 # --- Bindings de la distribucion (#215) ----------------------------------------
@@ -507,6 +541,8 @@ if [ -d "$current/runtime/bindings" ]; then
     sed 's/^/    /' "$work/bindings.log" >&2 || true
   fi
 fi
+
+prune_old_releases
 
 etsc_ok "Instalado: $destination"
 etsc_info "Prueba: etsc init proyecto · cd proyecto · etsc build · etsc run"

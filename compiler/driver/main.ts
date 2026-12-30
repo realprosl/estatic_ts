@@ -118,6 +118,7 @@ function envDepsMatch(path:string):boolean{
 let maxErrorsLimit:number=15;
 let fixMode:boolean=false;
 let fixDryRun:boolean=false;
+let fixUnsafe:boolean=false;
 function parseNonNegInt(text:string):number{
  if(text=="")return -1;
  let v:number=0;
@@ -128,7 +129,7 @@ function parseNonNegInt(text:string):number{
  }
  return v;
 }
-function applyAutoFixes(ir:constRef<IrProject>,dryRun:boolean):number{
+function applyAutoFixes(ir:constRef<IrProject>,dryRun:boolean,includeUnsafe:boolean):number{
  let filesList:string[]=[];
  let fixFiles:string[]=[];
  let fixStarts:number[]=[];
@@ -137,14 +138,16 @@ function applyAutoFixes(ir:constRef<IrProject>,dryRun:boolean):number{
  let fixMsgs:string[]=[];
  for(const d of ir.diagnostics){
   const sugs:FixSuggestion[]=extractFixSuggestions(d.code,d.message);
-  if(sugs.length>0){
-   const fPath:string=sugs[0].file;
+  let chosen:number=-1;
+  for(let idx:number=0;idx<sugs.length;idx=idx+1){if(sugs[idx].safe||includeUnsafe){chosen=idx;break;}}
+  if(chosen>=0){
+   const fPath:string=sugs[chosen].file;
    if(fPath!=""&&exists(fPath)){
     fixFiles.push(fPath);
-    fixStarts.push(sugs[0].start);
-    fixEnds.push(sugs[0].end);
-    fixReps.push(sugs[0].replacement);
-    fixMsgs.push(sugs[0].message);
+    fixStarts.push(sugs[chosen].start);
+    fixEnds.push(sugs[chosen].end);
+    fixReps.push(sugs[chosen].replacement);
+    fixMsgs.push(sugs[chosen].message);
     if(!filesList.includes(fPath))filesList.push(fPath);
    }
   }
@@ -231,11 +234,6 @@ function sourceIr(entry:string,options:LoaderOptions,verbose:boolean,needIr:bool
  if(jsonDiagnostics){progressFinish(ir.success&&ir.diagnostics.length==0);printJsonDiagnostics(ir);exitProcess(0);}
  if(!ir.success||ir.diagnostics.length>0){
   progressFinish(false);
-  if(fixMode){
-   const fixed:number=applyAutoFixes(ir,fixDryRun);
-   if(fixed>0){exitProcess(0);}
-   printError("etsc --fix: no hay arreglos automáticos disponibles para estos errores.");
-  }
   let seenKeys:string[]=[];
   let uniqueIdx:number[]=[];
   let fixableCount:number=0;
@@ -244,7 +242,20 @@ function sourceIr(entry:string,options:LoaderOptions,verbose:boolean,needIr:bool
    if(seenKeys.includes(key))continue;
    seenKeys.push(key);
    uniqueIdx.push(idx);
-   if(extractFixSuggestions(ir.diagnostics[idx].code,ir.diagnostics[idx].message).length>0)fixableCount=fixableCount+1;
+   const sugs:FixSuggestion[]=extractFixSuggestions(ir.diagnostics[idx].code,ir.diagnostics[idx].message);
+   let hasSafe:boolean=false;
+   for(const s of sugs)if(s.safe){hasSafe=true;break;}
+   if(hasSafe)fixableCount=fixableCount+1;
+  }
+  if(fixMode){
+   const fixed:number=applyAutoFixes(ir,fixDryRun,fixUnsafe);
+   if(fixed>0){
+    if(fixDryRun||fixed>=uniqueIdx.length){exitProcess(0);}
+    let reLoader=new ModuleLoader(options);const reProject=analyzeProject(reLoader.load(entry),false);
+    const remain=reProject.graph.diagnostics.length+reProject.binding.diagnostics.length+reProject.checked.diagnostics.length;
+    exitProcess(remain>0?1:0);
+   }
+   printError(fixUnsafe?"etsc --fix: no hay arreglos automáticos disponibles para estos errores.":"etsc --fix: no hay arreglos automáticos seguros disponibles para estos errores (usa --fix --unsafe para renombrados sugeridos).");
   }
   const limit:number=(maxErrorsLimit>0&&uniqueIdx.length>maxErrorsLimit)?maxErrorsLimit:uniqueIdx.length;
   for(let k:number=0;k<limit;k=k+1){
@@ -318,27 +329,72 @@ const precompiledRuntimeFlag:string="-DETS_RUNTIME_PRECOMPILED";
 // necesitan <uv.h>; las de TLS, OpenSSL, y las de curl, libcurl. Las dependencias
 // se toman de <raiz>/build/libs/<nombre> (las compila install.sh, #485) y, si no
 // estan (un checkout de desarrollo), de las del sistema.
-function precompiledRuntimeSources(result:constRef<IrCppResult>):string[]{
+class HeaderBackends{libuv:boolean;curl:boolean;tls:boolean;openssl:boolean;zlib:boolean;httplib:boolean;drogon:boolean;regex:boolean;constructor(){this.libuv=false;this.curl=false;this.tls=false;this.openssl=false;this.zlib=false;this.httplib=false;this.drogon=false;this.regex=false;}}
+function headerBackends(result:constRef<IrCppResult>,root:string):HeaderBackends{
+ let out=new HeaderBackends();
+ out.libuv=result.runtimeBackends.libuv;out.curl=result.runtimeBackends.curl;out.tls=result.runtimeBackends.tls;
+ let queue:string[]=[];let seen:string[]=[];
+ for(const h of result.headers)if(!seen.includes(h)){seen.push(h);queue.push(h);}
+ for(let at:number=0;at<queue.length;at=at+1){
+  const h=queue[at];
+  if(h=="runtime/ets_http_httplib.hpp")out.httplib=true;
+  if(h=="runtime/ets_http_drogon.hpp"){out.drogon=true;out.openssl=true;out.zlib=true;}
+  if(h=="runtime/ets_regex.hpp")out.regex=true;
+  if(h=="runtime/ets_tls.hpp"){out.tls=true;out.openssl=true;}
+  if(h=="runtime/ets_http_curl_client.hpp"||h=="runtime/ets_http_curl_async.hpp"||h=="runtime/ets_http_curl_detail.hpp"){out.curl=true;out.libuv=true;}
+  if(h=="runtime/ets_event_loop_libuv.hpp"||h=="runtime/ets_event_loop_libuv_api.hpp"||h=="runtime/ets_file.hpp"||h=="runtime/ets_child_process.hpp"||h=="runtime/ets_async.hpp"||h=="runtime/ets_net.hpp"||h=="runtime/ets_timer.hpp"||h=="runtime/ets_dns.hpp"||h=="runtime/ets_fs_watcher.hpp"||h=="runtime/ets_worker.hpp")out.libuv=true;
+  if(h=="runtime/lib/node/crypto.hpp")out.openssl=true;
+  if(h=="runtime/lib/node/zlib.hpp")out.zlib=true;
+  if(!h.startsWith("runtime/")||h.startsWith("runtime/external/"))continue;
+  const full=root+"/"+h;if(!exists(full))continue;
+  const dir=parent(h);
+  for(const raw of readText(full).split("\n")){
+   const line=raw.trim();if(!line.startsWith("#include"))continue;
+   const rest=line.slice(8,line.length).trim();
+   if(rest.startsWith("<")){
+    const close=rest.indexOf(">",1);if(close<0)continue;
+    const inc=rest.slice(1,close);
+    if(inc=="uv.h")out.libuv=true;
+    else if(inc.startsWith("curl/"))out.curl=true;
+    else if(inc.startsWith("openssl/"))out.openssl=true;
+    else if(inc=="zlib.h")out.zlib=true;
+   }else if(rest.startsWith("\"")){
+    const close=rest.indexOf("\"",1);if(close<0)continue;
+    const inc=rest.slice(1,close);
+    let resolved=inc;
+    if(!inc.startsWith("runtime/")&&dir!="."&&dir!="")resolved=normalizePath(dir+"/"+inc);
+    if(resolved.startsWith("./"))resolved=resolved.slice(2,resolved.length);
+    if(!seen.includes(resolved)){seen.push(resolved);queue.push(resolved);}
+   }
+  }
+ }
+ if(out.tls||out.curl||out.drogon)out.openssl=true;
+ if(out.curl||out.drogon)out.zlib=true;
+ return out;
+}
+function precompiledRuntimeSources(backends:constRef<HeaderBackends>):string[]{
  let sources:string[]=["ets_core.cpp","ets_io.cpp","ets_runtime.cpp","ets_net_sync.cpp","ets_process.cpp","ets_terminal.cpp"];
- if(result.runtimeBackends.libuv){const uv:string[]=["ets_file_sync.cpp","ets_file_async.cpp","ets_net.cpp","ets_net_async.cpp","ets_timer.cpp"];for(const source of uv)sources.push(source);}
- if(result.runtimeBackends.tls){sources.push("ets_tls.cpp");sources.push("ets_tls_async.cpp");}
- if(result.runtimeBackends.curl){sources.push("ets_http_curl_client.cpp");sources.push("ets_http_curl_async.cpp");sources.push("lib/fetch.cpp");}
+ if(backends.libuv){const uv:string[]=["ets_file_sync.cpp","ets_file_async.cpp","ets_net.cpp","ets_net_async.cpp","ets_timer.cpp"];for(const source of uv)sources.push(source);}
+ if(backends.tls){sources.push("ets_tls.cpp");sources.push("ets_tls_async.cpp");}
+ if(backends.curl){sources.push("ets_http_curl_client.cpp");sources.push("ets_http_curl_async.cpp");sources.push("lib/fetch.cpp");}
  return sources;
 }
 // archives (#215): los .a de las librerías, justo después de los objetos del programa.
 // precompiledRuntime (#377): con --release el runtime va header-only, para que
 // el optimizador pueda hacer inline de todo; al desarrollar se usa el .a.
 function cppPlan(result:constRef<IrCppResult>,root:string,cxx:string,flags:string[],archives:string[],precompiledRuntime:boolean):CppPlan{
+ const backends=headerBackends(result,root);
  let plan=new CppPlan();for(const archive of archives)plan.libraries.push(archive);const throwing:boolean=result.capabilities.includes("exceptions");let base:string[]=[cxx,"-std=c++20","-O0","-pipe","-pthread",throwing?"-fexceptions":"-fno-exceptions","-I"+root];if(throwing)base.push("-DETS_EXCEPTIONS");for(const flag of base)plan.flags.push(flag);if(precompiledRuntime)plan.flags.push(precompiledRuntimeFlag);for(const flag of flags)if(!throwing||flag!="-fno-exceptions")plan.flags.push(flag);
- const noFlags:string[]=[];if(precompiledRuntime)for(const source of precompiledRuntimeSources(result)){plan.sources.push(root+"/runtime/"+source);plan.sourceFlags.push(noFlags);plan.archived.push(true);}
- if(result.runtimeBackends.libuv){const uv=root+"/build/libs/libuv";const none:string[]=[];if(exists(uv+"/include/uv.h"))plan.flags.push("-I"+uv+"/include");plan.sources.push(root+"/runtime/runtime_ets_libuv.cpp");plan.sourceFlags.push(none);plan.archived.push(false);plan.sources.push(root+"/runtime/runtime_ets_net_libuv.cpp");plan.sourceFlags.push(none);plan.archived.push(false);plan.libraries.push(exists(uv+"/lib/libuv.a")?uv+"/lib/libuv.a":"-luv");plan.libraries.push("-ldl");plan.libraries.push("-lrt");}
- if(result.headers.includes("runtime/ets_http_httplib.hpp")){plan.programFlags.push("-DCPPHTTPLIB_NO_EXCEPTIONS");plan.sources.push(root+"/runtime/external/httplib/httplib.cc");plan.sourceFlags.push(["-DCPPHTTPLIB_NO_EXCEPTIONS"]);plan.archived.push(false);}
- if(result.headers.includes("runtime/ets_regex.hpp")){plan.sources.push(root+"/runtime/ets_regex_compile.cpp");plan.sourceFlags.push(["-fexceptions"]);plan.archived.push(false);plan.programFlags.push("-fexceptions");}
- if(result.runtimeBackends.curl||result.headers.includes("runtime/ets_http_drogon.hpp")){const zlib:string=root+"/build/libs/zlib";if(exists(zlib+"/include/zlib.h")&&exists(zlib+"/lib/libz.a")){plan.flags.push("-I"+zlib+"/include");plan.libraries.push("-L"+zlib+"/lib");}const uuid:string=root+"/build/libs/uuid";if(exists(uuid+"/lib/libuuid.a"))plan.libraries.push("-L"+uuid+"/lib");}
+ const noFlags:string[]=[];if(precompiledRuntime)for(const source of precompiledRuntimeSources(backends)){plan.sources.push(root+"/runtime/"+source);plan.sourceFlags.push(noFlags);plan.archived.push(true);}
+ if(backends.libuv){const uv=root+"/build/libs/libuv";const none:string[]=[];if(exists(uv+"/include/uv.h"))plan.flags.push("-I"+uv+"/include");plan.sources.push(root+"/runtime/runtime_ets_libuv.cpp");plan.sourceFlags.push(none);plan.archived.push(false);plan.sources.push(root+"/runtime/runtime_ets_net_libuv.cpp");plan.sourceFlags.push(none);plan.archived.push(false);plan.libraries.push(exists(uv+"/lib/libuv.a")?uv+"/lib/libuv.a":"-luv");plan.libraries.push("-ldl");plan.libraries.push("-lrt");}
+ if(backends.httplib){plan.programFlags.push("-DCPPHTTPLIB_NO_EXCEPTIONS");plan.sources.push(root+"/runtime/external/httplib/httplib.cc");plan.sourceFlags.push(["-DCPPHTTPLIB_NO_EXCEPTIONS"]);plan.archived.push(false);}
+ if(backends.regex){plan.sources.push(root+"/runtime/ets_regex_compile.cpp");plan.sourceFlags.push(["-fexceptions"]);plan.archived.push(false);plan.programFlags.push("-fexceptions");}
+ if(backends.zlib){const zlib:string=root+"/build/libs/zlib";if(exists(zlib+"/include/zlib.h")&&exists(zlib+"/lib/libz.a")){plan.flags.push("-I"+zlib+"/include");plan.libraries.push("-L"+zlib+"/lib");}}
+ if(backends.curl||backends.drogon){const uuid:string=root+"/build/libs/uuid";if(exists(uuid+"/lib/libuuid.a"))plan.libraries.push("-L"+uuid+"/lib");}
  const sslPrefix:string=root+"/build/libs/openssl";
- if((result.runtimeBackends.tls||result.runtimeBackends.curl||result.headers.includes("runtime/ets_http_drogon.hpp")||result.headers.includes("runtime/lib/node/crypto.hpp"))&&exists(sslPrefix+"/include/openssl/ssl.h")&&exists(sslPrefix+"/lib/libssl.a")){plan.flags.push("-I"+sslPrefix+"/include");plan.libraries.push("-L"+sslPrefix+"/lib");}
- if(result.headers.includes("runtime/ets_http_drogon.hpp")){plan.programFlags.push("-fexceptions");plan.flags.push("-I/usr/include/jsoncpp");const drogon=root+"/build/libs/drogon";if(exists(drogon+"/include/drogon/drogon.h"))plan.flags.push("-I"+drogon+"/include");if(exists(drogon+"/lib/libdrogon.a"))plan.libraries.push("-L"+drogon+"/lib");const dependencies:string[]=["-ldrogon","-ltrantor","-ljsoncpp","-luuid","-lz","-lssl","-lcrypto","-lresolv","-ldl"];for(const dependency of dependencies)plan.libraries.push(dependency);}
- if(result.runtimeBackends.tls){plan.libraries.push("-lssl");plan.libraries.push("-lcrypto");}if(result.runtimeBackends.curl){const curl:string=root+"/build/libs/curl";if(exists(curl+"/include/curl/curl.h")&&exists(curl+"/lib/libcurl.a")){plan.flags.push("-I"+curl+"/include");plan.libraries.push(curl+"/lib/libcurl.a");const curlDependencies:string[]=["-lssl","-lcrypto","-lz","-ldl","-lpthread"];for(const dependency of curlDependencies)plan.libraries.push(dependency);}else plan.libraries.push("-lcurl");}
+ if(backends.openssl&&exists(sslPrefix+"/include/openssl/ssl.h")&&exists(sslPrefix+"/lib/libssl.a")){plan.flags.push("-I"+sslPrefix+"/include");plan.libraries.push("-L"+sslPrefix+"/lib");}
+ if(backends.drogon){plan.programFlags.push("-fexceptions");plan.flags.push("-I/usr/include/jsoncpp");const drogon=root+"/build/libs/drogon";if(exists(drogon+"/include/drogon/drogon.h"))plan.flags.push("-I"+drogon+"/include");if(exists(drogon+"/lib/libdrogon.a"))plan.libraries.push("-L"+drogon+"/lib");const dependencies:string[]=["-ldrogon","-ltrantor","-ljsoncpp","-luuid","-lz","-lssl","-lcrypto","-lresolv","-ldl"];for(const dependency of dependencies)plan.libraries.push(dependency);}
+ if(backends.tls){plan.libraries.push("-lssl");plan.libraries.push("-lcrypto");}if(backends.curl){const curl:string=root+"/build/libs/curl";if(exists(curl+"/include/curl/curl.h")&&exists(curl+"/lib/libcurl.a")){plan.flags.push("-I"+curl+"/include");plan.libraries.push(curl+"/lib/libcurl.a");const curlDependencies:string[]=["-lssl","-lcrypto","-lz","-ldl","-lpthread"];for(const dependency of curlDependencies)plan.libraries.push(dependency);}else plan.libraries.push("-lcurl");}
  for(const link of result.links)if(!plan.libraries.includes(link))plan.libraries.push(link);
  return plan;
 }
@@ -378,10 +434,30 @@ function executeAll(commands:string[][]):number{
  }
  for(const status of statuses)if(status!=0)return status;return 0;
 }
-// Procesos de compilación en paralelo: ETSC_CXX_JOBS o el número de procesadores.
+// Procesos de compilación en paralelo: ETSC_CXX_JOBS o min(procesadores, RAM disponible / 3.5 GB).
+function availableMemoryKb():number{
+ if(!exists("/proc/meminfo"))return 0;
+ const info:string=readText("/proc/meminfo");let freeKb:number=0;
+ for(const line of info.split("\n")){
+  if(line.startsWith("MemAvailable:")||line.startsWith("MemFree:")){
+   const parts:string[]=line.split(" ");
+   for(let k:number=1;k<parts.length;k=k+1){
+    if(parts[k]=="")continue;
+    let digits:number=0;let ok:boolean=true;
+    for(let i:number=0;i<parts[k].length;i=i+1){const c:number=parts[k].charCodeAt(i);if(c<48||c>57){ok=false;break;}digits=digits*10+c-48;}
+    if(ok&&digits>0){if(line.startsWith("MemAvailable:"))return digits;freeKb=digits;}
+    break;
+   }
+  }
+ }
+ return freeKb;
+}
 function compileJobs():number{
  const text=environment("ETSC_CXX_JOBS");if(text!=""){const value=JSON.parseValue(text);if(jsonIsNumber(value)&&jsonAsNumber(value)>=1)return Math.floor(jsonAsNumber(value));}
- const cores=processors();return cores>=1?cores:1;
+ let jobs:number=processors();if(jobs<1)jobs=1;
+ const memKb:number=availableMemoryKb();
+ if(memKb>0){const byMem:number=Math.floor(memKb/3670016);const cap:number=byMem>=1?byMem:1;if(jobs>cap)jobs=cap;}
+ return jobs;
 }
 function fastLinkerFlag(links:constRef<string[]>):string{
  if(exists("/System/Library"))return "";
@@ -735,7 +811,7 @@ function main():void{
   configureProgress(initVerbose,true);progressStart(args[0]=="init"?"Creando proyecto":"Actualizando tipos");initialize(root,directory,args[0]=="update-types",sources,initNode);progressSummary();return;}
  let automaticRef:boolean=false;let build:boolean=false;let run:boolean=false;let check:boolean=false;let verbose:boolean=false;let animate:boolean=true;let entry:string="";let libraryOverride:string="";let output:string="";let binary:string="";let fromIr:string="";let emitIr:string="";let emitInterface:boolean=false;let release:boolean=false;let unchecked:boolean=false;let unity:boolean=false;let tree:boolean=false;let explainPerf:boolean=false;let shared:boolean=false;let configPath:string="";let cxx:string="";let options=new LoaderOptions();let flags:string[]=[];let links:string[]=[];let libraryRoots:string[]=[];let programArgs:string[]=[];
  let at:number=0;if(args.length>0&&(args[0]=="build"||args[0]=="run")){build=true;run=args[0]=="run";at=1;}
- for(;at<args.length;at=at+1){const arg=args[at];if(arg=="--"){for(let k:number=at+1;k<args.length;k=k+1)programArgs.push(args[k]);break;}if(arg=="--profile-analysis"){if(!configureAnalysisProfile())driverError(hostError());continue;}if(arg=="--dump-etsgen"){setEnvironment("ESTATIC_DUMP_ETSGEN","1");continue;}if(arg=="--fix"){fixMode=true;check=true;animate=false;continue;}if(arg=="--dry-run"){fixDryRun=true;continue;}if(arg=="--max-errors"){at=at+1;const parsedLim:number=at<args.length?parseNonNegInt(args[at]):-1;if(parsedLim<0)driverError("--max-errors requiere un entero >= 0",2);maxErrorsLimit=parsedLim;continue;}if(arg=="--jobs"){at=at+1;if(at>=args.length||!configureAnalysisJobs(args[at]))driverError("--jobs requiere un entero entre 1 y 32",2);continue;}if(arg=="--verbose"){verbose=true;continue;}if(arg=="--no-progress"){animate=false;continue;}if(arg=="--build"){build=true;continue;}if(arg=="--run"){run=true;build=true;continue;}if(arg=="--check"){check=true;continue;}if(arg=="--format"){at=at+1;if(at>=args.length||args[at]!="json")driverError("--format solo admite json",2);jsonDiagnostics=true;check=true;animate=false;continue;}if(arg=="--stdin-file"){at=at+1;if(at>=args.length)driverError("--stdin-file necesita la ruta del fichero",2);const normalized=normalizePath(args[at]);const existing=canonicalFile(normalized);const file=existing!=""?existing:normalized;const text=stdinText();setSourceOverride(file,text);setDiagnosticSource(file,text);continue;}if(arg=="--emit-interface"){emitInterface=true;continue;}if(arg=="--unity"){unity=true;continue;}if(arg=="--tree"){tree=true;continue;}if(arg=="--auto-ref"){automaticRef=true;continue;}if(arg=="--exceptions"){options.exceptions=true;continue;}if(arg=="--node"){enableNode(options);continue;}if(arg=="--ref-objects"){options.refObjects=true;continue;}if(arg=="--inheritance"){options.inheritance=true;continue;}if(arg=="--any"){options.anyValues=true;continue;}if(arg=="--unknown"){options.unknownValues=true;continue;}if(arg=="--node-imports"){options.nodeImports=true;continue;}if(arg=="--infer-returns"){options.inferReturns=true;continue;}if(arg=="--explain-perf"){explainPerf=true;check=true;continue;}if(arg=="--shared"){shared=true;flags.push("-fPIC");links.push("-shared");continue;}if(arg=="--unchecked"){unchecked=true;flags.push("-DETS_UNCHECKED");continue;}if(arg=="--release"){release=true;continue;}
+ for(;at<args.length;at=at+1){const arg=args[at];if(arg=="--"){for(let k:number=at+1;k<args.length;k=k+1)programArgs.push(args[k]);break;}if(arg=="--profile-analysis"){if(!configureAnalysisProfile())driverError(hostError());continue;}if(arg=="--dump-etsgen"){setEnvironment("ESTATIC_DUMP_ETSGEN","1");continue;}if(arg=="--fix"){fixMode=true;check=true;animate=false;continue;}if(arg=="--dry-run"){fixDryRun=true;continue;}if(arg=="--unsafe"){fixUnsafe=true;continue;}if(arg=="--max-errors"){at=at+1;const parsedLim:number=at<args.length?parseNonNegInt(args[at]):-1;if(parsedLim<0)driverError("--max-errors requiere un entero >= 0",2);maxErrorsLimit=parsedLim;continue;}if(arg=="--jobs"){at=at+1;if(at>=args.length||!configureAnalysisJobs(args[at]))driverError("--jobs requiere un entero entre 1 y 32",2);continue;}if(arg=="--verbose"){verbose=true;continue;}if(arg=="--no-progress"){animate=false;continue;}if(arg=="--build"){build=true;continue;}if(arg=="--run"){run=true;build=true;continue;}if(arg=="--check"){check=true;continue;}if(arg=="--format"){at=at+1;if(at>=args.length||args[at]!="json")driverError("--format solo admite json",2);jsonDiagnostics=true;check=true;animate=false;continue;}if(arg=="--stdin-file"){at=at+1;if(at>=args.length)driverError("--stdin-file necesita la ruta del fichero",2);const normalized=normalizePath(args[at]);const existing=canonicalFile(normalized);const file=existing!=""?existing:normalized;const text=stdinText();setSourceOverride(file,text);setDiagnosticSource(file,text);continue;}if(arg=="--emit-interface"){emitInterface=true;continue;}if(arg=="--unity"){unity=true;continue;}if(arg=="--tree"){tree=true;continue;}if(arg=="--auto-ref"){automaticRef=true;continue;}if(arg=="--exceptions"){options.exceptions=true;continue;}if(arg=="--node"){enableNode(options);continue;}if(arg=="--ref-objects"){options.refObjects=true;continue;}if(arg=="--inheritance"){options.inheritance=true;continue;}if(arg=="--any"){options.anyValues=true;continue;}if(arg=="--unknown"){options.unknownValues=true;continue;}if(arg=="--node-imports"){options.nodeImports=true;continue;}if(arg=="--infer-returns"){options.inferReturns=true;continue;}if(arg=="--explain-perf"){explainPerf=true;check=true;continue;}if(arg=="--shared"){shared=true;flags.push("-fPIC");links.push("-shared");continue;}if(arg=="--unchecked"){unchecked=true;flags.push("-DETS_UNCHECKED");continue;}if(arg=="--release"){release=true;continue;}
  if(["-o","--binary","--from-ir","--emit-ir","--config","--cxx","--root","--cache","--alias","--cxx-flag","--link-flag","--library","--watch-list"].includes(arg)){at+=1;if(at>=args.length)driverError("Falta un valor para "+arg,2);const value=args[at];if(value.startsWith("-")&&arg!="--cxx-flag"&&arg!="--link-flag")driverError("Falta un valor para "+arg,2);if(arg=="-o")output=value;else if(arg=="--binary")binary=value;else if(arg=="--from-ir")fromIr=value;else if(arg=="--emit-ir")emitIr=value;else if(arg=="--config")configPath=value;else if(arg=="--cxx")cxx=value;else if(arg=="--cache")options.cacheDirectory=value;else if(arg=="--library")libraryOverride=value;else if(arg=="--watch-list")watchList=normalizePath(value);else if(arg=="--root")options.roots.push(normalizePath(value));else if(arg=="--cxx-flag")flags.push(value);else if(arg=="--link-flag")links.push(value);else if(arg=="--alias"){at+=1;if(at>=args.length)driverError("Falta la ruta del alias",2);options.aliases.push(new PathAlias(value,args[at]));}continue;}
  if(arg.startsWith("-")||entry!="")driverError("Argumento inesperado: "+arg,2);entry=arg;}
  if(entry!=""&&fromIr!="")driverError("Usa una fuente o --from-ir",2);if(emitInterface&&(fromIr!=""||build||run||check||emitIr!=""||output!=""||binary!=""))driverError("--emit-interface solo admite un módulo fuente y opciones de resolución (--config, --root, --alias, --cache)",2);if(check&&(build||run||output!=""||binary!=""))driverError("--check no admite generación o ejecución",2);if(programArgs.length>0&&!run)driverError("Los argumentos del programa requieren run",2);

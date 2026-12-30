@@ -104,6 +104,24 @@ flags+=(--cxx-flag -DESTATIC_FRONTEND_ID_EXTERN --link-flag "$build_dir/frontend
 # Con --one-step van juntos (un compilador posterior a #344 ocupa 1 o 2 GB).
 default_jobs="$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 1)"
 if (( default_jobs > 4 )); then default_jobs=4; fi
+# Limitar también por memoria disponible: cada unidad C++ del compilador puede
+# superar los 3-4 GB al compilarse con g++ (hallazgo #28).
+mem_avail_mb=0
+if [[ -r /proc/meminfo ]]; then
+  mem_avail_kb="$(awk '/^MemAvailable:/ { avail=$2 } /^MemFree:/ { free=$2 } END { if (avail) print avail; else if (free) print free }' /proc/meminfo 2>/dev/null || true)"
+  [[ -n $mem_avail_kb ]] && mem_avail_mb=$(( mem_avail_kb / 1024 ))
+elif command -v sysctl >/dev/null 2>&1; then
+  mem_bytes="$(sysctl -n hw.memsize 2>/dev/null || echo 0)"
+  [[ $mem_bytes -gt 0 ]] && mem_avail_mb=$(( mem_bytes / 1024 / 1024 ))
+fi
+if (( mem_avail_mb > 0 )); then
+  mem_jobs=$(( mem_avail_mb / 4096 ))
+  (( mem_jobs < 1 )) && mem_jobs=1
+  if (( default_jobs > mem_jobs )); then default_jobs=$mem_jobs; fi
+  if [[ -z ${ETSC_CXX_JOBS:-} ]]; then
+    export ETSC_CXX_JOBS="$default_jobs"
+  fi
+fi
 compiler_jobs="${ESTATIC_COMPILER_JOBS:-$default_jobs}"
 if ((one_step)); then
   etsc_spin "Analizar y construir el compilador" "$seed/etsc" "$root/compiler/driver/main.ts" \

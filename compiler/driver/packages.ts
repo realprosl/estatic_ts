@@ -63,9 +63,32 @@ export function nameFromUrl(url: string): string {
   return text.slice(start, text.length);
 }
 
+function checkedName(name: string, origin: string): string {
+  if (name == "" || name.startsWith(".") || name.startsWith("-")) packageError("Nombre de librería inválido '" + name + "' (" + origin + ")");
+  for (let k: number = 0; k < name.length; k = k + 1) {
+    const c: number = name.charCodeAt(k);
+    const ok: boolean = (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c == 46 || c == 95 || c == 45;
+    if (!ok) packageError("Nombre de librería inválido '" + name + "' (" + origin + "): solo se permiten letras, cifras, '.', '_' y '-'");
+  }
+  return name;
+}
+
+function checkedUrl(url: string): string {
+  if (url == "" || url.startsWith("-")) packageError("URL de repositorio inválida: '" + url + "'");
+  return url;
+}
+
+function checkedReference(reference: string): string {
+  if (reference == "" || reference.startsWith("-") || reference.startsWith("/") || reference.includes("..") || reference.includes("/") || reference.includes("\\")) {
+    packageError("Referencia de repositorio inválida: '" + reference + "'");
+  }
+  return reference;
+}
+
 function remoteRefs(url: string, kind: string, work: string): string[] {
+  checkedUrl(url);
   const file: string = work + "/refs-" + kind.slice(2, kind.length);
-  if (run(["git", "ls-remote", kind, url], file, file + ".err") != 0) packageError("No se puede leer el repositorio " + url + "\nayuda: comprueba la URL, tu conexión y que tengas acceso (git ls-remote " + url + ")");
+  if (run(["git", "ls-remote", kind, "--", url], file, file + ".err") != 0) packageError("No se puede leer el repositorio " + url + "\nayuda: comprueba la URL, tu conexión y que tengas acceso (git ls-remote " + url + ")");
   let names: string[] = []; const prefix: string = kind == "--tags" ? "refs/tags/" : "refs/heads/";
   for (const line of readText(file).split("\n")) { const at: number = line.indexOf(prefix, 0); if (at >= 0) { const name: string = line.slice(at + prefix.length, line.length); if (!name.endsWith("^{}") && !names.includes(name)) names.push(name); } }
   return names;
@@ -75,6 +98,7 @@ function tagLines(tags: string[]): string { let lines: string[] = []; for (const
 
 // Etiqueta v<versión> o <versión>, o una rama; sin versión, la última vX.Y.Z (o main/master si no hay etiquetas).
 export function resolveReference(url: string, version: string, work: string): string {
+  checkedUrl(url);
   const tags: string[] = remoteRefs(url, "--tags", work);
   if (version == "") {
     const versions: string[] = parseVersionTags(tagLines(tags));
@@ -101,23 +125,50 @@ function libraryName(directory: string, url: string): string {
   return nameFromUrl(url);
 }
 
+function verifyCommit(name: string, reference: string, url: string, actual: string, expected: string, cleanup: string = ""): void {
+  if (expected == "" || actual == expected) return;
+  if (cleanup != "") run(["rm", "-rf", cleanup]);
+  packageError("'" + name + "' " + reference + " ha cambiado: el proyecto fijó el commit " + expected + ", pero se obtuvo " + actual + "\nayuda: si el cambio es legítimo, reinstala explícitamente con: etsc install " + url + " " + reference);
+}
+
 // Descarga `reference` en <destino>/<nombre>@<reference>; si ya está, la reutiliza.
-export function download(url: string, reference: string, destination: string, wanted: string, work: string): Downloaded {
+export function download(url: string, reference: string, destination: string, wanted: string, work: string, expectedCommit: string = ""): Downloaded {
+  checkedUrl(url);
+  checkedReference(reference);
   if (wanted != "") {
+    checkedName(wanted, "estatic.config.json");
     const known: string = destination + "/" + wanted + "@" + reference;
-    if (exists(known + "/.estatic-commit")) return new Downloaded(wanted, known, readText(known + "/.estatic-commit").trim());
+    if (exists(known + "/.estatic-commit")) {
+      const existing: string = readText(known + "/.estatic-commit").trim();
+      verifyCommit(wanted, reference, url, existing, expectedCommit);
+      return new Downloaded(wanted, known, existing);
+    }
   }
   if (!directories(destination)) packageError("No se puede crear " + destination + ": " + hostError());
   const staging: string = destination + "/.descarga-" + numberToString(Math.floor(now()));
-  if (run(["git", "-c", "advice.detachedHead=false", "clone", "-q", "--depth", "1", "--branch", reference, url, staging], "", work + "/clone.err") != 0) {
+  if (run(["git", "-c", "advice.detachedHead=false", "clone", "-q", "--depth", "1", "--branch", reference, "--", url, staging], "", work + "/clone.err") != 0) {
     run(["rm", "-rf", staging]); packageError("No se pudo descargar " + url + " (" + reference + ")\n" + readText(work + "/clone.err").trim());
   }
   run(["git", "-C", staging, "rev-parse", "HEAD"], work + "/commit"); const commit: string = readText(work + "/commit").trim();
   run(["rm", "-rf", staging + "/.git"]);
   writeText(staging + "/.estatic-commit", commit + "\n");
-  const name: string = wanted != "" ? wanted : libraryName(staging, url);
+  const rawName: string = wanted != "" ? wanted : libraryName(staging, url);
+  // Validar el nombre antes de formar la ruta de destino (evita salir de destination).
+  if (rawName == "" || rawName.startsWith(".") || rawName.startsWith("-")) { run(["rm", "-rf", staging]); checkedName(rawName, url); }
+  for (let k: number = 0; k < rawName.length; k = k + 1) {
+    const c: number = rawName.charCodeAt(k);
+    const ok: boolean = (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c == 46 || c == 95 || c == 45;
+    if (!ok) { run(["rm", "-rf", staging]); checkedName(rawName, url); }
+  }
+  const name: string = rawName;
+  verifyCommit(name, reference, url, commit, expectedCommit, staging);
   const target: string = destination + "/" + name + "@" + reference;
-  if (exists(target + "/.estatic-commit")) { run(["rm", "-rf", staging]); return new Downloaded(name, target, readText(target + "/.estatic-commit").trim()); }
+  if (exists(target + "/.estatic-commit")) {
+    const existing: string = readText(target + "/.estatic-commit").trim();
+    run(["rm", "-rf", staging]);
+    verifyCommit(name, reference, url, existing, expectedCommit);
+    return new Downloaded(name, target, existing);
+  }
   if (exists(target)) run(["rm", "-rf", target]);
   if (!rename(staging, target)) { run(["rm", "-rf", staging]); packageError("No se pudo publicar " + target + ": " + hostError()); }
   return new Downloaded(name, target, commit);
@@ -243,13 +294,20 @@ export function installCommand(args: string[]): void {
     // Recuperar lo que falte (otra máquina, carpeta borrada, otro usuario).
     let fetched: number = 0;
     for (const name of objectKeys(dependencies)) {
+      checkedName(name, configFile);
       const info: JsonValue = jsonObjectGet(dependencies, name); const target: string = dependencyTarget(config, base, name);
-      if (target != "" && exists(target)) continue;
       const depUrl: string = resolvePackageUrl(jsonAsString(jsonObjectGet(info, "url"))); const reference: string = jsonAsString(jsonObjectGet(info, "version"));
+      const pinnedCommit: string = jsonAsString(jsonObjectGet(info, "commit"));
+      if (target != "" && exists(target)) {
+        if (pinnedCommit != "" && exists(target + "/.estatic-commit")) {
+          verifyCommit(name, reference, depUrl, readText(target + "/.estatic-commit").trim(), pinnedCommit);
+        }
+        continue;
+      }
       const isGlobal: boolean = jsonIsBool(jsonObjectGet(info, "global")) && jsonAsBool(jsonObjectGet(info, "global"));
       if (depUrl == "" || reference == "") packageError("La dependencia '" + name + "' no tiene url y version en " + configFile);
       print("Descargando " + name + " " + reference);
-      const got: Downloaded = download(depUrl, reference, isGlobal ? globalDependencies() : base + "/.build/deps", name, work);
+      const got: Downloaded = download(depUrl, reference, isGlobal ? globalDependencies() : base + "/.build/deps", name, work, pinnedCommit);
       const indirect: boolean = jsonIsBool(jsonObjectGet(info, "indirect")) && jsonAsBool(jsonObjectGet(info, "indirect"));
       recordDependency(configFile, name, depUrl, reference, got.commit, isGlobal, got.path, indirect); fetched = fetched + 1;
     }
@@ -258,7 +316,7 @@ export function installCommand(args: string[]): void {
     print(fetched == 0 ? "Todas las dependencias están descargadas" : "✓ " + numberToString(fetched) + " dependencia(s) descargada(s)");
     return;
   }
-  url = resolvePackageUrl(url);
+  url = checkedUrl(resolvePackageUrl(url));
   const reference: string = resolveReference(url, version, work);
   print("Descargando " + nameFromUrl(url) + " " + reference);
   const got: Downloaded = download(url, reference, globalFlag ? globalDependencies() : base + "/.build/deps", "", work);
@@ -278,8 +336,10 @@ function installIndirect(configFile: string, base: string, owner: string, librar
   if (!exists(library + "/estatic.config.json")) return;
   const wanted: JsonValue = jsonObjectGet(parseConfig(readText(library + "/estatic.config.json")), "dependencies");
   for (const name of objectKeys(wanted)) {
+    checkedName(name, owner);
     const info: JsonValue = jsonObjectGet(wanted, name);
-    const depUrl: string = resolvePackageUrl(jsonAsString(jsonObjectGet(info, "url"))); const version: string = jsonAsString(jsonObjectGet(info, "version"));
+    const depUrl: string = checkedUrl(resolvePackageUrl(jsonAsString(jsonObjectGet(info, "url")))); const version: string = jsonAsString(jsonObjectGet(info, "version"));
+    const pinnedCommit: string = jsonAsString(jsonObjectGet(info, "commit"));
     if (depUrl == "" || version == "") packageError("La dependencia '" + name + "' de " + owner + " no tiene url y version en su estatic.config.json");
     const current: JsonValue = jsonObjectGet(jsonObjectGet(parseConfig(readText(configFile)), "dependencies"), name);
     if (jsonIsObject(current)) {
@@ -293,7 +353,7 @@ function installIndirect(configFile: string, base: string, owner: string, librar
     }
     const reference: string = resolveReference(depUrl, version, work);
     print("Descargando " + name + " " + reference + " (dependencia de " + owner + ")");
-    const got: Downloaded = download(depUrl, reference, shared ? globalDependencies() : base + "/.build/deps", name, work);
+    const got: Downloaded = download(depUrl, reference, shared ? globalDependencies() : base + "/.build/deps", name, work, pinnedCommit);
     recordDependency(configFile, name, depUrl, reference, got.commit, shared, got.path, true);
     installIndirect(configFile, base, name, got.path, shared, work);
   }

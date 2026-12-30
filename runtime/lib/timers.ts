@@ -9,19 +9,14 @@
 @include("runtime/lib/timers.hpp")
 import { __startTimeout, __startInterval } from "./async";
 
-@cpp_native("ets_timers_lib::yieldMicrotask")
-function nativeYieldMicrotask(): Promise<void>;
+@cpp_native("ets_timers_lib::queueMicrotask")
+function nativeQueueMicrotask(callback: () => void): void;
 @cpp_native("ets_timers_lib::refTimer")
 function nativeRefTimer(timer: constRef<Timer>): void;
 @cpp_native("ets_timers_lib::unrefTimer")
 function nativeUnrefTimer(timer: constRef<Timer>): void;
 @cpp_native("ets_timers_lib::hasRefTimer")
 function nativeHasRefTimer(timer: constRef<Timer>): boolean;
-
-async function runMicrotaskAsync(callback: () => void): Promise<void> {
-  await nativeYieldMicrotask();
-  callback();
-}
 
 export class Timeout {
   readonly __timer: Timer;
@@ -92,7 +87,7 @@ export function clearImmediate(handle: Timer | undefined): void {
 }
 
 export function queueMicrotask(callback: () => void): void {
-  runMicrotaskAsync(callback);
+  nativeQueueMicrotask(callback);
 }
 
 export async function delay(ms: number = 0): Promise<void> {

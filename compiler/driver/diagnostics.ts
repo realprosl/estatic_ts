@@ -104,9 +104,9 @@ class RelatedSpan {
 }
 
 export class FixSuggestion {
-  file: string; start: number; end: number; replacement: string; message: string;
-  constructor(file: string, start: number, end: number, replacement: string, message: string) {
-    this.file = file; this.start = start; this.end = end; this.replacement = replacement; this.message = message;
+  file: string; start: number; end: number; replacement: string; message: string; safe: boolean;
+  constructor(file: string, start: number, end: number, replacement: string, message: string, safe: boolean = true) {
+    this.file = file; this.start = start; this.end = end; this.replacement = replacement; this.message = message; this.safe = safe;
   }
 }
 
@@ -165,27 +165,27 @@ function parseRelatedValue(raw: string): RelatedSpan {
   return new RelatedSpan(file, start, end, message);
 }
 
-function parseSuggestionValue(raw: string): FixSuggestion {
+function parseSuggestionValue(raw: string, safe: boolean = true): FixSuggestion {
   const c1: number = raw.indexOf(":", 0);
-  if (c1 < 0) return new FixSuggestion("", -1, -1, "", "");
+  if (c1 < 0) return new FixSuggestion("", -1, -1, "", "", safe);
   const c2: number = raw.indexOf(":", c1 + 1);
-  if (c2 < 0) return new FixSuggestion("", -1, -1, "", "");
+  if (c2 < 0) return new FixSuggestion("", -1, -1, "", "", safe);
   const c3: number = raw.indexOf(":", c2 + 1);
-  if (c3 < 0) return new FixSuggestion("", -1, -1, "", "");
+  if (c3 < 0) return new FixSuggestion("", -1, -1, "", "", safe);
   const start: number = parseDecimal(raw.slice(0, c1));
   const end: number = parseDecimal(raw.slice(c1 + 1, c2));
   const fileLen: number = parseDecimal(raw.slice(c2 + 1, c3));
   const afterFile: number = c3 + 1 + fileLen;
-  if (fileLen < 0 || afterFile > raw.length) return new FixSuggestion("", -1, -1, "", "");
+  if (fileLen < 0 || afterFile > raw.length) return new FixSuggestion("", -1, -1, "", "", safe);
   const file: string = raw.slice(c3 + 1, afterFile);
   const c4: number = raw.indexOf(":", afterFile);
-  if (c4 < 0) return new FixSuggestion("", -1, -1, "", "");
+  if (c4 < 0) return new FixSuggestion("", -1, -1, "", "", safe);
   const repLen: number = parseDecimal(raw.slice(afterFile, c4));
   const afterRep: number = c4 + 1 + repLen;
-  if (repLen < 0 || afterRep > raw.length) return new FixSuggestion("", -1, -1, "", "");
+  if (repLen < 0 || afterRep > raw.length) return new FixSuggestion("", -1, -1, "", "", safe);
   const replacement: string = raw.slice(c4 + 1, afterRep).split("\\n").join("\n");
   const message: string = raw.slice(afterRep, raw.length);
-  return new FixSuggestion(file, start, end, replacement, message);
+  return new FixSuggestion(file, start, end, replacement, message, safe);
 }
 
 function lineSpanAt(text: string, pos: number): LineSpan {
@@ -247,8 +247,8 @@ function resolveStructured(code: string, message: string): ResolvedDiagnostic {
       else if (name == "_relacion") {
         const parsed: RelatedSpan = parseRelatedValue(value);
         if (parsed.file != "" && parsed.start >= 0) related.push(parsed);
-      } else if (name == "_sugerencia") {
-        const parsedFix: FixSuggestion = parseSuggestionValue(value);
+      } else if (name == "_sugerencia" || name == "_sugerencia_dudosa") {
+        const parsedFix: FixSuggestion = parseSuggestionValue(value, name == "_sugerencia");
         if (parsedFix.file != "" && parsedFix.start >= 0) suggestions.push(parsedFix);
       } else {
         if (name == "esperado") expectedType = value;

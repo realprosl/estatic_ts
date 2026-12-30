@@ -158,24 +158,29 @@ test("diagnósticos v2: diff visual de tipos, sugerencias -/+ y auto-import con 
   assert.match(typeDiff.stderr, /esperado:\s+Promise<string>/);
   assert.match(typeDiff.stderr, /encontrado:\s+Promise<number>/);
 
-  // 2a. Typo de variable (binder): mostrar diff -/+ y arreglar con etsc --fix (--dry-run y real)
+  // 2a. Typo de variable (binder): mostrar diff -/+, --fix no renombra sin --unsafe, --fix --unsafe sí lo aplica
   const typoFile = write(`const contador: number = 1;\nprint(String(contado));\n`);
   const beforeTypo = spawnSync(etsc, [typoFile, "--check", "--no-progress"], {
     cwd: directory, encoding: "utf8", timeout: 60000, env: { ...process.env, ESTC_ROOT: root, NO_COLOR: "1" },
   });
   assert.equal(beforeTypo.status, 1);
   assert.match(beforeTypo.stderr, /cambia 'contado' por 'contador'/);
-  assert.match(beforeTypo.stderr, /etsc --fix/);
 
   const originalTypo = readFileSync(typoFile, "utf8");
-  const dry = spawnSync(etsc, [typoFile, "--fix", "--dry-run"], {
+  const safeFix = spawnSync(etsc, [typoFile, "--fix"], {
+    cwd: directory, encoding: "utf8", timeout: 60000, env: { ...process.env, ESTC_ROOT: root, NO_COLOR: "1" },
+  });
+  assert.equal(safeFix.status, 1);
+  assert.equal(readFileSync(typoFile, "utf8"), originalTypo);
+
+  const dry = spawnSync(etsc, [typoFile, "--fix", "--unsafe", "--dry-run"], {
     cwd: directory, encoding: "utf8", timeout: 60000, env: { ...process.env, ESTC_ROOT: root, NO_COLOR: "1" },
   });
   assert.equal(dry.status, 0, dry.stderr);
   assert.match(dry.stdout, /\[dry-run\]/);
   assert.equal(readFileSync(typoFile, "utf8"), originalTypo);
 
-  const appliedTypo = spawnSync(etsc, [typoFile, "--fix"], {
+  const appliedTypo = spawnSync(etsc, [typoFile, "--fix", "--unsafe"], {
     cwd: directory, encoding: "utf8", timeout: 60000, env: { ...process.env, ESTC_ROOT: root, NO_COLOR: "1" },
   });
   assert.equal(appliedTypo.status, 0, appliedTypo.stderr);

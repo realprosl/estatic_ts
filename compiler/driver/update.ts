@@ -6,7 +6,7 @@
 // y se ejecuta su install.sh con el mismo prefijo; install.sh publica en
 // lib/estc/releases/<id> y cambia `current` de golpe, así que si algo falla la
 // versión anterior sigue funcionando.
-import { environment, executable, exists, readText, writeText, remove, temporaryDirectory, launch, poll, pause, hostError, configureProgress, progressScope, progressStart, progressTick, progressFinish, progressLine, progressNote } from "../platform/index";
+import { environment, executable, exists, readText, writeText, remove, temporaryDirectory, launch, poll, pause, hostError, configureProgress, progressScope, progressStart, progressTick, progressFinish, progressLine, progressNote, canonicalFile } from "../platform/index";
 import { jsonObjectGet, jsonAsString, jsonIsObject } from "estatic:json";
 import { exitProcess } from "estatic:process/args";
 
@@ -75,13 +75,35 @@ function installedVersion(home: string): string {
   return version == "" ? "" : "v" + version;
 }
 
+function cleanOldReleases(prefix: string, home: string): void {
+  const releasesDir: string = prefix + "/lib/estc/releases";
+  if (!exists(releasesDir)) { progressLine("update", true, "No hay versiones antiguas que limpiar", true); return; }
+  const work: string = temporaryDirectory(); if (work == "") updateError(hostError());
+  if (run(["ls", "-1", releasesDir], work + "/list", work + "/err") != 0) { run(["rm", "-rf", work]); updateError("No se pudo listar " + releasesDir); }
+  const entries: string[] = readText(work + "/list").split("\n");
+  run(["rm", "-rf", work]);
+  const active: string = canonicalFile(home);
+  let removed: number = 0;
+  for (const raw of entries) {
+    const entry: string = raw.trim();
+    if (entry == "" || entry == "." || entry == "..") continue;
+    const full: string = releasesDir + "/" + entry;
+    if (canonicalFile(full) == active) continue;
+    if (run(["rm", "-rf", full]) != 0) updateError("Sin permisos para eliminar " + full + "\nayuda: sudo etsc update --clean");
+    removed = removed + 1;
+  }
+  if (removed == 0) progressLine("update", true, "No había versiones antiguas que eliminar", true);
+  else progressLine("update", true, "Eliminadas " + String(removed) + (removed == 1 ? " versión antigua" : " versiones antiguas"), true);
+}
+
 export function updateCommand(args: string[]): void {
-  let target: string = ""; let list: boolean = false; let dry: boolean = false; let installArgs: string[] = [];
+  let target: string = ""; let list: boolean = false; let dry: boolean = false; let clean: boolean = false; let installArgs: string[] = [];
   for (let k: number = 1; k < args.length; k = k + 1) {
     if (args[k] == "--") { for (let m: number = k + 1; m < args.length; m = m + 1) installArgs.push(args[m]); break; }
     if (args[k] == "--list") list = true;
     else if (args[k] == "--dry-run") dry = true;
-    else if (args[k].startsWith("-") || target != "") updateError("Uso: etsc update [versión] [--list | --dry-run] [-- opciones de install.sh]", 2);
+    else if (args[k] == "--clean") clean = true;
+    else if (args[k].startsWith("-") || target != "") updateError("Uso: etsc update [versión] [--list | --dry-run | --clean] [-- opciones de install.sh]", 2);
     else target = args[k];
   }
   if (target != "" && versionParts(target).length != 3) updateError("Versión no válida: '" + target + "' (formato X.Y.Z, p. ej. 1.77.0)", 2);
@@ -90,6 +112,7 @@ export function updateCommand(args: string[]): void {
   // La instalación es <prefix>/bin/etsc + <prefix>/lib/estc/current.
   const prefix: string = parentPath(parentPath(executable())); const home: string = prefix + "/lib/estc/current";
   if (!exists(home + "/runtime/ets_runtime.hpp")) updateError("etsc update solo funciona con un etsc instalado (<prefix>/bin/etsc y <prefix>/lib/estc/current)");
+  if (clean) { cleanOldReleases(prefix, home); return; }
   let repository: string = environment("ESTC_REPO"); if (repository == "") repository = defaultRepository;
   const installed: string = installedVersion(home);
   const work: string = temporaryDirectory(); if (work == "") updateError(hostError());

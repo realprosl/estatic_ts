@@ -1,6 +1,6 @@
 # Limitaciones del dialecto Estatic
 
-Comprobado con **etsc 1.251.0** (13 dic 2026). Estatic es un subconjunto estático
+Comprobado con **etsc 1.297.0** (30 dic 2026). Estatic es un subconjunto estático
 de TypeScript que compila a C++20; no pretende aceptar TypeScript arbitrario.
 
 ---
@@ -114,13 +114,19 @@ implementación: se mantienen aunque el resto de TypeScript se incorpore.
 - `new Promise(async (resolve) => …)`, y `resolve(otraPromesa)`: espera antes su valor.
 - `import()` solo con la ruta escrita como un texto; el módulo se incluye al
   compilar y el objeto no trae sus clases ni sus funciones genéricas.
+- Imports circulares entre módulos, `http.request`, `for…in` e `in` sobre objetos, y cumplir
+  un campo de interfaz con un `get`.
+- `.bind`, `await` de un valor que no es promesa, `const enum`, acceso inverso `E[5]` en enums
+  numéricos y el operador coma.
+- `Object.groupBy`, `copyWithin`, `Set.union`, el tipo `RegExpExecArray`, `String.raw` en
+  plantillas etiquetadas y `toString(16)` de `bigint`.
 - Nombres globales `globalThis`, `eval`.
 
 ### Comportamiento distinto de TypeScript
 
 - `console.log` de un objeto escribe sus campos en el orden del tipo, no en el que se escribieron. Una
   variable de un tipo interfaz sin métodos solo tiene los campos de la interfaz: es lo que se imprime. Un `Error`
-  sale como `[Error: mensaje]`, sin la pila.
+  sale como `[Error: mensaje]`, sin la pila. `console.log("%s", "a")` no formatea especificadores tipo `printf`.
 - `{ ...a, ...b }`: un campo opcional de `b` escrito como `undefined` no pisa el de `a` (en Node, sí); no se
   distingue de uno que falta.
 - `const it = m.keys()` con `it.next()` recorre las claves que había al pedirlo, no las que cambien después.
@@ -128,12 +134,17 @@ implementación: se mantienen aunque el resto de TypeScript se incorpore.
 - Si se sale de un `for…of` porque algo lanza, el generador guardado en una variable no se cierra; al
   cerrarlo (`break`, `return`) no se ejecutan sus `finally`.
 - `string.length` y los índices cuentan **bytes UTF-8**: `"año".length` es 4. `for…of`, `[...s]` y `split("")` van
-  carácter a carácter, y un emoji es uno solo (en Node, `split("")` lo parte en dos).
+  carácter a carácter, y un emoji es uno solo (en Node, `split("")` lo parte en dos). Indexar fuera de rango
+  (`"Hello"[7]`) devuelve `""`, `toUpperCase()`/`toLowerCase()` solo transforman ASCII y `localeCompare` ordena por bytes.
 - `lista.length = n` solo acorta; alargarla termina el programa con un mensaje. `Object.freeze(x)` devuelve `x` sin congelarlo.
 - Los `#privados` no se ven en `console.log`, JSON ni `Object.keys`, como en Node. `toJSON()` de una clase tuya no lo usa
-  `JSON.stringify` (el de `Date`, sí).
+  `JSON.stringify` (el de `Date`, sí). `JSON.parse` sin importar `estatic:json` devuelve `null` ante JSON inválido.
+- En enteros de tamaño fijo (`i8`..`i64`, `u8`..`u64`), el desbordamiento aritmético, la división por cero, un desplazamiento
+  fuera de rango o convertir `NaN`/infinito/fuera de rango con `as` aborta el programa con un mensaje en `stderr`
+  (no envuelve en módulo 2^N).
 - Una función `(…) => void | Promise<void>` se trata como `async`: lo que lanza llega a su promesa.
-- `RegExp` usa `std::regex`: sin lookbehind, grupos con nombre ni flags `s u v d`. Un grupo
+- `RegExp` usa `std::regex` sobre bytes UTF-8: sin lookbehind, grupos con nombre ni flags `s u v d`, y
+  los caracteres no ASCII dentro de clases `[…]` (como `[áéíóú]`) se tratan como bytes sueltos. Un grupo
   que no participa en el match es `""`, no `undefined` (`m[1] === undefined` no compila; `m[1] || "x"` sí
   vale): el resultado es un `string[]`, y tampoco tiene `index` ni `groups`.
 - Con `import RegExp from "estatic:regexp"` y sin escribir `null` en el programa, un `match` o
@@ -160,6 +171,7 @@ implementación: se mantienen aunque el resto de TypeScript se incorpore.
 ### Runtime
 
 - Sin streams tipo `ReadableStream`.
+- `fetch` solo admite esquemas `http://` y `https://` (incluidas redirecciones), rechaza cabeceras con CR/LF/NUL y aplica un tiempo máximo de 30 s.
 - Workers (`estatic:worker_threads`): sin `MessageChannel`, `transferList`,
   `SharedArrayBuffer` ni `Atomics`. `terminate()` no corta un bucle síncrono. Ver
   [`docs/workers.md`](./docs/workers.md).

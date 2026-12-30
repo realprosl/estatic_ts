@@ -105,22 +105,36 @@ trap 'rm -rf "${work:?}"' EXIT
 mkdir -p "$out" "$cache/src" "$cache/built"
 log=/dev/null
 
-fetch() { # name url tag [--recurse] -> ruta de las fuentes (cacheadas)
-  local url=$2 tag=$3 recurse=${4:-} dest="$cache/src/$1-$3"
+fetch() { # name url tag commit [--recurse] -> ruta de las fuentes (cacheadas)
+  local name=$1 url=$2 tag=$3 commit=$4 recurse=${5:-} dest="$cache/src/$1-$3"
   if [ ! -d "$dest" ]; then
     local tmp="$dest.tmp.$$"
     rm -rf "${tmp:?}"
     local args=(clone -q --depth 1 --branch "$tag")
     if [ -n "$recurse" ]; then args+=(--recurse-submodules --shallow-submodules); fi
-    git "${args[@]}" "$url" "$tmp" >>"$log" 2>&1 || { rm -rf "${tmp:?}"; return 1; }
+    git "${args[@]}" -- "$url" "$tmp" >>"$log" 2>&1 || { rm -rf "${tmp:?}"; return 1; }
+    local actual
+    actual="$(git -C "$tmp" rev-parse HEAD 2>/dev/null || true)"
+    if [ -n "$commit" ] && [ "$actual" != "$commit" ]; then
+      echo "build-runtime-deps: $name ($tag) devolvio commit $actual, pero se fijo $commit" >&2
+      rm -rf "${tmp:?}"
+      return 1
+    fi
     mv "$tmp" "$dest"
+  elif [ -n "$commit" ]; then
+    local actual
+    actual="$(git -C "$dest" rev-parse HEAD 2>/dev/null || true)"
+    if [ "$actual" != "$commit" ]; then
+      echo "build-runtime-deps: cache de $name ($tag) tiene commit $actual, pero se fijo $commit" >&2
+      return 1
+    fi
   fi
   printf '%s\n' "$dest"
 }
 
 build_zlib() {
   local prefix=$1 src
-  src="$(fetch zlib "$ZLIB_URL" "$ZLIB_TAG")" || return 1
+  src="$(fetch zlib "$ZLIB_URL" "$ZLIB_TAG" "$ZLIB_COMMIT")" || return 1
   cmake -S "$src" -B "$work/zlib" -DCMAKE_BUILD_TYPE=Release -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
     -DCMAKE_INSTALL_PREFIX="$prefix" &&
   cmake --build "$work/zlib" -j"$jobs" && cmake --install "$work/zlib" &&
@@ -138,7 +152,7 @@ build_uuid() { # libuuid minima del repo: scripts/deps/uuid
 
 build_openssl() { # prefix
   local prefix=$1 src certs=/etc/ssl
-  src="$(fetch openssl "$OPENSSL_URL" "$OPENSSL_TAG")" || return 1
+  src="$(fetch openssl "$OPENSSL_URL" "$OPENSSL_TAG" "$OPENSSL_COMMIT")" || return 1
   if [ ! -d /etc/ssl/certs ] && [ -d /etc/pki/tls ]; then certs=/etc/pki/tls; fi
   rm -rf "${work:?}/openssl"
   cp -R "$src" "$work/openssl"
@@ -150,7 +164,7 @@ build_openssl() { # prefix
 
 build_libuv() {
   local prefix=$1 src
-  src="$(fetch libuv "$LIBUV_URL" "$LIBUV_TAG")" || return 1
+  src="$(fetch libuv "$LIBUV_URL" "$LIBUV_TAG" "$LIBUV_COMMIT")" || return 1
   cmake -S "$src" -B "$work/libuv" -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
     -DLIBUV_BUILD_SHARED=OFF -DBUILD_TESTING=OFF -DLIBUV_BUILD_TESTS=OFF -DLIBUV_BUILD_BENCH=OFF \
     -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DCMAKE_INSTALL_PREFIX="$prefix" &&
@@ -161,7 +175,7 @@ build_curl() {
   local prefix=$1 src ssl="$out/openssl"
   [ -f "$out/zlib/lib/libz.a" ] || { echo "libcurl necesita zlib en $out/zlib (se compila antes)" >&2; return 1; }
   [ -f "$ssl/lib/libssl.a" ] || { echo "libcurl necesita OpenSSL en $ssl (se compila antes)" >&2; return 1; }
-  src="$(fetch curl "$CURL_URL" "$CURL_TAG")" || return 1
+  src="$(fetch curl "$CURL_URL" "$CURL_TAG" "$CURL_COMMIT")" || return 1
   cmake -S "$src" -B "$work/curl" -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DBUILD_STATIC_LIBS=ON \
     -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
     -DCURL_USE_OPENSSL=ON -DOPENSSL_ROOT_DIR="$ssl" -DOPENSSL_USE_STATIC_LIBS=TRUE \
@@ -178,8 +192,8 @@ build_drogon() { # jsoncpp + trantor + Drogon en un mismo prefijo
   [ -f "$out/zlib/lib/libz.a" ] || { echo "Drogon necesita zlib en $out/zlib (se compila antes)" >&2; return 1; }
   local uuid_args=()
   if [ -f "$out/uuid/lib/libuuid.a" ]; then uuid_args=(-DUUID_DIR="$out/uuid"); fi
-  json="$(fetch jsoncpp "$JSONCPP_URL" "$JSONCPP_TAG")" || return 1
-  drogon="$(fetch drogon "$DROGON_URL" "$DROGON_TAG" --recurse)" || return 1
+  json="$(fetch jsoncpp "$JSONCPP_URL" "$JSONCPP_TAG" "$JSONCPP_COMMIT")" || return 1
+  drogon="$(fetch drogon "$DROGON_URL" "$DROGON_TAG" "$DROGON_COMMIT" --recurse)" || return 1
   cmake -S "$json" -B "$work/jsoncpp" -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DBUILD_STATIC_LIBS=ON \
     -DBUILD_OBJECT_LIBS=OFF -DJSONCPP_WITH_TESTS=OFF -DJSONCPP_WITH_POST_BUILD_UNITTEST=OFF \
     -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DCMAKE_INSTALL_PREFIX="$prefix" &&

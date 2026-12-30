@@ -117,7 +117,7 @@ template<class T> bool write(std::string& out, const T& value, Layout& layout) {
     else if constexpr (requires { requires V::dynamic_value; }) return any_write(out, value, layout);
     else if constexpr (SharedObject<V>) { Nested guard; bool written = false; visit_object(value, [&](const auto& object) { written = write(out, object, layout); }); return written; }
     else if constexpr (SharedBody<V>) { Nested guard; return write(out, *value, layout); }
-    else if constexpr (std::is_same_v<V, bool>) { out += value ? "true" : "false"; return true; }
+    else if constexpr (std::is_same_v<V, bool> || std::is_same_v<V, ets::ir::Boolean>) { out += static_cast<bool>(value) ? "true" : "false"; return true; }
     else if constexpr (std::is_arithmetic_v<V>) {
         const double n = static_cast<double>(value);
         out += !std::isfinite(n) ? "null" : n == 0 ? "0" : ets::js_number(n); return true;
@@ -137,8 +137,23 @@ template<class T> bool write(std::string& out, const T& value, Layout& layout) {
         std::apply([&](const auto&... element) { ((item(out, layout, first), first = false, write(out, element, layout) || (out += "null", true)), ...); }, value);
         close(out, layout, ']', saved, first); return true;
     }
-    // Como en JavaScript, un Map o un Set sin toJSON se escribe como {}.
-    else if constexpr (is_map<V>::value || is_set<V>::value) { out += "{}"; return true; }
+    // Como en JavaScript, un Map o un Set sin toJSON se escribe como {}, pero un Record<K, V> es un objeto.
+    else if constexpr (is_map<V>::value) {
+        if (!value.record) { out += "{}"; return true; }
+        std::string saved; bool first = true; open(out, layout, '{', saved);
+        for (const auto& entry : value.data()) {
+            std::string entryText;
+            Layout inner = layout;
+            if (!write(entryText, entry.second, inner)) continue;
+            item(out, layout, first); first = false;
+            if constexpr (std::is_same_v<std::remove_cvref_t<decltype(entry.first)>, std::string>) quote(out, entry.first);
+            else if constexpr (std::is_arithmetic_v<std::remove_cvref_t<decltype(entry.first)>>) quote(out, ets::js_number(static_cast<double>(entry.first)));
+            else { std::string keyText; Layout keyInner = layout; write(keyText, entry.first, keyInner); quote(out, keyText); }
+            out += layout.gap.empty() ? ":" : ": "; out += entryText;
+        }
+        close(out, layout, '}', saved, first); return true;
+    }
+    else if constexpr (is_set<V>::value) { out += "{}"; return true; }
     else if constexpr (Record<V>) {
         if (double time = 0; ets::date_value(value, time)) { if (time != time) out += "null"; else quote(out, ets::date_text(time)); return true; }
         std::string saved; bool first = true; open(out, layout, '{', saved);
@@ -211,7 +226,7 @@ template<class T> bool read(const ets_json_value& value, T& target, const std::s
         using Inner = typename is_slot<V>::inner;
         Inner inner{}; if (!read(value, inner, path, error)) return false; target.set(std::move(inner)); return true;
     }
-    else if constexpr (std::is_same_v<V, bool>) { if (!value.isBool()) return fail(error, path, "boolean", value); target = std::get<bool>(value.storage); return true; }
+    else if constexpr (std::is_same_v<V, bool> || std::is_same_v<V, ets::ir::Boolean>) { if (!value.isBool()) return fail(error, path, "boolean", value); target = static_cast<V>(std::get<bool>(value.storage)); return true; }
     else if constexpr (std::is_arithmetic_v<V>) {
         if (!value.isNumber()) return fail(error, path, "number", value);
         const double n = std::get<double>(value.storage);
@@ -254,6 +269,7 @@ template<class T> bool read(const ets_json_value& value, T& target, const std::s
     else if constexpr (is_map<V>::value) {
         if (!value.isObject()) return fail(error, path, "object", value);
         V result;
+        result.record = true;
         for (const auto& [key, element] : std::get<ets_json_value::Object>(value.storage)) {
             std::remove_cvref_t<decltype(result.get(key).value())> inner{};
             if (!read(element, inner, path + "." + key, error)) return false;

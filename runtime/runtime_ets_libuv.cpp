@@ -206,7 +206,7 @@ void LibuvEventLoop::stop() noexcept {
 // El cleanup final de handles lo hace el destructor; run() solo
 // sale del bucle.
 void LibuvEventLoop::drainDetached() {
-    while ((!detached_.empty() || !detached_to_reap_.empty() || !userWatches_.empty()) &&
+    while ((!detached_.empty() || !detached_to_reap_.empty() || !userWatches_.empty() || !turns_.empty()) &&
            !stop_.load(std::memory_order_acquire) && !stalled()) {
         // Sin tareas pendientes solo quedan watchFs: se espera sin consumir CPU.
         blockWhenIdle_ = detached_.empty() && detached_to_reap_.empty() && ready_.empty() && turns_.empty();
@@ -268,10 +268,12 @@ void LibuvEventLoop::unrefUserTimer(UserTimer* timer) noexcept {
 
 void LibuvEventLoop::onUserTimer(uv_timer_t* h) {
     auto* timer = static_cast<UserTimer*>(h->data);
+    auto* loop = timer->loop;
     // El callback puede cancelar su propio temporizador: la memoria (y la
     // clausura en marcha) viven hasta onUserTimerClosed.
     if (timer->callback) userCallback([&] { timer->callback(); });
-    if (!timer->repeat) timer->loop->closeUserTimer(timer);
+    if (!timer->repeat) loop->closeUserTimer(timer);
+    loop->drainTurns();
 }
 
 void LibuvEventLoop::closeUserTimer(UserTimer* timer) noexcept {
@@ -355,6 +357,7 @@ void LibuvEventLoop::onUserWatch(uv_fs_event_t* h, const char* filename, int eve
         }
     }
     if (watch->callback) userCallback([&] { watch->callback(entry->prefix + name, events); });
+    watch->loop->drainTurns();
 }
 
 void LibuvEventLoop::closeWatchEntry(UserWatch::Entry* entry) noexcept {
@@ -378,7 +381,7 @@ void LibuvEventLoop::closeUserWatch(UserWatch* watch) noexcept {
 }
 
 void LibuvEventLoop::runTimers() {
-    while ((refedUserTimers_ > 0 || !userWatches_.empty() || !detached_.empty() || !detached_to_reap_.empty()) &&
+    while ((refedUserTimers_ > 0 || !userWatches_.empty() || !detached_.empty() || !detached_to_reap_.empty() || !turns_.empty()) &&
            !stop_.load(std::memory_order_acquire) && !stalled()) {
         blockWhenIdle_ = ready_.empty() && turns_.empty();
         runOne();
@@ -537,8 +540,9 @@ bool LibuvEventLoop::drainTurns() {
     const bool any = !turns_.empty();
     // Se saca antes de seguir: lo que se reanuda puede volver a entrar aquí.
     while (!turns_.empty() && !ets_thread_exiting) {
-        const auto handle = turns_.front(); turns_.pop_front();
-        if (handle && !handle.done()) handle.resume();
+        auto turn = std::move(turns_.front()); turns_.pop_front();
+        if (turn.callback) userCallback([&] { turn.callback(); });
+        else if (turn.handle && !turn.handle.done()) turn.handle.resume();
     }
     return any;
 }

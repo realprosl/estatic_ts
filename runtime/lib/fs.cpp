@@ -13,7 +13,7 @@ ETS_API ets::Result<bool> appendFileSync(const std::string& path, const std::str
 ETS_API ets::Result<bool> copyFileSync(const std::string& from, const std::string& to) { return ::copyFile(from, to); }
 ETS_API ets::Result<bool> renameSync(const std::string& from, const std::string& to) { return ::moveFile(from, to); }
 ETS_API ets::Result<bool> unlinkSync(const std::string& path) { return ::removeFile(path); }
-ETS_API bool existsSync(const std::string& path) { std::error_code error; return fsys::exists(path, error); }
+ETS_API bool existsSync(const std::string& path) { if (path.find('\0') != std::string::npos) return false; std::error_code error; return fsys::exists(path, error); }
 ETS_API ets::Task<ets::Result<std::string>> readFile(std::string path) { return ::readFileAsync(std::move(path)); }
 ETS_API ets::Task<ets::Result<bool>> writeFile(std::string path, std::string data) { return ::writeFileAsync(std::move(path), std::move(data)); }
 ETS_API ets::Task<ets::Result<bool>> appendFile(std::string path, std::string data) { return ::appendFileAsync(std::move(path), std::move(data)); }
@@ -24,6 +24,7 @@ ETS_API std::string failure(const char* operation, const std::string& path, cons
     return std::string(operation) + " '" + path + "': " + error.message();
 }
 ETS_API ets::Result<bool> mkdirSync(const std::string& path, bool recursive) {
+    if (path.find('\0') != std::string::npos) return ets::err<bool>("mkdir: la ruta contiene un carácter nulo");
     std::error_code error;
     if (recursive) fsys::create_directories(path, error);
     // Sin recursive, que ya exista es un error, como en Node (EEXIST). Lo dice el valor
@@ -33,6 +34,7 @@ ETS_API ets::Result<bool> mkdirSync(const std::string& path, bool recursive) {
     return ets::ok(true);
 }
 ETS_API ets::Result<std::vector<std::string>> readdirSync(const std::string& path) {
+    if (path.find('\0') != std::string::npos) return ets::err<std::vector<std::string>>("readdir: la ruta contiene un carácter nulo");
     std::error_code error; std::vector<std::string> names;
     for (fsys::directory_iterator it(path, error), end; !error && it != end; it.increment(error)) names.push_back(it->path().filename().string());
     if (error) return ets::err<std::vector<std::string>>(failure("readdir", path, error));
@@ -40,12 +42,14 @@ ETS_API ets::Result<std::vector<std::string>> readdirSync(const std::string& pat
     return ets::ok(std::move(names));
 }
 ETS_API ets::Result<bool> rmSync(const std::string& path, bool recursive) {
+    if (path.find('\0') != std::string::npos) return ets::err<bool>("rm: la ruta contiene un carácter nulo");
     std::error_code error;
     if (recursive) fsys::remove_all(path, error); else fsys::remove(path, error);
     if (error) return ets::err<bool>(failure("rm", path, error));
     return ets::ok(true);
 }
 ETS_API std::vector<double> stat(const std::string& path) {
+    if (path.find('\0') != std::string::npos) return {0, 0, 0};
     std::error_code error; const auto status = fsys::status(path, error);
     if (error || !fsys::exists(status)) return {0, 0, 0};
     const double kind = fsys::is_regular_file(status) ? 1 : fsys::is_directory(status) ? 2 : 3;

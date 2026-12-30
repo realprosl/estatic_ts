@@ -1,6 +1,7 @@
 #pragma once
 // OS primitives only. Compiler policy, code emission, flags and progress live in ETS.
 #include "runtime/ets_clock.hpp"
+#include <array>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -69,11 +70,17 @@ inline std::string temporaryDirectory(){error.clear();auto base=std::getenv("TMP
 inline std::vector<double> analysisUsage(){rusage self{},children{};getrusage(RUSAGE_SELF,&self);getrusage(RUSAGE_CHILDREN,&children);auto cpu=[](const rusage& r){return 1000.0*(r.ru_utime.tv_sec+r.ru_stime.tv_sec)+0.001*(r.ru_utime.tv_usec+r.ru_stime.tv_usec);};return {std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count(),cpu(self)+cpu(children),static_cast<double>(self.ru_maxrss),static_cast<double>(children.ru_maxrss)};}
 inline bool exists(std::string path){std::error_code ec;return std::filesystem::exists(path,ec)&&!ec;}
 inline std::string readText(std::string path){
- error.clear();std::ifstream in(path,std::ios::binary);if(!in){error="No se puede leer "+path;return "";}
+ error.clear();
+ std::error_code dirEc;
+ if(std::filesystem::is_directory(path,dirEc)&&!dirEc){error="No se puede leer "+path+": es una carpeta";return "";}
+ std::ifstream in(path,std::ios::binary);if(!in){error="No se puede leer "+path;return "";}
  // De una vez si se conoce el tamaño (un IR ocupa más de 100 MB); si no (tuberías, /proc), hasta el final.
  std::error_code ec;auto size=std::filesystem::is_regular_file(path,ec)&&!ec?std::filesystem::file_size(path,ec):0;
  std::string text;if(!ec&&size>0){text.resize(size);in.read(text.data(),static_cast<std::streamsize>(size));text.resize(static_cast<std::size_t>(in.gcount()));if(text.size()<size)return text;}
- text.append(std::istreambuf_iterator<char>(in),{});return text;
+ std::array<char,65536> buf{};
+ while(in.read(buf.data(),buf.size())||in.gcount()>0)text.append(buf.data(),static_cast<std::size_t>(in.gcount()));
+ if(!in.eof()){error="Error al leer "+path;return "";}
+ return text;
 }
 inline std::string stdinText(){return std::string(std::istreambuf_iterator<char>(std::cin),{});}
 inline bool writeText(const std::string& path,const std::string& text){

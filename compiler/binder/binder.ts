@@ -125,7 +125,7 @@ export class Binder {
     const suggestion: string = closestName(name, visible);
     if (suggestion != "") {
       const fix: string = n.kind == NodeKind.IdentifierExpression
-        ? suggestionArg(file, n.start.offset, n.end.endOffset, suggestion, "cambia '" + name + "' por '" + suggestion + "'")
+        ? suggestionArg(file, n.start.offset, n.end.endOffset, suggestion, "cambia '" + name + "' por '" + suggestion + "'", false)
         : "";
       return "E2001: No existe '" + name + "' en este ámbito\nayuda: ¿querías decir '" + suggestion + "'?" + catalogArg("nombre", name) + catalogArg("sugerencia", suggestion) + catalogVariant("sugerencia") + fix;
     }

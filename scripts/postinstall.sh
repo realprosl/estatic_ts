@@ -172,13 +172,10 @@ fi
 
 # ──────────────────────────────────────────────────────────────────
 # 3. Pre-compilar el runtime a .o cacheados.
-#    (Delega en scripts/build-runtime.sh.)
 # ──────────────────────────────────────────────────────────────────
 
 # V29.3 (PR #157): libuv es el unico backend. Los .cpp de poll
 # (runtime_ets_poll.cpp, runtime_ets_net.cpp) fueron borrados.
-# build-runtime.sh tiene referencias obsoletas; las limpiamos aqui.
-# (TODO: limpiar build-runtime.sh en un PR separado.)
 
 echo "==> Pre-compilando runtime a .o cacheados en ${BUILD_DIR}/..."
 

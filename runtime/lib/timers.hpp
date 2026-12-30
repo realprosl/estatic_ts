@@ -22,6 +22,10 @@ inline ets::Task<void> yieldMicrotask() {
     co_await MicrotaskAwaiter{};
 }
 
+inline void queueMicrotask(std::function<void()> callback) {
+    ets::defaultEventLoop.queueMicrotask(std::move(callback));
+}
+
 inline void refTimer(const ets::Timer& timer) noexcept { timer.ref(); }
 inline void unrefTimer(const ets::Timer& timer) noexcept { timer.unref(); }
 inline bool hasRefTimer(const ets::Timer& timer) noexcept { return timer.hasRef(); }

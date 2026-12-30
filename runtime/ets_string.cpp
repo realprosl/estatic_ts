@@ -233,14 +233,60 @@ ETS_API std::string string_padEnd(const std::string& value, double targetLength,
     }
     return out;
 }
+namespace {
+void appendReplacement(std::string& out, const std::string& value, std::size_t pos, std::size_t matchLen, const std::string& replacement) {
+    for (std::size_t i = 0; i < replacement.size(); ++i) {
+        if (replacement[i] == '$' && i + 1 < replacement.size()) {
+            const char next = replacement[i + 1];
+            if (next == '$') { out.push_back('$'); ++i; continue; }
+            if (next == '&') { out.append(value, pos, matchLen); ++i; continue; }
+            if (next == '`') { out.append(value, 0, pos); ++i; continue; }
+            if (next == '\'') { out.append(value, pos + matchLen, std::string::npos); ++i; continue; }
+        }
+        out.push_back(replacement[i]);
+    }
+}
+std::size_t utf8CharWidth(const std::string& value, std::size_t pos) {
+    const unsigned char c = static_cast<unsigned char>(value[pos]);
+    std::size_t step = 1;
+    if ((c & 0xE0) == 0xC0) step = 2;
+    else if ((c & 0xF0) == 0xE0) step = 3;
+    else if ((c & 0xF8) == 0xF0) step = 4;
+    if (pos + step > value.size()) step = value.size() - pos;
+    return step;
+}
+}  // namespace
 ETS_API std::string string_replace(const std::string& value, const std::string& search, const std::string& replacement) {
-    if (search.empty()) return value;
+    if (search.empty()) {
+        std::string out;
+        out.reserve(value.size() + replacement.size());
+        appendReplacement(out, value, 0, 0, replacement);
+        out.append(value);
+        return out;
+    }
     const auto pos = value.find(search);
     if (pos == std::string::npos) return value;
-    return value.substr(0, pos) + replacement + value.substr(pos + search.size());
+    std::string out;
+    out.reserve(value.size() - search.size() + replacement.size());
+    out.append(value, 0, pos);
+    appendReplacement(out, value, pos, search.size(), replacement);
+    out.append(value, pos + search.size(), std::string::npos);
+    return out;
 }
 ETS_API std::string string_replaceAll(const std::string& value, const std::string& search, const std::string& replacement) {
-    if (search.empty()) return value;
+    if (search.empty()) {
+        std::string out;
+        out.reserve(value.size() + replacement.size() * (value.size() + 1));
+        std::size_t pos = 0;
+        appendReplacement(out, value, 0, 0, replacement);
+        while (pos < value.size()) {
+            const std::size_t step = utf8CharWidth(value, pos);
+            out.append(value, pos, step);
+            pos += step;
+            appendReplacement(out, value, pos, 0, replacement);
+        }
+        return out;
+    }
     std::string out;
     out.reserve(value.size());
     std::size_t start = 0;
@@ -251,7 +297,7 @@ ETS_API std::string string_replaceAll(const std::string& value, const std::strin
             break;
         }
         out.append(value, start, pos - start);
-        out.append(replacement);
+        appendReplacement(out, value, pos, search.size(), replacement);
         start = pos + search.size();
     }
     return out;

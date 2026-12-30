@@ -18,10 +18,10 @@ export function relatedArg(file: string, start: number, end: number, message: st
 // Sugerencia de corrección concreta (vista `+++` en terminal y `suggestions` en JSON/LSP).
 // Formato con prefijos de longitud:
 //   start:end:fileLen:file<repLen>:<replacement><message>
-export function suggestionArg(file: string, start: number, end: number, replacement: string, message: string): string {
+export function suggestionArg(file: string, start: number, end: number, replacement: string, message: string, safe: boolean = true): string {
   const encoded: string = replacement.split("\n").join("\\n");
   return catalogArg(
-    "_sugerencia",
+    safe ? "_sugerencia" : "_sugerencia_dudosa",
     numberToString(start) + ":" + numberToString(end) + ":" + numberToString(file.length) + ":" + file + numberToString(encoded.length) + ":" + encoded + message
   );
 }

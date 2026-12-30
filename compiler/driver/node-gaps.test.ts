@@ -54,7 +54,7 @@ const P = "async function p(): Promise<number> { return 1; }\n";
 const wrong: [string, string, RegExp][] = [
   ["??= con una llamada a la izquierda", "function f(): number[] { return []; } f()[0] ??= 1;", /A la izquierda de '\?\?='/], ["case null donde no cabe", 'function f(s: string): number { switch (s) { case null: return 1; default: return 2; } } f("a");', /'null' no puede darse aquí/],
   ["switch sin case undefined", "function f(n: 1 | 2 | undefined): number { switch (n) { case 1: return 1; case 2: return 2; } } f(1);", /E3004/], ["Map de una lista vacía", "const m = new Map([]);", /No se sabe el tipo de este Map/],
-  ["catch sin excepciones", P + "p().catch(() => 0);", /E4501/], ["then con dos funciones", P + "p().then((v) => v, () => 0);", /encadena \.catch/], ["spread que no completa el tipo", "interface A { a: number } const p: Partial<A> = {}; const x: A = { ...p };", /Falta el campo 'a'/],
+  ["catch sin excepciones", P + "p().catch(() => 0);", /E4501/], ["then con dos funciones", P + "p().then((v) => v, () => 0);", /encadena \.catch/], ["spread que no completa el tipo", "interface A { a: number } const p: Partial<A> = {}; const x: A = { ...p };", /Falta el campo obligatorio 'a'/],
   ["lista vacía sin tipo", "class A { list = []; }", /'list' necesita tipo/], ["Map vacío sin tipo", "class A { m = new Map(); }", /'m' necesita tipo.*\n?[\s\S]*new Map<string, number>/],
   ["campo undefined", "class A { u = undefined; }", /'u' necesita tipo/], ["campo null", "class A { u = null; }", /'u' necesita tipo/],
   ["Number de un objeto", "class P { x = 1; } console.log(Number(new P()));", /Number\(x\) acepta/], ["Number sin argumento", "console.log(Number());", /Number requiere un argumento/],

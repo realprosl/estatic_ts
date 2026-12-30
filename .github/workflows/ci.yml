@@ -230,13 +230,12 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Ensure system dependencies
+      - name: Ensure build tools (sin librerías de desarrollo)
         shell: bash
         run: |
           set -euo pipefail
-          packages=(g++ cmake perl libssl-dev libcurl4-openssl-dev libuv1-dev)
+          packages=(g++ cmake perl)
           missing=()
-          apt_updated=0
           for package in "${packages[@]}"; do
             if ! dpkg-query -W -f='${Status}' "$package" 2>/dev/null | grep -q '^install ok installed$'; then
               missing+=("$package")
@@ -245,9 +244,8 @@ jobs:
           if ((${#missing[@]})); then
             sudo apt-get -o Acquire::Retries=5 update
             sudo apt-get -o Acquire::Retries=5 install -y "${missing[@]}"
-            apt_updated=1
           else
-            echo 'Native compiler and runtime dependencies already present on runner.'
+            echo 'Build tools already present on runner.'
           fi
 
       - name: Cache de dependencias del runtime (#485)
@@ -256,7 +254,7 @@ jobs:
           path: ~/.cache/estc/deps
           key: runtime-deps-${{ runner.os }}-${{ hashFiles('scripts/runtime-deps.versions', 'scripts/build-runtime-deps.sh') }}
 
-      - name: Install from the C++ seed without Node
+      - name: Install from the C++ seed without Node or system dev libs
         shell: bash
         run: |
           set -euo pipefail
@@ -268,8 +266,12 @@ jobs:
             chmod +x "$poison/$tool"
           done
           rm -f "$RUNNER_TEMP/node-used"
-          PATH="$poison:$PATH" NODE=/missing/node bash install.sh --prefix "$RUNNER_TEMP/prefix"
+          PATH="$poison:$PATH" NODE=/missing/node bash install.sh --prefix "$RUNNER_TEMP/prefix" 2>&1 | tee "$RUNNER_TEMP/install.log"
           test ! -e "$RUNNER_TEMP/node-used" || { echo "install.sh invocó Node"; exit 1; }
+          if grep -q "no se precompiló" "$RUNNER_TEMP/install.log"; then
+            echo "::error::install.sh dejó librerías sin precompilar"
+            exit 1
+          fi
           export ESTC_ROOT="$RUNNER_TEMP/prefix/lib/estc/current"
           test -x "$RUNNER_TEMP/prefix/bin/etsc"
           test ! -e "$ESTC_ROOT/src"
@@ -280,6 +282,30 @@ jobs:
           cd "$RUNNER_TEMP/proyecto"
           "$RUNNER_TEMP/prefix/bin/etsc" build
           "$RUNNER_TEMP/prefix/bin/etsc" run
+          mkdir -p "$RUNNER_TEMP/libs-check"
+          while IFS='|' read -r name code; do
+            [ -n "$name" ] || continue
+            printf '%s\n' "$code" > "$RUNNER_TEMP/libs-check/$name.ts"
+            "$RUNNER_TEMP/prefix/bin/etsc" build "$RUNNER_TEMP/libs-check/$name.ts" --binary "$RUNNER_TEMP/libs-check/$name" --no-progress
+            "$RUNNER_TEMP/libs-check/$name"
+          done <<'LIBS'
+          fs|import { existsSync } from "estatic:fs"; if (!existsSync("/")) { print("bad"); }
+          child_process|import { spawnSync } from "estatic:child_process"; print(spawnSync("true", []).status);
+          http_server|import http from "estatic:http"; let server: Server = http.createServer(); print("ok");
+          http_client|import http from "estatic:http"; async function main(): Promise<void> { const r = await http.get("http://127.0.0.1:1/"); print(r.isOk()); } await main();
+          fetch|import fetch from "estatic:fetch"; async function main(): Promise<void> { const r = await fetch("http://127.0.0.1:1/"); print(r.isOk()); } await main();
+          net|import { listen } from "estatic:net"; print(listen(0, "127.0.0.1").isOk());
+          tls|import { createServer } from "estatic:tls"; print(createServer({ cert: "", key: "" }).isOk());
+          dns|import { lookup } from "estatic:dns"; async function main(): Promise<void> { const r = await lookup("localhost"); print(r.isOk()); } await main();
+          date|import { now } from "estatic:date"; print(now() > 0);
+          json|import { parse } from "estatic:json"; print(parse("1").isOk());
+          path|import { normalize } from "estatic:path"; print(normalize("/a/../b"));
+          process|import { argumentCount } from "estatic:process"; print(argumentCount());
+          regexp|import RegExp from "estatic:regexp"; print(new RegExp("a").test("a"));
+          terminal|import { isTTY } from "estatic:terminal"; print(isTTY());
+          number|import { toFixed } from "estatic:number"; print(toFixed(1.5, 1));
+          math|import { PI } from "estatic:math"; print(PI);
+          LIBS
 
   includes:
     name: Regresión de includes (semilla C++)
@@ -338,3 +364,5 @@ jobs:
           compile_case conditional pass 'const s: string = "abc"; if (s.includes("a") && !s.includes("z", 1)) print("ok");'
           compile_case function_arg pass 'function check(s: string): boolean { return s.includes("x"); } print(check("xyz"));'
           compile_case checker_identifier pass 'function validSymbol(part:string):boolean { let valid:boolean=true; const allowedFirst:string="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_"; const allowedRest:string=allowedFirst+"0123456789"; if(!allowedFirst.includes(part.charAt(0))) valid=false; for(let k:number=1;k<part.length;k=k+1){if(!allowedRest.includes(part.charAt(k))) valid=false;} return valid; } print(validSymbol("abc_12"));'
+          printf '%s\n' 'import http from "estatic:http"; let server: Server = http.createServer(); print("ok");' > /tmp/estatic-includes/http_global.ts
+          native-cpp/native/etsc build /tmp/estatic-includes/http_global.ts --check --no-progress

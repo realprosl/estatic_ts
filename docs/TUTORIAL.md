@@ -1,6 +1,6 @@
 # Tutorial del dialecto Estatic
 
-> Los ejemplos completos se comprueban con `etsc 1.251.0`. Los enlaces a
+> Los ejemplos completos se comprueban con `etsc 1.297.0`. Los enlaces a
 > `test/e2e/` llevan a la prueba correspondiente (`npm run test:e2e`).
 
 **Estatic** es un dialecto de TypeScript que compila a C++20 idiomático.

@@ -66,12 +66,16 @@ inline std::string metadata(const std::string& file) {
 }
 inline std::vector<std::string> readSnapshot(const std::string& file) {
     const auto before=metadata(file); std::string contents,error;
-    std::ifstream input(file,std::ios::binary);
-    if(!input) error="No se puede leer '"+file+"': "+std::strerror(errno);
+    std::error_code dirEc;
+    if(std::filesystem::is_directory(file,dirEc)&&!dirEc) error="No se puede leer '"+file+"': es una carpeta";
     else {
-        std::array<char,65536> buffer{};
-        while(input.read(buffer.data(),buffer.size()) || input.gcount()>0) contents.append(buffer.data(),input.gcount());
-        if(!input.eof()) {error="Error durante la lectura de '"+file+"'";contents.clear();}
+        std::ifstream input(file,std::ios::binary);
+        if(!input) error="No se puede leer '"+file+"': "+std::strerror(errno);
+        else {
+            std::array<char,65536> buffer{};
+            while(input.read(buffer.data(),buffer.size()) || input.gcount()>0) contents.append(buffer.data(),input.gcount());
+            if(!input.eof()) {error="Error durante la lectura de '"+file+"'";contents.clear();}
+        }
     }
     return {contents,error,before,metadata(file)};
 }

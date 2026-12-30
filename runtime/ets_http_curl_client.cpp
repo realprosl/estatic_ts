@@ -21,9 +21,9 @@ ETS_API size_t curlHeaderCb(char* p, size_t s, size_t n, void* ud) {
     while (!line.empty() && (line.back() == '\n' || line.back() == '\r')) {
         line.pop_back();
     }
-    // Ignora lineas de status (HTTP/1.1 200 OK) y lineas vacias.
+    // Nueva respuesta (p. ej. tras una redirección): descartar cabeceras anteriores.
     if (line.empty()) return total;
-    if (line.compare(0, 5, "HTTP/") == 0) return total;
+    if (line.compare(0, 5, "HTTP/") == 0) { out->headers_.clear(); return total; }
     const auto colon = line.find(':');
     if (colon == std::string::npos) return total;
     std::string name = line.substr(0, colon);
@@ -83,6 +83,13 @@ struct PooledCurlHandle {
 
 inline void configureEasyHandle(CURL* h, const std::string& url, long timeoutSec = 30) {
     curl_easy_setopt(h, CURLOPT_URL, url.c_str());
+#ifdef CURLOPT_PROTOCOLS_STR
+    curl_easy_setopt(h, CURLOPT_PROTOCOLS_STR, "http,https");
+    curl_easy_setopt(h, CURLOPT_REDIR_PROTOCOLS_STR, "http,https");
+#else
+    curl_easy_setopt(h, CURLOPT_PROTOCOLS, static_cast<long>(CURLPROTO_HTTP | CURLPROTO_HTTPS));
+    curl_easy_setopt(h, CURLOPT_REDIR_PROTOCOLS, static_cast<long>(CURLPROTO_HTTP | CURLPROTO_HTTPS));
+#endif
     curl_easy_setopt(h, CURLOPT_TIMEOUT, timeoutSec);
     curl_easy_setopt(h, CURLOPT_CONNECTTIMEOUT, timeoutSec);
     curl_easy_setopt(h, CURLOPT_NOSIGNAL, 1L);  // thread-safe
@@ -130,6 +137,11 @@ ETS_API ets::Result<ets::HttpClientResponse> httpClientGet(const std::string& ur
 ETS_API ets::Result<ets::HttpClientResponse> httpClientPost(const std::string& url,
                                                 const std::string& body,
                                                 const std::string& contentType) {
+    for (unsigned char c : contentType) {
+        if (c == '\r' || c == '\n' || c == '\0') {
+            return ets::Result<ets::HttpClientResponse>::failure("TypeError: Invalid Content-Type header");
+        }
+    }
     detail::ensureCurlGlobalInit();
     detail::PooledCurlHandle pooled;
     if (!pooled) return ets::Result<ets::HttpClientResponse>::failure("curl_easy_init failed");

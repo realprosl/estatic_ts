@@ -242,6 +242,10 @@ ETS_API ets_json_value ets_json_parser::parseString() {
                     default: error = "invalid escape"; return ets_json_value();
                 }
                 pos += 2;
+            } else if (input[pos] == '\\') {
+                error = "unterminated escape"; return ets_json_value();
+            } else if (static_cast<unsigned char>(input[pos]) < 0x20) {
+                error = "unescaped control character in string"; return ets_json_value();
             } else { out.push_back(input[pos]); ++pos; }
         }
         if (!consume('"')) return ets_json_value();

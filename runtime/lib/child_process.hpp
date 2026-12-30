@@ -30,15 +30,35 @@ struct SpawnSettings { std::string cwd; bool ownEnv = false; std::vector<std::st
 // que lo mató y el errno si no arrancó ("0" si no).
 // status es el código de salida (128 + señal si murió por una señal) o -1 si
 // no se pudo lanzar; error explica por qué.
+inline bool makeCloexecPipe(int fds[2]) {
+#if defined(__linux__)
+    return ::pipe2(fds, O_CLOEXEC) == 0;
+#else
+    if (::pipe(fds) != 0) return false;
+    ::fcntl(fds[0], F_SETFD, FD_CLOEXEC);
+    ::fcntl(fds[1], F_SETFD, FD_CLOEXEC);
+    return true;
+#endif
+}
+
 inline std::vector<std::string> spawnSyncWith(std::string command, std::vector<std::string> args, std::string input, const SpawnSettings& settings) {
-    int in[2], out[2], err[2];
-    if (::pipe(in) != 0 || ::pipe(out) != 0 || ::pipe(err) != 0) return {"-1", "", "", std::string("pipe: ") + std::strerror(errno)};
-    int launch[2];
-    if (::pipe(launch) != 0) return {"-1", "", "", std::string("pipe: ") + std::strerror(errno)};
-    ::fcntl(launch[1], F_SETFD, FD_CLOEXEC);
+    int in[2] = {-1, -1}, out[2] = {-1, -1}, err[2] = {-1, -1}, launch[2] = {-1, -1};
+    auto closeAll = [&]() {
+        for (int fd : {in[0], in[1], out[0], out[1], err[0], err[1], launch[0], launch[1]}) {
+            if (fd >= 0) ::close(fd);
+        }
+    };
+    if (!makeCloexecPipe(in) || !makeCloexecPipe(out) || !makeCloexecPipe(err) || !makeCloexecPipe(launch)) {
+        const int e = errno; closeAll();
+        return {"-1", "", "", std::string("pipe: ") + std::strerror(e)};
+    }
     const pid_t child = ::fork();
-    if (child < 0) return {"-1", "", "", std::string("fork: ") + std::strerror(errno)};
+    if (child < 0) {
+        const int e = errno; closeAll();
+        return {"-1", "", "", std::string("fork: ") + std::strerror(e)};
+    }
     if (child == 0) {
+        ::signal(SIGPIPE, SIG_DFL);
         const int ends[3] = {in[0], out[1], err[1]};
         for (int k = 0; k < 3; ++k) {
             if (settings.stdio[k] == "pipe") ::dup2(ends[k], k);
@@ -57,8 +77,14 @@ inline std::vector<std::string> spawnSyncWith(std::string command, std::vector<s
     int launchError = 0;
     const bool failed = posixRead(launch[0], &launchError, sizeof(launchError)) == static_cast<ssize_t>(sizeof(launchError));
     ::close(launch[0]);
-    ::signal(SIGPIPE, SIG_IGN);
-    std::size_t written = 0; if (input.empty()) { ::close(in[1]); in[1] = -1; }
+    auto prevSigpipe = ::signal(SIGPIPE, SIG_IGN);
+    std::size_t written = 0;
+    if (input.empty()) {
+        ::close(in[1]); in[1] = -1;
+    } else {
+        const int flags = ::fcntl(in[1], F_GETFL, 0);
+        if (flags >= 0) ::fcntl(in[1], F_SETFL, flags | O_NONBLOCK);
+    }
     std::string stdoutText, stderrText; char buffer[65536];
     bool outOpen = true, errOpen = true;
     while (outOpen || errOpen || in[1] >= 0) {
@@ -68,14 +94,35 @@ inline std::vector<std::string> spawnSyncWith(std::string command, std::vector<s
         if (in[1] >= 0) { fds[count] = {in[1], POLLOUT, 0}; inAt = count++; }
         if (::poll(fds, count, -1) < 0) { if (errno == EINTR) continue; break; }
         if (inAt >= 0 && fds[inAt].revents) {
-            const ssize_t sent = posixWrite(in[1], input.data() + written, input.size() - written);
-            if (sent > 0) written += static_cast<std::size_t>(sent);
-            if (sent < 0 || written >= input.size()) { ::close(in[1]); in[1] = -1; }
+            if ((fds[inAt].revents & (POLLERR | POLLHUP | POLLNVAL)) && !(fds[inAt].revents & POLLOUT)) {
+                ::close(in[1]); in[1] = -1;
+            } else {
+                const ssize_t sent = posixWrite(in[1], input.data() + written, input.size() - written);
+                if (sent > 0) {
+                    written += static_cast<std::size_t>(sent);
+                    if (written >= input.size()) { ::close(in[1]); in[1] = -1; }
+                } else if (sent < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) {
+                    // Esperar al siguiente POLLOUT mientras leemos stdout/stderr del hijo.
+                } else {
+                    ::close(in[1]); in[1] = -1;
+                }
+            }
         }
-        if (outAt >= 0 && fds[outAt].revents) { const ssize_t got = posixRead(out[0], buffer, sizeof(buffer)); if (got > 0) stdoutText.append(buffer, static_cast<std::size_t>(got)); else outOpen = false; }
-        if (errAt >= 0 && fds[errAt].revents) { const ssize_t got = posixRead(err[0], buffer, sizeof(buffer)); if (got > 0) stderrText.append(buffer, static_cast<std::size_t>(got)); else errOpen = false; }
+        if (outAt >= 0 && fds[outAt].revents) {
+            const ssize_t got = posixRead(out[0], buffer, sizeof(buffer));
+            if (got > 0) stdoutText.append(buffer, static_cast<std::size_t>(got));
+            else if (got < 0 && errno == EINTR) {}
+            else outOpen = false;
+        }
+        if (errAt >= 0 && fds[errAt].revents) {
+            const ssize_t got = posixRead(err[0], buffer, sizeof(buffer));
+            if (got > 0) stderrText.append(buffer, static_cast<std::size_t>(got));
+            else if (got < 0 && errno == EINTR) {}
+            else errOpen = false;
+        }
     }
     ::close(out[0]); ::close(err[0]); if (in[1] >= 0) ::close(in[1]);
+    ::signal(SIGPIPE, prevSigpipe);
     int status = 0; while (::waitpid(child, &status, 0) < 0 && errno == EINTR) {}
     if (failed) return {"-1", "", "", "spawn " + command + ": " + std::strerror(launchError), "0", std::to_string(launchError)};
     const int code = WIFEXITED(status) ? WEXITSTATUS(status) : WIFSIGNALED(status) ? 128 + WTERMSIG(status) : -1;

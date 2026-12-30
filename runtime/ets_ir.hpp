@@ -3,6 +3,7 @@
 // ordinary runtime headers; this file does not implement another runtime.
 #include <optional>
 #include <string>
+#include <vector>
 #include <atomic>
 #include <memory>
 #include <utility>
@@ -21,9 +22,17 @@
 #endif
 
 namespace ets {
+inline std::uint32_t toUint32(double v) noexcept {
+    if (!std::isfinite(v) || v == 0.0) return 0u;
+    double m = std::fmod(std::trunc(v), 4294967296.0);
+    if (m < 0.0) m += 4294967296.0;
+    return static_cast<std::uint32_t>(m);
+}
+inline std::int32_t toInt32(double v) noexcept {
+    return static_cast<std::int32_t>(toUint32(v));
+}
 // #412: a >>> b de JavaScript: ToUint32(a) >> (ToUint32(b) & 31).
 inline double unsignedShiftRight(double a, double b) {
-    auto toUint32 = [](double v) -> std::uint32_t { if (!std::isfinite(v)) return 0; double m = std::fmod(std::trunc(v), 4294967296.0); if (m < 0) m += 4294967296.0; return static_cast<std::uint32_t>(m); };
     return static_cast<double>(toUint32(a) >> (toUint32(b) & 31u));
 }
 // #236: never como tipo de un valor (un parámetro x: never). No hay valores
@@ -32,6 +41,12 @@ struct Never {};
 }  // namespace ets
 
 namespace ets::ir {
+[[noreturn]] inline void fail(const char* message) noexcept {
+    std::fflush(stdout);
+    std::fprintf(stderr, "estatic runtime error: %s\n", message);
+    std::fflush(stderr);
+    std::abort();
+}
 // Deep-copying indirection preserves value semantics and allows recursive
 // interface containers without recursive by-value C++ layouts.
 // Una caja prestada (lend) apunta a un objeto que guarda otro, un rc<T>: no lo libera. Lo
@@ -52,8 +67,8 @@ public:
     Box& operator=(const Box& other) { if (this != &other) { Box copy(other); release(); bits_ = std::exchange(copy.bits_, 0); } return *this; }
     Box& operator=(Box&& other) noexcept { if (this != &other) { release(); bits_ = std::exchange(other.bits_, 0); } return *this; }
     ~Box() { release(); }
-    T& get() { if (bits_ == 0) std::abort(); return *pointer(); }
-    const T& get() const { if (bits_ == 0) std::abort(); return *pointer(); }
+    T& get() { if (bits_ == 0) fail("dereference of empty interface box"); return *pointer(); }
+    const T& get() const { if (bits_ == 0) fail("dereference of empty interface box"); return *pointer(); }
     bool operator==(const Box& other) const { return (bits_ == 0) == (other.bits_ == 0) && (bits_ == 0 || *pointer() == *other.pointer()); }
 };
 
@@ -61,8 +76,8 @@ public:
 // An empty slot is the logical initialization flag used by dropRemaining.
 template<class T> struct Slot {
     std::optional<T> value;
-    T& get() { if (!value) std::abort(); return *value; }
-    const T& get() const { if (!value) std::abort(); return *value; }
+    T& get() { if (!value) fail("use of uninitialized or moved value"); return *value; }
+    const T& get() const { if (!value) fail("use of uninitialized or moved value"); return *value; }
     template<class U> void set(U&& next) {
         if constexpr (std::is_assignable_v<T&, U&&>) {
             if (value) { *value = std::forward<U>(next); return; }
@@ -205,7 +220,7 @@ template<class T, class V> bool holds(const V& data) {
 template<class T, class V> auto& concrete(V& data) {
     using Data = std::remove_const_t<V>;
     if constexpr (has_class<T, Data>::value) return std::get<Box<T>>(data).get();
-    else { std::abort(); return *static_cast<std::conditional_t<std::is_const_v<V>, const T, T>*>(nullptr); }
+    else { fail("invalid concrete class cast"); return *static_cast<std::conditional_t<std::is_const_v<V>, const T, T>*>(nullptr); }
 }
 // rc<T> con T una interfaz: guarda el objeto de su clase, compartido, y lo ve como T. Varios
 // Shared de interfaces distintas pueden tener el mismo objeto; son iguales si es el mismo.
@@ -238,7 +253,7 @@ public:
     static Shared own(Plain value) {
         return std::visit([](auto& box) -> Shared {
             using B = std::remove_cvref_t<decltype(box)>;
-            if constexpr (std::is_same_v<B, std::monostate>) std::abort();
+            if constexpr (std::is_same_v<B, std::monostate>) fail("cannot own empty interface value");
             else return of(std::make_shared<typename B::value_type>(std::move(box.get())));
         }, value.data);
     }
@@ -248,7 +263,7 @@ public:
         else return std::visit([&](const auto& box) -> Shared {
             using B = std::remove_cvref_t<decltype(box)>;
             if constexpr (!std::is_same_v<B, std::monostate>) if constexpr (has_class<typename B::value_type, decltype(Plain::data)>::value) return Shared(other.owner_, Plain{decltype(Plain::data){std::in_place_type<B>, B::lend(&box.get())}});
-            std::abort();
+            fail("incompatible shared interface conversion");
         }, other.view_.data);
     }
     template<class J> requires std::is_same_v<const J, I> Shared(const Shared<J>& other) : Shared(from(other)) {}
@@ -302,7 +317,7 @@ template<class T, class U> T cast(U value) {
         const long double truncated=std::trunc(static_cast<long double>(value));
         const long double upper=std::ldexp(1.0L,sizeof(T)*8-(std::is_signed_v<T>?1:0));
         const long double lower=std::is_signed_v<T>?-upper:0;
-        if(!std::isfinite(truncated)||truncated<lower||truncated>=upper)std::abort();
+        if(!std::isfinite(truncated)||truncated<lower||truncated>=upper)fail("numeric conversion out of range for target integer type");
         return static_cast<T>(truncated);
     } else return static_cast<T>(value);
 }
@@ -375,7 +390,7 @@ template<class T> T mul(T a, T b) {
 }
 template<class T> T divide(T a, T b) {
     if constexpr(std::is_integral_v<T>) {
-        if (!b) std::abort();
+        if (!b) fail("integer division by zero");
         if constexpr(std::is_signed_v<T>) if(a==std::numeric_limits<T>::min() && b==T(-1)) return a;
     }
     return a/b;
@@ -388,7 +403,7 @@ template<class T> T divide(T a, T b) {
 #endif
 template<class T> ETS_IR_INLINE T remainder(T a, T b) {
     if constexpr(std::is_integral_v<T>) {
-        if (!b) std::abort();
+        if (!b) fail("integer remainder by zero");
         if constexpr(std::is_signed_v<T>) if(a==std::numeric_limits<T>::min() && b==T(-1)) return 0;
         return a%b;
     } else {
@@ -412,7 +427,7 @@ template<class T> ETS_IR_INLINE T remainder(T a, T b) {
 // exponente negativo da la parte entera (0 salvo para 1 y -1).
 template<class T> T power(T a, T b) {
     if constexpr(std::is_integral_v<T>) {
-        if constexpr(std::is_signed_v<T>) if (b < 0) { if (a == 0) std::abort(); if (a == 1) return 1; if (a == -1) return (b % 2) ? T(-1) : T(1); return 0; }
+        if constexpr(std::is_signed_v<T>) if (b < 0) { if (a == 0) fail("zero raised to negative integer exponent"); if (a == 1) return 1; if (a == -1) return (b % 2) ? T(-1) : T(1); return 0; }
         using U=std::make_unsigned_t<T>; U result=1, base=U(a); auto e=b;
         while (e > 0) { if (e & 1) result = U(result*base); base = U(base*base); e = e >> 1; }
         return cast<T>(result);
@@ -422,16 +437,88 @@ template<class T> T power(T a, T b) {
         return std::pow(a, b);
     }
 }
+template<class T> T bitNot(T a) {
+    if constexpr (std::is_floating_point_v<T>) {
+        return static_cast<T>(~ets::toInt32(static_cast<double>(a)));
+    } else {
+        return static_cast<T>(~a);
+    }
+}
+template<class T> T bitAnd(T a, T b) {
+    if constexpr (std::is_floating_point_v<T>) {
+        return static_cast<T>(ets::toInt32(static_cast<double>(a)) & ets::toInt32(static_cast<double>(b)));
+    } else {
+        return static_cast<T>(a & b);
+    }
+}
+template<class T> T bitOr(T a, T b) {
+    if constexpr (std::is_floating_point_v<T>) {
+        return static_cast<T>(ets::toInt32(static_cast<double>(a)) | ets::toInt32(static_cast<double>(b)));
+    } else {
+        return static_cast<T>(a | b);
+    }
+}
+template<class T> T bitXor(T a, T b) {
+    if constexpr (std::is_floating_point_v<T>) {
+        return static_cast<T>(ets::toInt32(static_cast<double>(a)) ^ ets::toInt32(static_cast<double>(b)));
+    } else {
+        return static_cast<T>(a ^ b);
+    }
+}
 template<class T, class U> T shiftLeft(T a, U b) {
-    using V=std::conditional_t<std::is_floating_point_v<T>,std::int64_t,T>;
-    if (b<0 || b>=sizeof(V)*8) std::abort();
-    using Unsigned=std::make_unsigned_t<V>;
-    return static_cast<T>(cast<V>(Unsigned(static_cast<V>(a)) << static_cast<unsigned>(b)));
+    if constexpr (std::is_floating_point_v<T>) {
+        const std::uint32_t lhs = ets::toUint32(static_cast<double>(a));
+        const std::uint32_t rhs = ets::toUint32(static_cast<double>(b)) & 31u;
+        return static_cast<T>(static_cast<std::int32_t>(lhs << rhs));
+    } else {
+        if (b < 0 || static_cast<std::size_t>(b) >= sizeof(T) * 8) fail("integer shift count out of range");
+        using Unsigned = std::make_unsigned_t<T>;
+        return cast<T>(static_cast<Unsigned>(a) << static_cast<unsigned>(b));
+    }
 }
 template<class T, class U> T shiftRight(T a, U b) {
-    using V=std::conditional_t<std::is_floating_point_v<T>,std::int64_t,T>;
-    if (b<0 || b>=sizeof(V)*8) std::abort();
-    return static_cast<T>(static_cast<V>(a) >> static_cast<unsigned>(b));
+    if constexpr (std::is_floating_point_v<T>) {
+        const std::int32_t lhs = ets::toInt32(static_cast<double>(a));
+        const std::uint32_t rhs = ets::toUint32(static_cast<double>(b)) & 31u;
+        return static_cast<T>(lhs >> rhs);
+    } else {
+        if (b < 0 || static_cast<std::size_t>(b) >= sizeof(T) * 8) fail("integer shift count out of range");
+        return static_cast<T>(a >> static_cast<unsigned>(b));
+    }
+}
+template<class Self, class Push>
+inline void drain_self_unique(std::unique_ptr<Self>& head, Push&& push) noexcept {
+    if (!head) return;
+    std::unique_ptr<Self> cur = std::move(head);
+    std::vector<std::unique_ptr<Self>> work;
+    while (cur) {
+        std::unique_ptr<Self> next;
+        push(*cur, [&](std::unique_ptr<Self>& child) {
+            if (!child) return;
+            if (!next) next = std::move(child);
+            else work.push_back(std::move(child));
+        });
+        cur.reset();
+        if (next) cur = std::move(next);
+        else if (!work.empty()) { cur = std::move(work.back()); work.pop_back(); }
+    }
+}
+template<class Self, class Push>
+inline void drain_self_shared(std::shared_ptr<Self>& head, Push&& push) noexcept {
+    if (!head || head.use_count() != 1) return;
+    std::shared_ptr<Self> cur = std::move(head);
+    std::vector<std::shared_ptr<Self>> work;
+    while (cur && cur.use_count() == 1) {
+        std::shared_ptr<Self> next;
+        push(*cur, [&](std::shared_ptr<Self>& child) {
+            if (!child || child.use_count() != 1) return;
+            if (!next) next = std::move(child);
+            else work.push_back(std::move(child));
+        });
+        cur.reset();
+        if (next) cur = std::move(next);
+        else if (!work.empty()) { cur = std::move(work.back()); work.pop_back(); }
+    }
 }
 #if defined(ETS_RUNTIME_PRECOMPILED) && !defined(ETS_CORE_IMPL)
 extern template struct Slot<double>;

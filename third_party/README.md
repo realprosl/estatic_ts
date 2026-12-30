@@ -10,18 +10,11 @@ transpilador no necesite `npm install`, `git submodule` ni nada similar.
   Alimenta a `runtime/ets_syntax.hpp`.
 - **`tree-sitter-typescript/`** — grammar TypeScript de Tree-sitter. Se compila
   a `tree-sitter-typescript-parser.o` + `tree-sitter-typescript-scanner.o`.
-- **`libuv/`** — librería de I/O asíncrono (submódulo git). Compilada estáticamente
-  a `build/libs/libuv/lib/libuv.a` por `scripts/build-libuv.sh`. Alimenta al
-  backend alternativo `LibuvEventLoop` en `runtime/ets_event_loop_libuv.hpp`.
-  Ver `libuv/README.md` para detalle del vendoring.
-- **`boringssl/`** — fork de OpenSSL mantenido por Google (submódulo git, `--depth 1`).
-  Compilado estáticamente a `build/libs/boringssl/lib/{libssl,libcrypto}.a` por
-  `scripts/build-boringssl.sh`. Alimenta `runtime/ets_tls.hpp`. Ver
-  `boringssl/VENDORED-NOTES.md` para detalle del vendoring.
-- **`curl/`** — librería cliente HTTP/HTTPS (submódulo git, `--depth 1`).
-  Compilada estáticamente a `build/libs/curl/lib/libcurl.a` por
-  `scripts/build-curl.sh`. Enlaza contra BoringSSL vendoreada. Ver
-  `curl/VENDORED-NOTES.md` para detalle del vendoring.
+
+Las dependencias nativas del runtime (`zlib`, `libuuid`, `OpenSSL`, `libuv`,
+`libcurl` y `Drogon`) ya no viven como submódulos en `third_party/`: las
+descarga y compila `scripts/build-runtime-deps.sh` a partir de las versiones
+fijadas en `scripts/runtime-deps.versions` dentro de `build/libs/`.
 
 ## Cómo se mantiene sincronizada
 

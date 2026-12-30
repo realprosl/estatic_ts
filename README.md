@@ -106,7 +106,7 @@ Para consultar la versión instalada:
 ```bash
 etsc --version
 etsc -v
-# etsc 1.26.0 (v64)
+# etsc 1.297.0 (v335)
 ```
 
 El `estatic.config.json` generado por `etsc init` no requiere que listes `-luv`, `-lssl`,
@@ -148,11 +148,8 @@ desde la raíz del repositorio. `--help` muestra la ayuda de los que la tienen.
 
 | Script | Qué hace | Opciones |
 |---|---|---|
-| `scripts/build-libuv.sh` | Compila libuv en estático desde `third_party/libuv/`. | `[VERSION]` (por defecto `v1.48.0`) |
-| `scripts/build-boringssl.sh` | Compila BoringSSL en estático desde `third_party/boringssl/`. | — |
-| `scripts/build-curl.sh` | Compila libcurl en estático contra la BoringSSL vendorizada. | — |
+| `scripts/build-runtime-deps.sh` | Descarga y compila en estático `zlib`, `libuuid`, `OpenSSL`, `libuv`, `libcurl` y `Drogon` según `scripts/runtime-deps.versions`. | `--out DIR`, `--only DEP`, `--list`, `--cxx CXX` |
 | `scripts/build-tree-sitter.sh` | Compila los objetos C de Tree-sitter (runtime y gramática), sin CMake. | `[DIR_SALIDA] [CXX]` |
-| `scripts/build-runtime.sh` | Precompila el runtime (`runtime/runtime_ets_*.cpp`) a `.o` cacheados. | — |
 | `scripts/build-ast-dump.sh` | Construye `build/tools/ets-ast-dump`, para inspeccionar el AST de un fichero. | `[DIR_SALIDA] [CXX]` |
 | `scripts/regenerate-tree-sitter.sh` | Regenera la gramática Tree-sitter de los editores desde la vendorizada. | — |
 | `scripts/postinstall.sh` | Se ejecuta tras `npm install`: comprueba que están las librerías del sistema que usa el runtime. | — |
@@ -610,8 +607,8 @@ También `charAt`, `charCodeAt`, `includes`, `trim`/`trimStart`/`trimEnd`
 
 - Los índices cuentan bytes UTF-8, no unidades UTF-16 como en JavaScript: en
   texto ASCII coinciden. `charCodeAt` fuera de rango da `NaN`.
-- Aún faltan `normalize` y los métodos que usan `RegExp` (`match`, `matchAll`,
-  `search`, y `replace`/`split` con expresión regular).
+- Aún falta `normalize` (los métodos con `RegExp` —`match`, `matchAll`, `search`,
+  `replace` y `split`— sí están soportados; ver [RegExp](#estaticregexp-y-literales-regex)).
 
 ## Métodos de `Array`
 
@@ -655,9 +652,8 @@ en una línea, el texto se genera ya al compilar.
   comparador inconsistente (`() => -1`) queda alguna permutación de los
   elementos, sin comportamiento indefinido.
 - `keys()`, `values()` y `entries()` devuelven arrays, no iteradores (no hay
-  `.next()`); `print(a.keys())` muestra el array.
-- Aún no se puede desestructurar en `for (const [i, x] of a.entries())`: usa
-  `e[0]` y `e[1]` (va en la tanda de Map/Set).
+  `.next()`); `print(a.keys())` muestra el array. Se puede desestructurar en
+  `for (const [i, x] of a.entries())`.
 
 ## `estatic:process`
 

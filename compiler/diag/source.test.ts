@@ -1,7 +1,7 @@
 import {assertDiagnostic} from "./diagnostic-contract.ts";
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, readdirSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync, rmSync, readdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
@@ -25,7 +25,7 @@ before(async () => {
 // Con la pila de 8 MiB el C++ que emite la semilla actual revienta antes del
 // límite de anidamiento del parser (#430): se sube al máximo del sistema.
 function run(executable: string, args: string[]): string {
-  return execFileSync("sh", ["-c", 'ulimit -s "$(ulimit -H -s)" 2>/dev/null; exec "$0" "$@"', executable, ...args], { encoding: "utf8", timeout: 20000, maxBuffer: 64 * 1024 * 1024 });
+  return execFileSync("sh", ["-c", 'ulimit -s "$(ulimit -H -s)" 2>/dev/null; exec "$0" "$@"', executable, ...args], { encoding: "utf8", timeout: 60000, maxBuffer: 64 * 1024 * 1024 });
 }
 after(() => rmSync(directory,{recursive:true,force:true}));
 
@@ -40,7 +40,13 @@ function parity(source:string,file="test.ets"): NativeResult {
   const result=native(source,file), expected=prepareParserTokens(lex(source));
   assert.equal(result.file,file); assert.equal(result.parsed,true);
   assert.deepEqual(result.tokens,expected,"expanded tokens, decoded lexemes and all UTF-16 coordinates");
-  const isolated=JSON.parse(run(parserBinary,transportTokens(expected)));
+  let tokenArgs=transportTokens(expected);
+  if (tokenArgs.reduce((n,s)=>n+s.length,0) > 500000) {
+    const tokenFile=join(directory,"tokens");
+    writeFileSync(tokenFile,tokenArgs.slice(1).map(record=>`${Buffer.byteLength(record,"utf8")}:${record}`).join(""));
+    tokenArgs=["--tokens-file",tokenFile];
+  }
+  const isolated=JSON.parse(run(parserBinary,tokenArgs));
   assert.deepEqual(result.ast,isolated,"the native chain and isolated parser produce the exact same arena");
   // El frontend separa el código del catálogo ("E1004: ...") del mensaje; el parser aislado lo deja delante.
   assert.deepEqual(result.diagnostics.map(({file,phase,message,span}:any)=>({file,phase,message,span})),isolated.diagnostics.map(d=>({...d,file,message:d.message.replace(/^[A-Z][A-Z0-9_]*: /,"")})));

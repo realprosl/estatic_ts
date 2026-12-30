@@ -15,12 +15,38 @@ int cancelProgressCb(void* clientp, curl_off_t, curl_off_t, curl_off_t, curl_off
     return (token && token->isCancelled()) ? 1 : 0;
 }
 
+bool hasForbiddenHeaderChar(const std::string& text) {
+    for (unsigned char c : text) {
+        if (c == '\r' || c == '\n' || c == '\0') return true;
+    }
+    return false;
+}
+
+bool validHeaderName(const std::string& name) {
+    if (name.empty()) return false;
+    for (unsigned char c : name) {
+        if (c <= 0x20 || c >= 0x7f || c == ':') return false;
+    }
+    return true;
+}
+
 ets::Result<ets::HttpClientResponse> performRequest(
         const std::string& method, const std::string& url,
         const std::vector<std::string>& names, const std::vector<std::string>& values,
         const std::string& body, const ets::CancellationToken* token) {
     if (token && token->isCancelled()) {
         return ets::Result<ets::HttpClientResponse>::failure("AbortError: The operation was aborted");
+    }
+    if (method.empty() || hasForbiddenHeaderChar(method) || method.find(' ') != std::string::npos) {
+        return ets::Result<ets::HttpClientResponse>::failure("TypeError: Invalid HTTP method");
+    }
+    for (std::size_t at = 0; at < names.size() && at < values.size(); ++at) {
+        if (!validHeaderName(names[at])) {
+            return ets::Result<ets::HttpClientResponse>::failure("TypeError: Invalid HTTP header name");
+        }
+        if (hasForbiddenHeaderChar(values[at])) {
+            return ets::Result<ets::HttpClientResponse>::failure("TypeError: Invalid HTTP header value");
+        }
     }
     ets::detail::ensureCurlGlobalInit();
     CURL* h = ets::detail::makeEasyHandle(url, 30);
@@ -31,6 +57,7 @@ ets::Result<ets::HttpClientResponse> performRequest(
 
     if (method == "GET") curl_easy_setopt(h, CURLOPT_HTTPGET, 1L);
     else if (method == "HEAD") curl_easy_setopt(h, CURLOPT_NOBODY, 1L);
+    else if (method == "POST") curl_easy_setopt(h, CURLOPT_POST, 1L);
     else curl_easy_setopt(h, CURLOPT_CUSTOMREQUEST, method.c_str());
 
     if (!body.empty() || (method != "GET" && method != "HEAD")) {
