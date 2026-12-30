@@ -16,6 +16,7 @@ export function exists(fileName:string):boolean{hostCode("return ets_compiler_ho
 export function readText(fileName:string):string{hostCode("return ets_compiler_host::readText(fileName);");return "";}
 export function stdinText():string{hostCode("return ets_compiler_host::stdinText();");return "";}
 export function writeText(fileName:string,text:string):boolean{hostCode("return ets_compiler_host::writeText(fileName,text);");return false;}
+export function writeBytes(fileName:string,bytes:number[]):boolean{hostCode("return ets_compiler_host::writeBytes(fileName,bytes);");return false;}
 export function files(directory:string):string[]{hostCode("return ets_compiler_host::files(directory);");let empty:string[]=[];return empty;}
 export function remove(fileName:string):boolean{hostCode("return ets_compiler_host::remove(fileName);");return false;}
 export function executable():string{hostCode("return ets_compiler_host::executable();");return "";}

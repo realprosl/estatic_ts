@@ -90,6 +90,15 @@ inline bool writeText(const std::string& path,const std::string& text){
  std::ofstream out(path,std::ios::binary);out.write(text.data(),static_cast<std::streamsize>(text.size()));
  if(!out){error="No se puede escribir "+path;return false;}return true;
 }
+inline bool writeBytes(const std::string& path,const std::vector<double>& bytes){
+ error.clear();std::error_code ec;auto parent=std::filesystem::path(path).parent_path();
+ if(!parent.empty())std::filesystem::create_directories(parent,ec);
+ if(ec){error=ec.message();return false;}
+ std::string raw;raw.resize(bytes.size());
+ for(std::size_t k=0;k<bytes.size();++k)raw[k]=static_cast<char>(static_cast<unsigned char>(static_cast<int>(bytes[k])&0xff));
+ std::ofstream out(path,std::ios::binary);out.write(raw.data(),static_cast<std::streamsize>(raw.size()));
+ if(!out){error="No se puede escribir "+path;return false;}return true;
+}
 inline std::vector<std::string> files(std::string path){
  error.clear();std::error_code ec;std::vector<std::string> out;
  std::filesystem::recursive_directory_iterator it(path,ec),end;

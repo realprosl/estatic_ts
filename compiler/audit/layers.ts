@@ -21,13 +21,13 @@ import {existsSync,readdirSync,readFileSync,statSync} from 'node:fs';
 import {dirname,join,normalize,relative} from "node:path";
 import {fileURLToPath} from "node:url";
 
-export const layers=["platform","syntax","diag","semantic","ir","backend-cpp","driver"] as const;
+export const layers=["platform","syntax","diag","semantic","ir","backend-cpp","backend-wasm","driver"] as const;
 export type Layer=typeof layers[number];
 
 const directories:Record<string,Layer>={
   platform:"platform",lexer:"syntax",ast:"syntax",parser:"syntax",diag:"diag",
   modules:"semantic",binder:"semantic",checker:"semantic",analysis:"semantic",
-  ir:"ir",backend:"backend-cpp",driver:"driver",audit:"driver",
+  ir:"ir",backend:"backend-cpp",wasm:"backend-wasm",driver:"driver",audit:"driver",
 };
 // Lo único de ir/ que puede ver el backend: el modelo (y con él, el formato wire).
 const backendFromIr=new Set(["ir/model.ts"]);
@@ -76,10 +76,11 @@ export function audit(root:string):{files:number;edges:number;violations:Violati
     for(const target of targets){
       const other=layerOf(target);
       if(!other){violations.push({kind:"unknown",file,target,message:`${file} importa ${target}, que no pertenece a ninguna capa`});continue;}
+      const isBackend=layer=="backend-cpp"||layer=="backend-wasm";
       if(other=="driver"&&target.endsWith("/demo.ts"))violations.push({kind:"layer",file,target,message:`${file} importa la entrada ${target}`});
       else if(layers.indexOf(other)>layers.indexOf(layer))violations.push({kind:"layer",file,target,message:`${file} (${layer}) importa ${target} (${other}): una capa solo puede importar de sí misma o de las de debajo`});
-      else if(layer=="backend-cpp"&&other=="ir"&&!backendFromIr.has(target))violations.push({kind:"layer",file,target,message:`${file} (backend-cpp) importa ${target}: de ir/ solo puede usar ${[...backendFromIr].join(", ")}`});
-      else if(moduleOf(target)!=moduleOf(file)&&!target.endsWith("/index.ts")&&!(layer=="backend-cpp"&&backendFromIr.has(target)))violations.push({kind:"index",file,target,message:`${file} importa ${target}: desde otro módulo solo se importa ${moduleOf(target)}/index.ts`});
+      else if(isBackend&&other=="ir"&&!backendFromIr.has(target))violations.push({kind:"layer",file,target,message:`${file} (${layer}) importa ${target}: de ir/ solo puede usar ${[...backendFromIr].join(", ")}`});
+      else if(moduleOf(target)!=moduleOf(file)&&!target.endsWith("/index.ts")&&!(isBackend&&backendFromIr.has(target)))violations.push({kind:"index",file,target,message:`${file} importa ${target}: desde otro módulo solo se importa ${moduleOf(target)}/index.ts`});
     }
   }
   // Ciclos entre archivos (DFS iterativo con colores).
