@@ -366,3 +366,39 @@ jobs:
           compile_case checker_identifier pass 'function validSymbol(part:string):boolean { let valid:boolean=true; const allowedFirst:string="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_"; const allowedRest:string=allowedFirst+"0123456789"; if(!allowedFirst.includes(part.charAt(0))) valid=false; for(let k:number=1;k<part.length;k=k+1){if(!allowedRest.includes(part.charAt(k))) valid=false;} return valid; } print(validSymbol("abc_12"));'
           printf '%s\n' 'import http from "estatic:http"; let server: Server = http.createServer(); print("ok");' > /tmp/estatic-includes/http_global.ts
           native-cpp/native/etsc /tmp/estatic-includes/http_global.ts --check --no-progress
+
+  memory-and-http:
+    name: Memoria (ASan/UBSan) y HTTP
+    runs-on: ubuntu-24.04
+    needs: plan
+    if: needs.plan.outputs.full == 'true'
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install native dev dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get -o Acquire::Retries=5 update
+          sudo apt-get -o Acquire::Retries=5 install -y libuv1-dev libcurl4-openssl-dev libssl-dev zlib1g-dev uuid-dev
+
+      - name: Run memory and HTTP test suites
+        shell: bash
+        env:
+          ESTC_ROOT: ${{ github.workspace }}
+        run: |
+          set -euo pipefail
+          npm run test:memory
+          npm run test:http-limits
+          npm run test:http-routing
+          npm run test:http-ws
+

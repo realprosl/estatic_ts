@@ -2886,11 +2886,45 @@ class WasmGenerator {
         code.localSet(resLoc);
       } else {
         if (this.layouts.of(innerTid).isString) {
+          const byteLoc: number = st.allocLocal(VAL_I32);
+          const stepLoc: number = st.allocLocal(VAL_I32);
+          const curLoc: number = st.allocLocal(VAL_I32);
+          const lenLoc: number = st.allocLocal(VAL_I32);
+          const nextLoc: number = st.allocLocal(VAL_I32);
+          this.emitGetValue(st, code, curVal); code.localSet(curLoc);
+          code.localGet(st.tmpI32A); code.mem(OP_I32_LOAD, 2, 0); code.localSet(lenLoc);
+          // Ancho del codepoint UTF-8 a partir del byte inicial en strPtr + 4 + cursor.
+          code.localGet(st.tmpI32A); code.localGet(curLoc); code.u8(OP_I32_ADD);
+          code.mem(OP_I32_LOAD8_U, 0, 4); code.localSet(byteLoc);
+          code.localGet(byteLoc); code.i32Const(0xF0); code.u8(OP_I32_GE_U);
+          code.u8(OP_IF); code.u8(BLOCK_VOID);
+            code.i32Const(4); code.localSet(stepLoc);
+          code.u8(OP_ELSE);
+            code.localGet(byteLoc); code.i32Const(0xE0); code.u8(OP_I32_GE_U);
+            code.u8(OP_IF); code.u8(BLOCK_VOID);
+              code.i32Const(3); code.localSet(stepLoc);
+            code.u8(OP_ELSE);
+              code.localGet(byteLoc); code.i32Const(0xC0); code.u8(OP_I32_GE_U);
+              code.u8(OP_IF); code.u8(BLOCK_VOID);
+                code.i32Const(2); code.localSet(stepLoc);
+              code.u8(OP_ELSE);
+                code.i32Const(1); code.localSet(stepLoc);
+              code.u8(OP_END);
+            code.u8(OP_END);
+          code.u8(OP_END);
+          code.localGet(curLoc); code.localGet(stepLoc); code.u8(OP_I32_ADD); code.localSet(nextLoc);
+          code.localGet(nextLoc); code.localGet(lenLoc); code.u8(OP_I32_GT_S);
+          code.u8(OP_IF); code.u8(BLOCK_VOID);
+            code.localGet(lenLoc); code.localSet(nextLoc);
+          code.u8(OP_END);
           code.localGet(st.tmpI32A);
-          this.emitGetValue(st, code, curVal);
-          this.emitGetValue(st, code, curVal); code.i32Const(1); code.u8(OP_I32_ADD);
+          code.localGet(curLoc);
+          code.localGet(nextLoc);
           code.call(this.rt.fnStrSlice);
           code.localSet(resLoc);
+          code.localGet(nextLoc);
+          code.localSet(st.valueLocal[curVal]);
+          return;
         } else if (innerDef.kind == "Map" && this.layouts.shape(ins.typeId).kind == "tuple") {
           // Construir tupla [key, val] desde Map.keysData y Map.valsData
           const kTid: number = innerDef.arguments[0];
@@ -2932,17 +2966,129 @@ class WasmGenerator {
       if (resLoc < 0) return;
       const def: rc<IrType> = this.layouts.shape(ins.typeId);
       if (def.kind == "Map") {
-        const kSz: number = def.arguments.length > 0 && this.layouts.of(def.arguments[0]).slotSize > 0 ? this.layouts.of(def.arguments[0]).slotSize : 4;
-        const vSz: number = def.arguments.length > 1 && this.layouts.of(def.arguments[1]).slotSize > 0 ? this.layouts.of(def.arguments[1]).slotSize : 4;
+        const kTid: number = def.arguments.length > 0 ? def.arguments[0] : 0;
+        const vTid: number = def.arguments.length > 1 ? def.arguments[1] : 0;
+        const kL: WasmTypeLayout = this.layouts.of(kTid);
+        const vL: WasmTypeLayout = this.layouts.of(vTid);
+        const kSz: number = kL.slotSize > 0 ? kL.slotSize : 4;
+        const vSz: number = vL.slotSize > 0 ? vL.slotSize : 4;
+        const mLoc: number = st.allocLocal(VAL_I32);
         code.i32Const(4); code.i32Const(kSz); code.i32Const(vSz);
         code.call(this.rt.fnMapNew);
+        code.localSet(mLoc);
+        if (ins.operands.length > 0) {
+          const srcTid: number = this.layouts.unwrapMemory(st.fn.values[ins.operands[0]]);
+          const srcDef: rc<IrType> = this.layouts.shape(srcTid);
+          if (srcDef.kind == "Array" && srcDef.arguments.length > 0) {
+            const elemTid: number = this.layouts.unwrapMemory(srcDef.arguments[0]);
+            const elemL: WasmTypeLayout = this.layouts.of(elemTid);
+            const srcLoc: number = st.allocLocal(VAL_I32);
+            const nLoc: number = st.allocLocal(VAL_I32);
+            const iLoc: number = st.allocLocal(VAL_I32);
+            const pairLoc: number = st.allocLocal(VAL_I32);
+            const keyLoc: number = st.allocLocal(kL.wasmType);
+            const valLoc: number = st.allocLocal(vL.wasmType);
+            const idxLoc: number = st.allocLocal(VAL_I32);
+            const cntLoc: number = st.allocLocal(VAL_I32);
+            const kOff: number = elemL.fieldOffsets.length > 0 ? elemL.fieldOffsets[0] : 0;
+            const vOff: number = elemL.fieldOffsets.length > 1 ? elemL.fieldOffsets[1] : 8;
+            this.emitGetValue(st, code, ins.operands[0]);
+            this.emitDerefToInner(code, st.fn.values[ins.operands[0]]);
+            code.localSet(srcLoc);
+            code.localGet(srcLoc); code.u8(OP_I32_EQZ);
+            code.u8(OP_IF); code.u8(BLOCK_VOID);
+            code.u8(OP_ELSE);
+              code.localGet(srcLoc); code.mem(OP_I32_LOAD, 2, 0); code.localSet(nLoc);
+              code.i32Const(0); code.localSet(iLoc);
+              code.u8(OP_BLOCK); code.u8(BLOCK_VOID);
+                code.u8(OP_LOOP); code.u8(BLOCK_VOID);
+                  code.localGet(iLoc); code.localGet(nLoc); code.u8(OP_I32_GE_S); code.u8(OP_BR_IF); code.u32(1);
+                  code.localGet(srcLoc); code.localGet(iLoc); code.i32Const(elemL.slotSize > 0 ? elemL.slotSize : 4);
+                  code.call(this.rt.fnArrGetAddr);
+                  this.layouts.emitLoad(code, elemTid, 0); code.localSet(pairLoc);
+                  code.localGet(pairLoc); code.u8(OP_I32_EQZ); code.u8(OP_IF); code.u8(BLOCK_VOID);
+                  code.u8(OP_ELSE);
+                    code.localGet(pairLoc); this.layouts.emitLoad(code, kTid, kOff); code.localSet(keyLoc);
+                    code.localGet(pairLoc); this.layouts.emitLoad(code, vTid, vOff); code.localSet(valLoc);
+                    this.emitFindKeyIndex(st, code, mLoc, kTid, keyLoc, idxLoc);
+                    code.localGet(idxLoc); code.i32Const(0); code.u8(OP_I32_GE_S);
+                    code.u8(OP_IF); code.u8(BLOCK_VOID);
+                      code.localGet(mLoc); code.mem(OP_I32_LOAD, 2, 12);
+                      code.localGet(idxLoc); code.i32Const(vSz); code.u8(OP_I32_MUL); code.u8(OP_I32_ADD);
+                      code.localGet(valLoc); this.layouts.emitStore(code, vTid, 0);
+                    code.u8(OP_ELSE);
+                      code.localGet(mLoc); code.i32Const(kSz); code.i32Const(vSz); code.call(this.rt.fnMapEnsureCap);
+                      code.localGet(mLoc); code.mem(OP_I32_LOAD, 2, 0); code.localSet(cntLoc);
+                      code.localGet(mLoc); code.mem(OP_I32_LOAD, 2, 8);
+                      code.localGet(cntLoc); code.i32Const(kSz); code.u8(OP_I32_MUL); code.u8(OP_I32_ADD);
+                      code.localGet(keyLoc); this.layouts.emitStore(code, kTid, 0);
+                      code.localGet(mLoc); code.mem(OP_I32_LOAD, 2, 12);
+                      code.localGet(cntLoc); code.i32Const(vSz); code.u8(OP_I32_MUL); code.u8(OP_I32_ADD);
+                      code.localGet(valLoc); this.layouts.emitStore(code, vTid, 0);
+                      code.localGet(mLoc); code.localGet(cntLoc); code.i32Const(1); code.u8(OP_I32_ADD); code.mem(OP_I32_STORE, 2, 0);
+                    code.u8(OP_END);
+                  code.u8(OP_END);
+                  code.localGet(iLoc); code.i32Const(1); code.u8(OP_I32_ADD); code.localSet(iLoc);
+                  code.u8(OP_BR); code.u32(0);
+                code.u8(OP_END);
+              code.u8(OP_END);
+            code.u8(OP_END);
+          }
+        }
+        code.localGet(mLoc);
         code.localSet(resLoc);
         return;
       }
       if (def.kind == "Set") {
-        const kSz: number = def.arguments.length > 0 && this.layouts.of(def.arguments[0]).slotSize > 0 ? this.layouts.of(def.arguments[0]).slotSize : 4;
+        const kTid: number = def.arguments.length > 0 ? def.arguments[0] : 0;
+        const kL: WasmTypeLayout = this.layouts.of(kTid);
+        const kSz: number = kL.slotSize > 0 ? kL.slotSize : 4;
+        const mLoc: number = st.allocLocal(VAL_I32);
         code.i32Const(4); code.i32Const(kSz); code.i32Const(0);
         code.call(this.rt.fnMapNew);
+        code.localSet(mLoc);
+        if (ins.operands.length > 0) {
+          const srcTid: number = this.layouts.unwrapMemory(st.fn.values[ins.operands[0]]);
+          const srcDef: rc<IrType> = this.layouts.shape(srcTid);
+          if (srcDef.kind == "Array") {
+            const srcLoc: number = st.allocLocal(VAL_I32);
+            const nLoc: number = st.allocLocal(VAL_I32);
+            const iLoc: number = st.allocLocal(VAL_I32);
+            const keyLoc: number = st.allocLocal(kL.wasmType);
+            const idxLoc: number = st.allocLocal(VAL_I32);
+            const cntLoc: number = st.allocLocal(VAL_I32);
+            this.emitGetValue(st, code, ins.operands[0]);
+            this.emitDerefToInner(code, st.fn.values[ins.operands[0]]);
+            code.localSet(srcLoc);
+            code.localGet(srcLoc); code.u8(OP_I32_EQZ);
+            code.u8(OP_IF); code.u8(BLOCK_VOID);
+            code.u8(OP_ELSE);
+              code.localGet(srcLoc); code.mem(OP_I32_LOAD, 2, 0); code.localSet(nLoc);
+              code.i32Const(0); code.localSet(iLoc);
+              code.u8(OP_BLOCK); code.u8(BLOCK_VOID);
+                code.u8(OP_LOOP); code.u8(BLOCK_VOID);
+                  code.localGet(iLoc); code.localGet(nLoc); code.u8(OP_I32_GE_S); code.u8(OP_BR_IF); code.u32(1);
+                  code.localGet(srcLoc); code.localGet(iLoc); code.i32Const(kSz);
+                  code.call(this.rt.fnArrGetAddr);
+                  this.layouts.emitLoad(code, kTid, 0); code.localSet(keyLoc);
+                  this.emitFindKeyIndex(st, code, mLoc, kTid, keyLoc, idxLoc);
+                  code.localGet(idxLoc); code.i32Const(0); code.u8(OP_I32_LT_S);
+                  code.u8(OP_IF); code.u8(BLOCK_VOID);
+                    code.localGet(mLoc); code.i32Const(kSz); code.i32Const(0); code.call(this.rt.fnMapEnsureCap);
+                    code.localGet(mLoc); code.mem(OP_I32_LOAD, 2, 0); code.localSet(cntLoc);
+                    code.localGet(mLoc); code.mem(OP_I32_LOAD, 2, 8);
+                    code.localGet(cntLoc); code.i32Const(kSz); code.u8(OP_I32_MUL); code.u8(OP_I32_ADD);
+                    code.localGet(keyLoc); this.layouts.emitStore(code, kTid, 0);
+                    code.localGet(mLoc); code.localGet(cntLoc); code.i32Const(1); code.u8(OP_I32_ADD); code.mem(OP_I32_STORE, 2, 0);
+                  code.u8(OP_END);
+                  code.localGet(iLoc); code.i32Const(1); code.u8(OP_I32_ADD); code.localSet(iLoc);
+                  code.u8(OP_BR); code.u32(0);
+                code.u8(OP_END);
+              code.u8(OP_END);
+            code.u8(OP_END);
+          }
+        }
+        code.localGet(mLoc);
         code.localSet(resLoc);
         return;
       }
@@ -4997,11 +5143,11 @@ class WasmGenerator {
     lines.push("      },");
     lines.push("      promise_resolve(id, boxPtr) {");
     lines.push("        const s = promPool[id];");
-    lines.push("        if (s && s.resolve) s.resolve({ ok: true, box: boxPtr });");
+    lines.push("        if (s && s.resolve) { const r = s.resolve; s.resolve = null; r({ ok: true, box: boxPtr }); }");
     lines.push("      },");
     lines.push("      promise_reject(id, errPtr) {");
     lines.push("        const s = promPool[id];");
-    lines.push("        if (s && s.resolve) s.resolve({ ok: false, err: errPtr });");
+    lines.push("        if (s && s.resolve) { const r = s.resolve; s.resolve = null; r({ ok: false, err: errPtr }); }");
     lines.push("      },");
     lines.push("      promise_resolved(boxPtr) { return promPush(Promise.resolve({ ok: true, box: boxPtr }), null); },");
     lines.push("      promise_rejected(errPtr) { return promPush(Promise.resolve({ ok: false, err: errPtr }), null); },");
@@ -5095,8 +5241,14 @@ class WasmGenerator {
     lines.push("    },");
     lines.push("  };");
     lines.push("  const promPool = [null];");
+    lines.push("  const promFree = [];");
     lines.push("  let mainPromId = 0;");
-    lines.push("  const promPush = (p, resolve) => { promPool.push({ promise: p, resolve }); return promPool.length - 1; };");
+    lines.push("  const promPush = (p, resolve) => {");
+    lines.push("    const entry = { promise: p, resolve };");
+    lines.push("    if (promFree.length > 0) { const id = promFree.pop(); promPool[id] = entry; return id; }");
+    lines.push("    promPool.push(entry); return promPool.length - 1;");
+    lines.push("  };");
+    lines.push("  const promRelease = (id) => { if (id > 0 && id < promPool.length && promPool[id] !== null) { promPool[id] = null; promFree.push(id); } };");
     lines.push("  const readPromIds = (arrPtr) => {");
     lines.push("    const v = new DataView(mem.buffer);");
     lines.push("    const len = v.getInt32(arrPtr, true);");
@@ -5108,7 +5260,8 @@ class WasmGenerator {
     lines.push("  const unwrapProm = async (id, kind) => {");
     lines.push("    const s = promPool[id];");
     lines.push("    if (!s) return undefined;");
-    lines.push("    const out = await s.promise;");
+    lines.push("    let out;");
+    lines.push("    try { out = await s.promise; } finally { promRelease(id); }");
     lines.push("    if (!out.ok) throw new Error('Uncaught Promise Rejection');");
     lines.push("    if (kind === 'void' || !out.box) return undefined;");
     lines.push("    const v = new DataView(mem.buffer);");

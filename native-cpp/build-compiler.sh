@@ -74,8 +74,11 @@ trap 'rm -rf "$work"' EXIT
 # La identidad del compilador que se construye: la huella de compiler/. Sin
 # ella la cache de sintaxis del compilador publicado no acierta entre procesos.
 compiler_fingerprint() {
+  local hasher
+  if command -v sha256sum >/dev/null 2>&1; then hasher=(sha256sum)
+  else hasher=(shasum -a 256); fi
   (cd "$root" && find compiler -type f \( -name '*.ts' -o -name '*.hpp' -o -name '*.cpp' \) \
-      -not -name '*.test.ts' | LC_ALL=C sort | while IFS= read -r f; do sha256sum "$f"; done) | sha256sum | cut -d' ' -f1
+      -not -name '*.test.ts' | LC_ALL=C sort | while IFS= read -r f; do "${hasher[@]}" "$f"; done) | "${hasher[@]}" | cut -d' ' -f1
 }
 flags=(--cxx-flag "$opt" --cxx-flag "-I$root")
 if ((static)); then

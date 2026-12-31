@@ -41,6 +41,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <regex>
 #include <stdexcept>
 #include <string>
@@ -196,9 +197,10 @@ public:
         std::vector<std::string> names;
         const std::string regex = pathToRegex(path, &names);
         auto active = webSocketActive_;
+        auto dispatchMutex = dispatchMutex_;
         const std::size_t limit = webSocketLimit_;
         impl_->WebSocket(regex, [=](const httplib::Request& req, httplib::ws::WebSocket& ws) {
-            serveWebSocket(req, ws, names, active, limit, onOpen, onMessage, onClose);
+            serveWebSocket(req, ws, names, active, dispatchMutex, limit, onOpen, onMessage, onClose);
         });
         return *this;
     }
@@ -234,6 +236,7 @@ private:
     static void serveWebSocket(const httplib::Request& req, httplib::ws::WebSocket& ws,
                                const std::vector<std::string>& names,
                                const std::shared_ptr<std::atomic<std::size_t>>& active,
+                               const std::shared_ptr<std::mutex>& dispatchMutex,
                                std::size_t limit, const WsOpenHandler& onOpen,
                                const WsMessageHandler& onMessage, const WsCloseHandler& onClose) {
         if (active->fetch_add(1) >= limit) {
@@ -255,7 +258,10 @@ private:
             [&ws](const std::string& text) { return ws.send(text); },
             [&ws]() { ws.close(httplib::ws::CloseStatus::Normal); });
         registry.add(connection);
-        if (onOpen) onOpen(id);
+        if (onOpen) {
+            std::lock_guard<std::mutex> lock(*dispatchMutex);
+            onOpen(id);
+        }
         std::string message;
         while (ws.is_open()) {
             const auto result = ws.read(message);
@@ -265,12 +271,18 @@ private:
                 ws.close(httplib::ws::CloseStatus::UnsupportedData, "solo texto");
                 break;
             }
-            if (onMessage) onMessage(id, std::move(message));
+            if (onMessage) {
+                std::lock_guard<std::mutex> lock(*dispatchMutex);
+                onMessage(id, std::move(message));
+            }
             message.clear();
         }
         connection->detach();
         registry.remove(id);
-        if (onClose) onClose(id);
+        if (onClose) {
+            std::lock_guard<std::mutex> lock(*dispatchMutex);
+            onClose(id);
+        }
         active->fetch_sub(1);
     }
 
@@ -288,26 +300,27 @@ private:
         // Captura por valor: cada handler se queda con su propia lista
         // de param names.
         auto h = std::move(handler);
+        auto dispatchMutex = dispatchMutex_;
 
         if (methodLower == "get") {
-            impl_->Get(regex, [h, names](const httplib::Request& req, httplib::Response& res) {
-                invokeHandler("GET", req, res, h, names);
+            impl_->Get(regex, [h, names, dispatchMutex](const httplib::Request& req, httplib::Response& res) {
+                invokeHandler("GET", req, res, h, names, dispatchMutex);
             });
         } else if (methodLower == "post") {
-            impl_->Post(regex, [h, names](const httplib::Request& req, httplib::Response& res) {
-                invokeHandler("POST", req, res, h, names);
+            impl_->Post(regex, [h, names, dispatchMutex](const httplib::Request& req, httplib::Response& res) {
+                invokeHandler("POST", req, res, h, names, dispatchMutex);
             });
         } else if (methodLower == "put") {
-            impl_->Put(regex, [h, names](const httplib::Request& req, httplib::Response& res) {
-                invokeHandler("PUT", req, res, h, names);
+            impl_->Put(regex, [h, names, dispatchMutex](const httplib::Request& req, httplib::Response& res) {
+                invokeHandler("PUT", req, res, h, names, dispatchMutex);
             });
         } else if (methodLower == "patch") {
-            impl_->Patch(regex, [h, names](const httplib::Request& req, httplib::Response& res) {
-                invokeHandler("PATCH", req, res, h, names);
+            impl_->Patch(regex, [h, names, dispatchMutex](const httplib::Request& req, httplib::Response& res) {
+                invokeHandler("PATCH", req, res, h, names, dispatchMutex);
             });
         } else if (methodLower == "delete") {
-            impl_->Delete(regex, [h, names](const httplib::Request& req, httplib::Response& res) {
-                invokeHandler("DELETE", req, res, h, names);
+            impl_->Delete(regex, [h, names, dispatchMutex](const httplib::Request& req, httplib::Response& res) {
+                invokeHandler("DELETE", req, res, h, names, dispatchMutex);
             });
         }
     }
@@ -316,7 +329,8 @@ private:
                               const httplib::Request& httpreq,
                               httplib::Response& httpres,
                               const RouteHandler& h,
-                              const std::vector<std::string>& paramNames) {
+                              const std::vector<std::string>& paramNames,
+                              const std::shared_ptr<std::mutex>& dispatchMutex) {
         // Adaptador httplib::Request -> HttpRequest.
         HttpRequest req;
         req.method = method;
@@ -351,9 +365,13 @@ private:
         }
         req.body = httpreq.body;
 
-        // Invoca el handler.
+        // Invoca el handler serializado por servidor para evitar data races
+        // sobre estado de módulo compartido entre los hilos worker de httplib.
         HttpResponse res;
-        h(req, res);
+        {
+            std::lock_guard<std::mutex> lock(*dispatchMutex);
+            h(req, res);
+        }
 
         // Adaptador HttpResponse -> httplib::Response.
         httpres.status = res.status_code();
@@ -430,6 +448,7 @@ private:
     }
 
     std::unique_ptr<httplib::Server> impl_;
+    std::shared_ptr<std::mutex> dispatchMutex_ = std::make_shared<std::mutex>();
     std::shared_ptr<std::atomic<std::size_t>> webSocketActive_ = std::make_shared<std::atomic<std::size_t>>(0);
     std::size_t webSocketLimit_ = 4;
     bool originGuard_ = false;

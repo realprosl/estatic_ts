@@ -59,12 +59,17 @@ public:
     void await_suspend(std::coroutine_handle<> handle) {
         auto state = state_;
         auto function = std::move(function_);
-        EventLoop* loop = &defaultEventLoop;
-        loop->externalJob(1);
-        blockingSubmit([state, function = std::move(function), loop, handle]() mutable {
+        auto guard = defaultEventLoop.loopGuard();
+        defaultEventLoop.externalJob(1);
+        blockingSubmit([state, function = std::move(function), guard, handle]() mutable {
             state->result.emplace(function());
-            loop->post(handle);
-            loop->externalJob(-1);
+            if (guard) {
+                std::lock_guard<std::mutex> lock(guard->mu);
+                if (guard->loop) {
+                    guard->loop->post(handle);
+                    guard->loop->externalJob(-1);
+                }
+            }
         });
     }
     T await_resume() noexcept { return std::move(*state_->result); }
@@ -95,7 +100,12 @@ struct TaskFailure {
         failure = std::current_exception(); if (detached && !handled) std::terminate();
     }
     void rethrow() { endThread(); handled = true; if (failure) std::rethrow_exception(failure); }
-    void abandon() noexcept { if (failure && !handled) std::rethrow_exception(failure); }
+    void abandon() noexcept {
+        if (!failure || handled) return;
+        handled = true;
+        if (ets_thread_exiting || std::uncaught_exceptions() > 0) return;
+        std::terminate();
+    }
 };
 #define ETS_TASK_FAILURE : PooledFrame, TaskFailure
 #else
@@ -109,23 +119,26 @@ struct TaskFailure {
 class FramePool {
     static constexpr std::size_t step = 64, sizes = 16, kept = 64;
     struct Free { Free* next; };
-    struct Lists { Free* head[sizes] = {}; std::size_t count[sizes] = {}; 
+    static bool& destroyed() noexcept { static thread_local bool dead = false; return dead; }
+    struct Lists { Free* head[sizes] = {}; std::size_t count[sizes] = {};
         // Al cerrar el hilo, lo que se suelte después va directo a operator delete.
-        ~Lists() { for (std::size_t at = 0; at < sizes; ++at) { while (head[at]) ::operator delete(std::exchange(head[at], head[at]->next)); count[at] = kept; } }
+        ~Lists() { destroyed() = true; for (std::size_t at = 0; at < sizes; ++at) { while (head[at]) ::operator delete(std::exchange(head[at], head[at]->next)); count[at] = kept; } }
     };
     static Lists& lists() { static thread_local Lists own; return own; }
 public:
+    static void touch() { if (!destroyed()) (void)lists(); }
     static void* take(std::size_t size) {
         const std::size_t at = (size + step - 1) / step - 1;
-        if (at >= sizes) return ::operator new(size);
+        if (at >= sizes || destroyed()) return ::operator new(size);
         Lists& own = lists();
         if (Free* found = own.head[at]) { own.head[at] = found->next; --own.count[at]; return found; }
         return ::operator new((at + 1) * step);
     }
     static void give(void* frame, std::size_t size) noexcept {
         const std::size_t at = (size + step - 1) / step - 1;
+        if (at >= sizes || destroyed()) { ::operator delete(frame); return; }
         Lists& own = lists();
-        if (at >= sizes || own.count[at] >= kept) { ::operator delete(frame); return; }
+        if (own.count[at] >= kept) { ::operator delete(frame); return; }
         own.head[at] = new (frame) Free{own.head[at]}; ++own.count[at];
     }
 };
@@ -200,6 +213,10 @@ public:
 #endif
     bool done() const noexcept { return !handle_ || handle_.done(); }
     void start() const noexcept {} // ya empezó al crearla (#365)
+    void onDone(std::coroutine_handle<> waiter) const noexcept {
+        if (!handle_ || handle_.done()) defaultEventLoop.resumeLater(waiter);
+        else handle_.promise().continuation = waiter;
+    }
 #if defined(ETS_EXCEPTIONS)
     // Otro se ocupa de su error (Promise.all, Promise.race…): no es un error sin capturar.
     void handled() const noexcept { if (handle_) handle_.promise().handled = true; }
@@ -262,6 +279,10 @@ public:
 #endif
     bool done() const noexcept { return !handle_ || handle_.done(); }
     void start() const noexcept {} // ya empezó al crearla (#365)
+    void onDone(std::coroutine_handle<> waiter) const noexcept {
+        if (!handle_ || handle_.done()) defaultEventLoop.resumeLater(waiter);
+        else handle_.promise().continuation = waiter;
+    }
 #if defined(ETS_EXCEPTIONS)
     // Otro se ocupa de su error (Promise.all, Promise.race…): no es un error sin capturar.
     void handled() const noexcept { if (handle_) handle_.promise().handled = true; }
@@ -460,13 +481,149 @@ ETS_API Task<void> delay(double ms);
 // Task resultante se puede usar tanto dentro de una funcion async
 // (vía `co_await`) como en un top-level await (vía `ets::syncWait`).
 template <typename T>
+struct TaskDoneAwaiter {
+    Task<T>& task;
+    bool await_ready() const noexcept { return task.done(); }
+    void await_suspend(std::coroutine_handle<> waiter) const noexcept { task.onDone(waiter); }
+    void await_resume() const noexcept {}
+};
+
+template <typename T>
 Task<std::vector<std::conditional_t<std::is_void_v<T>, std::monostate, T>>> task_all(std::vector<Task<T>> tasks) {
-    co_return all(tasks);
+    using Value = std::conditional_t<std::is_void_v<T>, std::monostate, T>;
+    const std::size_t total = tasks.size();
+    if (total == 0) co_return std::vector<Value>{};
+    struct AllState {
+        std::vector<std::optional<Value>> results;
+        std::size_t remaining = 0;
+        std::coroutine_handle<> waiter{};
+        bool resumed = false;
+#if defined(ETS_EXCEPTIONS)
+        std::exception_ptr failure;
+#endif
+        explicit AllState(std::size_t n) : results(n), remaining(n) {}
+        void completeOne(std::size_t idx, Value&& val) {
+            if (idx < results.size()) results[idx].emplace(std::move(val));
+            if (remaining > 0) --remaining;
+            if (remaining == 0 && !resumed && waiter) {
+                resumed = true;
+                defaultEventLoop.resumeLater(std::exchange(waiter, {}));
+            }
+        }
+#if defined(ETS_EXCEPTIONS)
+        void failOne(std::exception_ptr err) {
+            if (!failure) failure = std::move(err);
+            if (!resumed && waiter) {
+                resumed = true;
+                defaultEventLoop.resumeLater(std::exchange(waiter, {}));
+            }
+        }
+#endif
+        bool ready() const noexcept {
+#if defined(ETS_EXCEPTIONS)
+            if (failure) return true;
+#endif
+            return remaining == 0;
+        }
+    };
+    struct AllAwaiter {
+        std::shared_ptr<AllState> state;
+        bool await_ready() const noexcept { return state->ready(); }
+        void await_suspend(std::coroutine_handle<> waiter) noexcept { state->waiter = waiter; }
+        void await_resume() const noexcept {}
+    };
+    auto state = std::make_shared<AllState>(total);
+    auto watch = [](Task<T> task, std::size_t idx, std::shared_ptr<AllState> st) -> Task<void> {
+#if defined(ETS_EXCEPTIONS)
+        task.handled();
+        co_await TaskDoneAwaiter<T>{task};
+        try {
+            if constexpr (std::is_void_v<T>) { task.await_resume(); st->completeOne(idx, std::monostate{}); }
+            else st->completeOne(idx, task.await_resume());
+        } catch (...) {
+            if (ets_thread_exiting) throw;
+            st->failOne(std::current_exception());
+        }
+#else
+        co_await TaskDoneAwaiter<T>{task};
+        if constexpr (std::is_void_v<T>) { task.await_resume(); st->completeOne(idx, std::monostate{}); }
+        else st->completeOne(idx, task.await_resume());
+#endif
+    };
+    for (std::size_t i = 0; i < total; ++i) {
+        auto w = watch(std::move(tasks[i]), i, state);
+        if (!w.done()) defaultEventLoop.detach(w.release());
+    }
+    co_await AllAwaiter{state};
+#if defined(ETS_EXCEPTIONS)
+    if (state->failure) std::rethrow_exception(state->failure);
+#endif
+    std::vector<Value> out;
+    out.reserve(total);
+    for (auto& item : state->results) out.push_back(std::move(*item));
+    co_return out;
 }
 
 template <typename T>
 Task<T> task_race(std::vector<Task<T>> tasks) {
-    co_return race(tasks);
+    if (tasks.empty()) std::abort();
+    using Value = std::conditional_t<std::is_void_v<T>, std::monostate, T>;
+    struct RaceState {
+        bool settled = false;
+        std::optional<Value> value;
+        std::coroutine_handle<> waiter{};
+#if defined(ETS_EXCEPTIONS)
+        std::exception_ptr failure;
+#endif
+        void resolve(Value&& v) {
+            if (settled) return;
+            settled = true;
+            value.emplace(std::move(v));
+            if (waiter) defaultEventLoop.resumeLater(std::exchange(waiter, {}));
+        }
+#if defined(ETS_EXCEPTIONS)
+        void reject(std::exception_ptr err) {
+            if (settled) return;
+            settled = true;
+            failure = std::move(err);
+            if (waiter) defaultEventLoop.resumeLater(std::exchange(waiter, {}));
+        }
+#endif
+    };
+    struct RaceAwaiter {
+        std::shared_ptr<RaceState> state;
+        bool await_ready() const noexcept { return state->settled; }
+        void await_suspend(std::coroutine_handle<> waiter) noexcept { state->waiter = waiter; }
+        void await_resume() const noexcept {}
+    };
+    auto state = std::make_shared<RaceState>();
+    auto watch = [](Task<T> task, std::shared_ptr<RaceState> st) -> Task<void> {
+#if defined(ETS_EXCEPTIONS)
+        task.handled();
+        co_await TaskDoneAwaiter<T>{task};
+        try {
+            if constexpr (std::is_void_v<T>) { task.await_resume(); st->resolve(std::monostate{}); }
+            else st->resolve(task.await_resume());
+        } catch (...) {
+            if (ets_thread_exiting) throw;
+            st->reject(std::current_exception());
+        }
+#else
+        co_await TaskDoneAwaiter<T>{task};
+        if constexpr (std::is_void_v<T>) { task.await_resume(); st->resolve(std::monostate{}); }
+        else st->resolve(task.await_resume());
+#endif
+    };
+    for (auto& t : tasks) {
+        auto w = watch(std::move(t), state);
+        if (!w.done()) defaultEventLoop.detach(w.release());
+    }
+    co_await RaceAwaiter{state};
+#if defined(ETS_EXCEPTIONS)
+    if (state->failure) std::rethrow_exception(state->failure);
+#endif
+    if constexpr (std::is_void_v<T>) co_return;
+    else co_return std::move(*state->value);
 }
 
 // Promise.allSettled: sin excepciones todas las tareas acaban bien, así que
@@ -482,13 +639,13 @@ Task<std::vector<R>> task_all_settled(std::vector<Task<T>> tasks) {
 #if defined(ETS_EXCEPTIONS)
     std::vector<R> outcomes; outcomes.reserve(tasks.size());
     for (const auto& task : tasks) task.handled();
-    for (const auto& task : tasks) {
-        while (!task.done()) waitOne();
+    for (auto& task : tasks) {
+        co_await TaskDoneAwaiter<T>{task};
         outcomes.push_back(settle_result<R>(task));
     }
     co_return outcomes;
 #else
-    auto values = all(tasks);
+    auto values = co_await task_all(std::move(tasks));
     std::vector<R> settled; settled.reserve(values.size());
     for (auto& value : values) settled.push_back(R::success(std::move(value)));
     co_return settled;
@@ -496,31 +653,84 @@ Task<std::vector<R>> task_all_settled(std::vector<Task<T>> tasks) {
 }
 #if defined(ETS_EXCEPTIONS)
 // Promise.any: la primera que acaba bien; si fallan todas, lanza AggregateError (o el primer error en la sobrecarga de 1 arg).
+template <typename T>
+struct AnyState {
+    bool settled = false;
+    std::size_t remaining = 0;
+    std::optional<std::conditional_t<std::is_void_v<T>, std::monostate, T>> value;
+    std::exception_ptr firstFailure;
+    std::coroutine_handle<> waiter{};
+    explicit AnyState(std::size_t n) : remaining(n) {}
+    void succeed(std::conditional_t<std::is_void_v<T>, std::monostate, T>&& v) {
+        if (settled) return;
+        settled = true;
+        value.emplace(std::move(v));
+        if (waiter) defaultEventLoop.resumeLater(std::exchange(waiter, {}));
+    }
+    void fail(std::exception_ptr err) {
+        if (!firstFailure) firstFailure = std::move(err);
+        if (remaining > 0) --remaining;
+        if (!settled && remaining == 0 && waiter) {
+            settled = true;
+            defaultEventLoop.resumeLater(std::exchange(waiter, {}));
+        }
+    }
+    bool ready() const noexcept { return settled || remaining == 0; }
+};
+template <typename T>
+struct AnyAwaiter {
+    std::shared_ptr<AnyState<T>> state;
+    bool await_ready() const noexcept { return state->ready(); }
+    void await_suspend(std::coroutine_handle<> waiter) noexcept { state->waiter = waiter; }
+    void await_resume() const noexcept {}
+};
 template <typename T, typename MakeAggregate>
 Task<T> task_any(std::vector<Task<T>> tasks, MakeAggregate makeAggregate) {
     if (tasks.empty()) { throw makeAggregate(); }
-    for (const auto& task : tasks) task.handled();
-    for (;; waitOne()) {
-        bool pending = false;
-        for (const auto& task : tasks) {
-            if (!task.done()) pending = true;
-            else if (!task.failed()) co_return task.await_resume();
+    auto state = std::make_shared<AnyState<T>>(tasks.size());
+    auto watch = [](Task<T> task, std::shared_ptr<AnyState<T>> st) -> Task<void> {
+        task.handled();
+        co_await TaskDoneAwaiter<T>{task};
+        try {
+            if constexpr (std::is_void_v<T>) { task.await_resume(); st->succeed(std::monostate{}); }
+            else st->succeed(task.await_resume());
+        } catch (...) {
+            if (ets_thread_exiting) throw;
+            st->fail(std::current_exception());
         }
-        if (!pending) { throw makeAggregate(); }
+    };
+    for (auto& t : tasks) {
+        auto w = watch(std::move(t), state);
+        if (!w.done()) defaultEventLoop.detach(w.release());
     }
+    co_await AnyAwaiter<T>{state};
+    if (!state->value) { throw makeAggregate(); }
+    if constexpr (std::is_void_v<T>) co_return;
+    else co_return std::move(*state->value);
 }
 template <typename T>
 Task<T> task_any(std::vector<Task<T>> tasks) {
     if (tasks.empty()) std::abort();
-    for (const auto& task : tasks) task.handled();
-    for (;; waitOne()) {
-        bool pending = false;
-        for (const auto& task : tasks) {
-            if (!task.done()) pending = true;
-            else if (!task.failed()) co_return task.await_resume();
+    auto state = std::make_shared<AnyState<T>>(tasks.size());
+    auto watch = [](Task<T> task, std::shared_ptr<AnyState<T>> st) -> Task<void> {
+        task.handled();
+        co_await TaskDoneAwaiter<T>{task};
+        try {
+            if constexpr (std::is_void_v<T>) { task.await_resume(); st->succeed(std::monostate{}); }
+            else st->succeed(task.await_resume());
+        } catch (...) {
+            if (ets_thread_exiting) throw;
+            st->fail(std::current_exception());
         }
-        if (!pending) { if constexpr (std::is_void_v<T>) { tasks.front().await_resume(); co_return; } else co_return tasks.front().await_resume(); }
+    };
+    for (auto& t : tasks) {
+        auto w = watch(std::move(t), state);
+        if (!w.done()) defaultEventLoop.detach(w.release());
     }
+    co_await AnyAwaiter<T>{state};
+    if (!state->value) std::rethrow_exception(state->firstFailure);
+    if constexpr (std::is_void_v<T>) co_return;
+    else co_return std::move(*state->value);
 }
 // Llamar a una función async que puede lanzar desde código sin excepciones: su Result.
 template <typename R, typename T>

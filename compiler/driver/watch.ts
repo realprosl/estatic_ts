@@ -75,14 +75,19 @@ function takesValue(option: string): number {
 export function watchCommand(compiler: string, args: string[]): void {
   let at: number = 0; let mode: string = "build";
   if (args.length > 0 && (args[0] == "build" || args[0] == "run")) { mode = args[0]; at = 1; }
-  let options: string[] = []; let programArgs: string[] = []; let entry: string = ""; let config: string = "";
+  let options: string[] = []; let programArgs: string[] = []; let entry: string = ""; let config: string = ""; let wasmTarget: boolean = false;
   for (; at < args.length; at = at + 1) {
     const arg: string = args[at];
     if (arg == "--") { for (let k: number = at + 1; k < args.length; k = k + 1) programArgs.push(args[k]); break; }
     if (["--check", "--format", "--stdin-file", "--emit-interface", "--from-ir", "--watch-list"].includes(arg)) fail("no admite " + arg, 2);
     options.push(arg);
     const values: number = takesValue(arg);
-    for (let k: number = 0; k < values && at + 1 < args.length; k = k + 1) { at = at + 1; options.push(args[at]); if (arg == "--config") config = args[at]; }
+    for (let k: number = 0; k < values && at + 1 < args.length; k = k + 1) {
+      at = at + 1;
+      options.push(args[at]);
+      if (arg == "--config") config = args[at];
+      if (arg == "--target") wasmTarget = args[at] == "wasm";
+    }
     if (values == 0 && !arg.startsWith("-")) entry = arg;
   }
   if (programArgs.length > 0 && mode != "run") fail("los argumentos del programa requieren run", 2);
@@ -119,7 +124,15 @@ export function watchCommand(compiler: string, args: string[]): void {
     if (list.inputs.length > 0) inputs = list.inputs;
     const scan: string = status == 0 ? "" : base;
     if (status == 0 && mode == "run") {
-      let run: string[] = [list.binary.startsWith("/") || list.binary.startsWith(".") ? list.binary : "./" + list.binary];
+      const targetPath: string = list.binary.startsWith("/") || list.binary.startsWith(".") ? list.binary : "./" + list.binary;
+      let run: string[] = [];
+      if (wasmTarget || targetPath.endsWith(".wasm")) {
+        const mjsPath: string = targetPath.endsWith(".wasm") ? targetPath.slice(0, targetPath.length - 5) + ".mjs" : targetPath + ".mjs";
+        run.push("node");
+        run.push(mjsPath);
+      } else {
+        run.push(targetPath);
+      }
       for (const arg of programArgs) run.push(arg);
       program = launch(run);
       if (program < 0) fail(hostError());

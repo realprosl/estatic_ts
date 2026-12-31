@@ -75,15 +75,29 @@ class Scanner {
     return this.source.length;
   }
   interpolation(from: number): number {
-    let depth: number = 1; let k: number = from;
+    let depth: number = 1; let k: number = from; let prev: string = "{"; let prevKind: string = "punct";
     while (k < this.source.length) {
       const c: number = this.source.charCodeAt(k);
-      if (c == 34 || c == 39) k = this.quoted(k);
-      else if (c == 96) k = this.template(k);
+      if (c == 32 || c == 9 || c == 10 || c == 13 || c == 11 || c == 12) { k = k + 1; continue; }
+      if (c == 34 || c == 39) { k = this.quoted(k); prev = ""; prevKind = "text"; }
+      else if (c == 96) { k = this.template(k); prev = ""; prevKind = "text"; }
+      else if (c == 47 && k + 1 < this.source.length && this.source.charCodeAt(k + 1) == 47) { const end: number = this.source.indexOf("\n", k + 2); k = end < 0 ? this.source.length : end + 1; }
       else if (c == 47 && k + 1 < this.source.length && this.source.charCodeAt(k + 1) == 42) { const end: number = this.source.indexOf("*/", k + 2); k = end < 0 ? this.source.length : end + 2; }
-      else {
+      else if (c == 47 && regexAllowed(prev, prevKind)) {
+        const reEnd: number = this.regex(k);
+        if (reEnd > 0) { k = reEnd; prev = ""; prevKind = "text"; }
+        else { prev = "/"; prevKind = "punct"; k = k + 1; }
+      } else if (wordCharacter(c)) {
+        let end: number = k + 1;
+        while (end < this.source.length && wordCharacter(this.source.charCodeAt(end))) end = end + 1;
+        prev = this.source.slice(k, end);
+        prevKind = c >= 48 && c <= 57 ? "number" : "word";
+        k = end;
+      } else {
         if (c == 123) depth = depth + 1;
         if (c == 125) { depth = depth - 1; if (depth == 0) return k + 1; }
+        prev = this.source.slice(k, k + 1);
+        prevKind = "punct";
         k = k + 1;
       }
     }

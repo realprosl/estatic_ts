@@ -121,6 +121,12 @@ public:
     bool hasPendingWork();
     // Descarta sin reanudar todo lo pendiente (terminate() de un worker).
     void abandon() noexcept;
+    // Guarda compartida para hilos externos (BlockingAwaiter): se anula bajo lock en abandon() y ~LibuvEventLoop().
+    struct LoopGuard {
+        std::mutex mu;
+        LibuvEventLoop* loop = nullptr;
+    };
+    std::shared_ptr<LoopGuard> loopGuard() const noexcept { return guard_; }
     // Otro hilo avisará (uv_async): esperar dormido aunque no quede nada propio.
     void expectExternalWake(bool wanted) noexcept { externalWake_ = wanted; }
     // V26: solicita a run() que termine tras el `it` ciclo de eventos.
@@ -206,6 +212,7 @@ private:
     bool externalWake_ = false;
     int promiseWaits_ = 0;
     std::atomic<int> externalJobs_{0};
+    std::shared_ptr<LoopGuard> guard_;
 };
 
 }  // namespace ets

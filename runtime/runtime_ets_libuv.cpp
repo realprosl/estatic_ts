@@ -29,9 +29,15 @@ LibuvEventLoop::LibuvEventLoop() {
     loop_.data = this;
     if (uv_async_init(&loop_, &wake_, onWake) != 0) std::abort();
     wake_.data = this;
+    guard_ = std::make_shared<LoopGuard>();
+    guard_->loop = this;
 }
 
 LibuvEventLoop::~LibuvEventLoop() {
+    if (guard_) {
+        std::lock_guard lock(guard_->mu);
+        guard_->loop = nullptr;
+    }
     // Destruir primero las corrutinas detached_ para que cualquier objeto RAII
     // en sus frames cierre sus handles de libuv antes de drenar el loop y llamar
     // a uv_loop_close() (evita UV_EBUSY).
@@ -411,6 +417,10 @@ bool LibuvEventLoop::hasPendingWork() {
 }
 
 void LibuvEventLoop::abandon() noexcept {
+    if (guard_) {
+        std::lock_guard lock(guard_->mu);
+        guard_->loop = nullptr;
+    }
     while (!userTimers_.empty()) closeUserTimer(userTimers_.front().get());
     while (!userWatches_.empty()) closeUserWatch(userWatches_.front().get());
     for (auto& timer : timers_) closeTimer(timer.get());

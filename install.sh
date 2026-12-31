@@ -386,71 +386,14 @@ mkdir -p "$library/releases" "$(dirname "$destination")"
 release="$library/releases/$version-$$"
 mv "$stage" "$release"
 
-# El puntero `current` se sustituye de forma atomica.
-pointer="$library/.current-$$"
-ln -sfn "releases/$(basename "$release")" "$pointer"
-mv -T "$pointer" "$current" 2>/dev/null || { rm -f "$current"; mv "$pointer" "$current"; }
-
-# El comando se publica de forma atomica.
-command_tmp="$(dirname "$destination")/.etsc-$$"
-cp "$work/native/etsc" "$command_tmp"
-chmod +x "$command_tmp"
-mv -T "$command_tmp" "$destination" 2>/dev/null || { rm -f "$destination"; mv "$command_tmp" "$destination"; }
-
-# El comando legacy `estc` lo elimina esta distribucion si era suyo, y el
-# `nativo` de la v1 si su manifiesto declara que le pertenece.
-if [ "$owned_legacy" -eq 1 ] && [ -e "$legacy" ]; then
-  rm -f "$legacy"
-fi
-legacy_nativo="$prefix/bin/nativo"
-legacy_nativo_manifest="$prefix/lib/nativo/current/installation.json"
-if [ -e "$legacy_nativo" ] && [ -f "$legacy_nativo_manifest" ]; then
-  legacy_format="$(sed -n 's/.*"format"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$legacy_nativo_manifest" | head -1)"
-  legacy_nativo_hash="$(sed -n 's/.*"commandHash"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$legacy_nativo_manifest" | head -1)"
-  if [ "$legacy_format" = "nativo-install-1" ] && [ "$legacy_nativo_hash" = "$(hash_file "$legacy_nativo")" ]; then
-    rm -f "$legacy_nativo"
-  fi
-fi
-
-etsc_done "Publicado en $prefix"
-
-# --- Limpieza de versiones antiguas (#28) ------------------------------------
-# Conserva las dos últimas versiones en <prefix>/lib/estc/releases (la actual y
-# la inmediatamente anterior) para evitar acumular cientos de MB tras `etsc update`.
-prune_old_releases() {
-  local releases_dir="$library/releases"
-  [ -d "$releases_dir" ] || return 0
-  local current_base=""
-  [ -L "$current" ] && current_base="$(basename "$(readlink "$current")")"
-  local kept=0
-  while IFS= read -r name; do
-    [ -n "$name" ] || continue
-    if [ "$name" = "$current_base" ]; then
-      kept=$((kept + 1))
-      continue
-    fi
-    if [ "$kept" -lt 2 ]; then
-      kept=$((kept + 1))
-      continue
-    fi
-    rm -rf "${releases_dir:?}/${name:?}"
-  done < <(ls -1t "$releases_dir" 2>/dev/null || true)
-}
-
 # --- Runtime precompilado ----------------------------------------------------
-# Los .cpp del runtime se compilan una vez aqui y quedan dentro de la
-# distribucion (<release>/build/objects), de solo lectura y comunes a todos los
-# usuarios: etsc los busca ahi antes que en su cache (~/.cache/estc/objects).
-# Se compila un proyecto de prueba creado con `etsc init`, asi los objetos
-# llevan los flags por defecto de estatic.config.json.
+# Se compila antes de mover `current` y `bin/etsc`, para que un fallo no deje
+# rota la instalación activa.
 probe="$work/probe"
-# Todo el calentamiento va en una funcion para pasarlo por etsc_spin (la etiqueta
-# [install] se anima mientras compila). Con las dependencias propias, cualquier
-# libreria que no precompile hace fallar la instalacion; con --system-deps solo
-# avisa. El recuento queda en un fichero porque la funcion corre en un subproceso.
+warm_etsc="$work/native/etsc"
 warm_runtime() {
   mkdir -p "$release/build/objects"
-  if ESTC_ROOT="$current" "$destination" init "$probe" >"$work/warm.log" 2>&1; then
+  if ESTC_ROOT="$release" "$warm_etsc" init "$probe" >"$work/warm.log" 2>&1; then
     cat > "$probe/src/main.ts" <<'EOF'
 import http from "estatic:http";
 import process from "estatic:process";
@@ -462,18 +405,15 @@ async function main(): Promise<void> {
 await main();
 EOF
   fi
-  if ! { [ -f "$probe/estatic.config.json" ] && (cd "$probe" && ESTC_ROOT="$current" ESTC_OBJECT_CACHE="$release/build/objects" "$destination" build --no-progress) >>"$work/warm.log" 2>&1; }; then
+  if ! { [ -f "$probe/estatic.config.json" ] && (cd "$probe" && ESTC_ROOT="$release" ESTC_OBJECT_CACHE="$release/build/objects" "$warm_etsc" build --no-progress) >>"$work/warm.log" 2>&1; }; then
     return 1
   fi
-  # Librerias estatic: precompiladas (#377): cada modulo es una unidad propia
-  # (su cabecera solo depende de el), asi que su objeto sirve a cualquier
-  # proyecto con los flags por defecto.
   libraries_ok=0
   libraries_failed=0
   while IFS='|' read -r library_name source; do
     [ -n "$library_name" ] || continue
     printf '%s\n' "$source" > "$probe/src/main.ts"
-    if (cd "$probe" && ESTC_ROOT="$current" ESTC_OBJECT_CACHE="$release/build/objects" "$destination" build --no-progress) >>"$work/warm.log" 2>&1; then
+    if (cd "$probe" && ESTC_ROOT="$release" ESTC_OBJECT_CACHE="$release/build/objects" "$warm_etsc" build --no-progress) >>"$work/warm.log" 2>&1; then
       libraries_ok=$((libraries_ok + 1))
     else
       libraries_failed=$((libraries_failed + 1))
@@ -502,18 +442,15 @@ LIBRARIES
   if [ "$system_deps" -eq 0 ] && [ "$libraries_failed" -gt 0 ]; then
     return 1
   fi
-  # Cabeceras precompiladas del runtime (#450): son dos y fijas (con y sin
-  # asincronia), asi que valen para cualquier proyecto con los flags por defecto.
   rm -rf "$release/build/pch"
   for source in 'print(1);' 'async function main(): Promise<void> { await sleep(0); } await main();'; do
     printf '%s\n' "$source" > "$probe/src/main.ts"
-    (cd "$probe" && ESTC_ROOT="$current" ESTC_OBJECT_CACHE="$release/build/objects" ESTATIC_PCH_SYNC=1 "$destination" build --no-progress) >>"$work/warm.log" 2>&1 \
+    (cd "$probe" && ESTC_ROOT="$release" ESTC_OBJECT_CACHE="$release/build/objects" ESTATIC_PCH_SYNC=1 "$warm_etsc" build --no-progress) >>"$work/warm.log" 2>&1 \
       || etsc_warn "no se pudo precompilar la cabecera del runtime (se creará al primer uso)"
   done
-  # Lo mismo con excepciones (#533): el runtime se compila con otros flags.
   for source in 'throw new Error("x");' 'async function main(): Promise<void> { await sleep(0); throw new Error("x"); } await main();'; do
     printf '%s\n' "$source" > "$probe/src/main.ts"
-    (cd "$probe" && ESTC_ROOT="$current" ESTC_OBJECT_CACHE="$release/build/objects" ESTATIC_PCH_SYNC=1 "$destination" build --exceptions --no-progress) >>"$work/warm.log" 2>&1 \
+    (cd "$probe" && ESTC_ROOT="$release" ESTC_OBJECT_CACHE="$release/build/objects" ESTATIC_PCH_SYNC=1 "$warm_etsc" build --exceptions --no-progress) >>"$work/warm.log" 2>&1 \
       || etsc_warn "no se pudo precompilar el runtime con excepciones (se compilará al primer uso)"
   done
   printf '%s\n' "$libraries_ok" > "$work/libraries.ok"
@@ -523,17 +460,15 @@ if etsc_spin "Preparando el runtime · libuv, red, HTTP y regex" warm_runtime; t
 else
   sed 's/^/    /' "$work/warm.log" >&2 || true
   if [ "$system_deps" -eq 0 ]; then
-    fail "no se pudo precompilar el runtime con las dependencias incluidas; revisa el registro anterior"
+    rm -rf "${release:?}"
+    fail "no se pudo precompilar el runtime con las dependencias incluidas; la instalacion activa no se ha modificado"
   fi
   etsc_warn "no se pudo precompilar el runtime; el compilador lo hará al primer uso"
 fi
 
 # --- Bindings de la distribucion (#215) ----------------------------------------
-# runtime/bindings/<nombre>/ trae codigo C/C++ propio (seccion "native" de su
-# estatic.config.json). Su .a se compila aqui una vez, dentro de la distribucion;
-# un programa solo lo enlaza si importa la binding (estatic:<nombre>).
-if [ -d "$current/runtime/bindings" ]; then
-  prepare_bindings() { ESTC_ROOT="$current" "$destination" --prepare-bindings >"$work/bindings.log" 2>&1; }
+if [ -d "$release/runtime/bindings" ]; then
+  prepare_bindings() { ESTC_ROOT="$release" "$warm_etsc" --prepare-bindings >"$work/bindings.log" 2>&1; }
   if etsc_spin "Preparando las bindings" prepare_bindings; then
     while IFS= read -r line; do etsc_warn "$line"; done < <(grep '^omitida binding' "$work/bindings.log" || true)
     etsc_info "Bindings precompiladas: $(grep -c '^binding ' "$work/bindings.log" | tr -d ' ')"
@@ -542,6 +477,55 @@ if [ -d "$current/runtime/bindings" ]; then
     sed 's/^/    /' "$work/bindings.log" >&2 || true
   fi
 fi
+
+# El puntero `current` se sustituye de forma atomica solo tras pasar el calentamiento.
+pointer="$library/.current-$$"
+ln -sfn "releases/$(basename "$release")" "$pointer"
+mv -T "$pointer" "$current" 2>/dev/null || { rm -f "$current"; mv "$pointer" "$current"; }
+
+# El comando se publica de forma atomica.
+command_tmp="$(dirname "$destination")/.etsc-$$"
+cp "$warm_etsc" "$command_tmp"
+chmod +x "$command_tmp"
+mv -T "$command_tmp" "$destination" 2>/dev/null || { rm -f "$destination"; mv "$command_tmp" "$destination"; }
+
+# El comando legacy `estc` lo elimina esta distribucion si era suyo, y el
+# `nativo` de la v1 si su manifiesto declara que le pertenece.
+if [ "$owned_legacy" -eq 1 ] && [ -e "$legacy" ]; then
+  rm -f "$legacy"
+fi
+legacy_nativo="$prefix/bin/nativo"
+legacy_nativo_manifest="$prefix/lib/nativo/current/installation.json"
+if [ -e "$legacy_nativo" ] && [ -f "$legacy_nativo_manifest" ]; then
+  legacy_format="$(sed -n 's/.*"format"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$legacy_nativo_manifest" | head -1)"
+  legacy_nativo_hash="$(sed -n 's/.*"commandHash"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$legacy_nativo_manifest" | head -1)"
+  if [ "$legacy_format" = "nativo-install-1" ] && [ "$legacy_nativo_hash" = "$(hash_file "$legacy_nativo")" ]; then
+    rm -f "$legacy_nativo"
+  fi
+fi
+
+etsc_done "Publicado en $prefix"
+
+# --- Limpieza de versiones antiguas (#28) ------------------------------------
+prune_old_releases() {
+  local releases_dir="$library/releases"
+  [ -d "$releases_dir" ] || return 0
+  local current_base=""
+  [ -L "$current" ] && current_base="$(basename "$(readlink "$current")")"
+  local kept=0
+  while IFS= read -r name; do
+    [ -n "$name" ] || continue
+    if [ "$name" = "$current_base" ]; then
+      kept=$((kept + 1))
+      continue
+    fi
+    if [ "$kept" -lt 2 ]; then
+      kept=$((kept + 1))
+      continue
+    fi
+    rm -rf "${releases_dir:?}/${name:?}"
+  done < <(ls -1t "$releases_dir" 2>/dev/null || true)
+}
 
 prune_old_releases
 

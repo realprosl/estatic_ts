@@ -45,7 +45,7 @@ for arg in "$@"; do
   esac
 done
 
-echo "==> Ts2cpp postinstall (version $(grep -oP '"version":\s*"\K[^"]+' "${REPO_ROOT}/package.json"))"
+echo "==> Ts2cpp postinstall (version $(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "${REPO_ROOT}/package.json" | head -1))"
 
 # ──────────────────────────────────────────────────────────────────
 # 1. Detectar distro.

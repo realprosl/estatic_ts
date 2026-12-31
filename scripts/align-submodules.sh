@@ -15,6 +15,11 @@ while read -r path; do
   main="$(git -C "$path" rev-parse FETCH_HEAD)"
   if [[ $pinned == "$main" ]]; then echo "$path: alineado (${main:0:8})"; continue; fi
   git -C "$path" cat-file -e "$pinned^{commit}" 2>/dev/null || git -C "$path" fetch -q --depth 1 origin "$pinned"
+  if ! git -C "$path" merge-base --is-ancestor "$pinned" "$main" 2>/dev/null; then
+    echo "$path: main no es descendiente de ${pinned:0:8}; necesita revisión manual"
+    behind=1
+    continue
+  fi
   code="$(git -C "$path" diff --name-only "$pinned" "$main" | grep -vE '^(package\.json|LICENSE|.*\.md|\.github/.*)$' || true)"
   if [[ -n $code ]]; then echo "$path: main tiene código que no está en ${pinned:0:8}; necesita una PR"; behind=1; continue; fi
   if ((check)); then echo "$path: atrasado solo en la versión (${pinned:0:8} → ${main:0:8})"; behind=1; continue; fi

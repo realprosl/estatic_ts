@@ -7,7 +7,7 @@ function M.setup(options)
     error("estatic: setup necesita grammar_dir con la ruta de tree-sitter-estatic")
   end
 
-  vim.filetype.add({ extension = { ts = "estatic", ets = "estatic" } })
+  vim.filetype.add({ extension = { ets = "estatic" } })
 
   local ok, parsers = pcall(require, "nvim-treesitter.parsers")
   if not ok then
