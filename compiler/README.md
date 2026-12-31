@@ -2,8 +2,8 @@
 
 El compilador está escrito en el propio dialecto y se construye a sí mismo desde
 la semilla C++ de [`native-cpp/`](../native-cpp/README.md). El recorrido es:
-lexer → parser → módulos → expansión `@etsgen` → binder → checker (tipos,
-seguridad, efectos y `comptime`) → IR (`ets-ir-2`) → C++20.
+lexer → parser → módulos → expansión `@etsgen`/`@derive` → binder → checker
+(tipos, seguridad, efectos y `comptime`) → IR (`ets-ir-2`) → C++20 o WebAssembly 1.0 (`--target wasm`).
 
 ## Capas
 
@@ -18,6 +18,7 @@ comprueba `audit/layers.ts` (`npm run audit:layers`, también dentro de `npm tes
 | `semantic` | `modules/`, `binder/`, `checker/`, `analysis/` | diag, syntax, platform |
 | `ir` | `ir/` | semantic y las de debajo |
 | `backend-cpp` | `backend/` | de `ir/` solo `ir/model.ts`; platform |
+| `wasm` | `wasm/` | de `ir/` solo `ir/model.ts`; platform |
 | `driver` | `driver/`, `audit/` y las entradas `*/demo.ts` | todas |
 
 `ast/`, `parser/`, `checker/`, `ir/` y `backend/` son submódulos git con su
@@ -41,4 +42,5 @@ npm run test:bootstrap:binder
 npm run test:bootstrap:checker
 npm run test:bootstrap:ir
 npm run test:bootstrap:ir:cpp
+npm run test:wasm
 ```

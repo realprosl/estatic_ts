@@ -18,6 +18,7 @@
 | [`test.md`](./test.md) | `estatic:test`: librería nativa de pruebas |
 | [`native-include-cppgen.md`](./native-include-cppgen.md) | C y C++ desde Estatic |
 | [`dynamic-libraries.md`](./dynamic-libraries.md) | Librerías dinámicas |
+| [`workers.md`](./workers.md) | `estatic:worker_threads`: hilos de trabajo |
 | [`terminal.md`](./terminal.md) | `console` |
 | [`http-limits.md`](./http-limits.md) | Límites de los servidores HTTP |
 | [`cli-output.md`](./cli-output.md) | Salida de `etsc` |

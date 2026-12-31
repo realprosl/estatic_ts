@@ -61,6 +61,14 @@ Node por los de `estatic:` (antes, `etsc convert`: sigue funcionando y avisa del
 
 `--unchecked` quita la comprobación de rango de `a[i]` (fuera de rango = comportamiento indefinido) y, con `--release`, añade `-O3`.
 
+`--target cpp|wasm` elige el backend: `cpp` (por defecto, C++20 nativo) o `wasm` (WebAssembly 1.0 nativo sin dependencias externas; emite `.wasm` y wrapper `.mjs`, y con `etsc run --target wasm` lo ejecuta directamente; también con `"target": "wasm"` en `estatic.config.json`).
+
+`--fix` aplica los arreglos automáticos seguros sugeridos por el compilador (por ejemplo cambiar `const` por `let`, añadir `async`, o añadir imports faltantes). `--dry-run` muestra los cambios sin modificar ficheros y `--unsafe` aplica también arreglos con riesgo de cambiar el comportamiento. `--max-errors N` limita el número de errores mostrados (`0` = todos; por defecto `15`).
+
+`--dump-etsgen` vuelca el código generado por `@etsgen` y `@derive(...)`. `--format json` (con `--check`) emite diagnósticos en JSON para LSP, `--stdin-file <ruta>` lee el código sin guardar de esa ruta desde stdin y `--emit-interface` imprime la interfaz pública del módulo y su `interfaceHash`.
+
+`--jobs N` controla los procesos de análisis paralelo (`1..32`), `--profile-analysis` muestra tiempos/CPU/RSS por fase, `--unity` compila el programa en una sola unidad `.cpp` y `--shared` genera una librería dinámica (`.so`/`.dylib`) con las funciones `@dlexport`.
+
 `etsc --help` enumera las opciones. El driver reutiliza la configuración de
 entry, aliases, raíces, outputs, compilador, flags y bibliotecas. `init` genera
 `estatic.config.json` (con `--no-src` no crea `src/`, para una carpeta que ya
