@@ -30,14 +30,48 @@ bool validHeaderName(const std::string& name) {
     return true;
 }
 
+bool isSpecialOriginChar(unsigned char c) {
+    return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '.' || c == ':';
+}
+
+std::string asciiLower(std::string s) {
+    for (char& ch : s) if (ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch + ('a' - 'A'));
+    return s;
+}
+
+std::string extractOrigin(const std::string& url) {
+    const auto schemeEnd = url.find("://");
+    if (schemeEnd == std::string::npos) return "";
+    const std::string scheme = asciiLower(url.substr(0, schemeEnd));
+    if (scheme != "http" && scheme != "https") return "";
+    const std::size_t hostStart = schemeEnd + 3;
+    std::size_t hostEnd = url.find_first_of("/?#\\", hostStart);
+    if (hostEnd == std::string::npos) hostEnd = url.size();
+    std::string authority = url.substr(hostStart, hostEnd - hostStart);
+    const auto at = authority.rfind('@');
+    if (at != std::string::npos) authority = authority.substr(at + 1);
+    std::string host = asciiLower(authority);
+    if (scheme == "http" && host.size() > 3 && host.compare(host.size() - 3, 3, ":80") == 0) host.resize(host.size() - 3);
+    if (scheme == "https" && host.size() > 4 && host.compare(host.size() - 4, 4, ":443") == 0) host.resize(host.size() - 4);
+    for (unsigned char c : host) {
+        if (!isSpecialOriginChar(c) && c != '[' && c != ']') return "";
+    }
+    return scheme + "://" + host;
+}
+
+bool isSensitiveRedirectHeader(const std::string& name) {
+    const std::string lower = asciiLower(name);
+    return lower == "authorization" || lower == "proxy-authorization" || lower == "cookie";
+}
+
 ets::Result<ets::HttpClientResponse> performRequest(
-        const std::string& method, const std::string& url,
+        const std::string& initialMethod, const std::string& initialUrl,
         const std::vector<std::string>& names, const std::vector<std::string>& values,
-        const std::string& body, const ets::CancellationToken* token) {
+        const std::string& initialBody, const ets::CancellationToken* token) {
     if (token && token->isCancelled()) {
         return ets::Result<ets::HttpClientResponse>::failure("AbortError: The operation was aborted");
     }
-    if (method.empty() || hasForbiddenHeaderChar(method) || method.find(' ') != std::string::npos) {
+    if (initialMethod.empty() || hasForbiddenHeaderChar(initialMethod) || initialMethod.find(' ') != std::string::npos) {
         return ets::Result<ets::HttpClientResponse>::failure("TypeError: Invalid HTTP method");
     }
     for (std::size_t at = 0; at < names.size() && at < values.size(); ++at) {
@@ -49,61 +83,101 @@ ets::Result<ets::HttpClientResponse> performRequest(
         }
     }
     ets::detail::ensureCurlGlobalInit();
-    CURL* h = ets::detail::makeEasyHandle(url, 30);
-    if (!h) return ets::Result<ets::HttpClientResponse>::failure("curl_easy_init failed");
+    std::string method = initialMethod;
+    std::string url = initialUrl;
+    std::string body = initialBody;
+    const std::string initialOrigin = extractOrigin(initialUrl);
+    bool stripSensitive = false;
 
-    ets::detail::WriteBuf buffer;
-    ets::HttpClientResponse response;
+    for (int hop = 0; hop <= 5; ++hop) {
+        CURL* h = ets::detail::makeEasyHandle(url, 30);
+        if (!h) return ets::Result<ets::HttpClientResponse>::failure("curl_easy_init failed");
+        curl_easy_setopt(h, CURLOPT_FOLLOWLOCATION, 0L);
 
-    if (method == "GET") curl_easy_setopt(h, CURLOPT_HTTPGET, 1L);
-    else if (method == "HEAD") curl_easy_setopt(h, CURLOPT_NOBODY, 1L);
-    else if (method == "POST") curl_easy_setopt(h, CURLOPT_POST, 1L);
-    else curl_easy_setopt(h, CURLOPT_CUSTOMREQUEST, method.c_str());
+        ets::detail::WriteBuf buffer;
+        ets::HttpClientResponse response;
 
-    if (!body.empty() || (method != "GET" && method != "HEAD")) {
-        curl_easy_setopt(h, CURLOPT_POSTFIELDS, body.c_str());
-        curl_easy_setopt(h, CURLOPT_POSTFIELDSIZE, static_cast<long>(body.size()));
-    }
+        if (method == "GET") curl_easy_setopt(h, CURLOPT_HTTPGET, 1L);
+        else if (method == "HEAD") curl_easy_setopt(h, CURLOPT_NOBODY, 1L);
+        else if (method == "POST") curl_easy_setopt(h, CURLOPT_POST, 1L);
+        else curl_easy_setopt(h, CURLOPT_CUSTOMREQUEST, method.c_str());
 
-    struct curl_slist* headers = nullptr;
-    for (std::size_t at = 0; at < names.size() && at < values.size(); ++at) {
-        std::string line;
-        line.reserve(names[at].size() + values[at].size() + 2);
-        line.append(names[at]);
-        line.append(": ");
-        line.append(values[at]);
-        headers = curl_slist_append(headers, line.c_str());
-    }
-    if (headers) curl_easy_setopt(h, CURLOPT_HTTPHEADER, headers);
+        if (!body.empty() || (method != "GET" && method != "HEAD")) {
+            curl_easy_setopt(h, CURLOPT_POSTFIELDS, body.c_str());
+            curl_easy_setopt(h, CURLOPT_POSTFIELDSIZE, static_cast<long>(body.size()));
+        }
 
-    curl_easy_setopt(h, CURLOPT_WRITEFUNCTION, ets::detail::curlWriteCb);
-    curl_easy_setopt(h, CURLOPT_WRITEDATA, &buffer);
-    curl_easy_setopt(h, CURLOPT_HEADERFUNCTION, ets::detail::curlHeaderCb);
-    curl_easy_setopt(h, CURLOPT_HEADERDATA, &response);
+        struct curl_slist* headers = nullptr;
+        for (std::size_t at = 0; at < names.size() && at < values.size(); ++at) {
+            if (stripSensitive && isSensitiveRedirectHeader(names[at])) continue;
+            std::string line;
+            line.reserve(names[at].size() + values[at].size() + 2);
+            line.append(names[at]);
+            line.append(": ");
+            line.append(values[at]);
+            headers = curl_slist_append(headers, line.c_str());
+        }
+        if (headers) curl_easy_setopt(h, CURLOPT_HTTPHEADER, headers);
 
-    if (token) {
-        curl_easy_setopt(h, CURLOPT_NOPROGRESS, 0L);
-        curl_easy_setopt(h, CURLOPT_XFERINFOFUNCTION, cancelProgressCb);
-        curl_easy_setopt(h, CURLOPT_XFERINFODATA, const_cast<ets::CancellationToken*>(token));
-    }
+        curl_easy_setopt(h, CURLOPT_WRITEFUNCTION, ets::detail::curlWriteCb);
+        curl_easy_setopt(h, CURLOPT_WRITEDATA, &buffer);
+        curl_easy_setopt(h, CURLOPT_HEADERFUNCTION, ets::detail::curlHeaderCb);
+        curl_easy_setopt(h, CURLOPT_HEADERDATA, &response);
 
-    const CURLcode code = curl_easy_perform(h);
-    if (headers) curl_slist_free_all(headers);
+        if (token) {
+            curl_easy_setopt(h, CURLOPT_NOPROGRESS, 0L);
+            curl_easy_setopt(h, CURLOPT_XFERINFOFUNCTION, cancelProgressCb);
+            curl_easy_setopt(h, CURLOPT_XFERINFODATA, const_cast<ets::CancellationToken*>(token));
+        }
 
-    if (code != CURLE_OK) {
-        std::string error = (token && token->isCancelled())
-            ? std::string("AbortError: The operation was aborted")
-            : ("fetch " + method + " " + url + " failed: " + curl_easy_strerror(code));
+        const CURLcode code = curl_easy_perform(h);
+        if (headers) curl_slist_free_all(headers);
+
+        if (code != CURLE_OK) {
+            std::string error = (token && token->isCancelled())
+                ? std::string("AbortError: The operation was aborted")
+                : buffer.overflow
+                    ? std::string("fetch response body exceeds limit")
+                    : ("fetch " + method + " " + url + " failed: " + curl_easy_strerror(code));
+            curl_easy_cleanup(h);
+            return ets::Result<ets::HttpClientResponse>::failure(std::move(error));
+        }
+
+        long status = 0;
+        curl_easy_getinfo(h, CURLINFO_RESPONSE_CODE, &status);
+        const bool isRedirect = (status == 301 || status == 302 || status == 303 || status == 307 || status == 308);
+        if (isRedirect) {
+            char* redir = nullptr;
+            curl_easy_getinfo(h, CURLINFO_REDIRECT_URL, &redir);
+            std::string nextUrl = redir ? std::string(redir) : std::string();
+            curl_easy_cleanup(h);
+            if (nextUrl.empty()) {
+                response.status_ = static_cast<int>(status);
+                response.body_ = std::move(buffer.data);
+                return ets::Result<ets::HttpClientResponse>::success(std::move(response));
+            }
+            if (hop == 5) {
+                return ets::Result<ets::HttpClientResponse>::failure("fetch failed: too many redirects");
+            }
+            const std::string nextOrigin = extractOrigin(nextUrl);
+            if (nextOrigin.empty()) {
+                return ets::Result<ets::HttpClientResponse>::failure("fetch failed: unsupported redirect protocol");
+            }
+            if (nextOrigin != initialOrigin) stripSensitive = true;
+            if (status == 303 || ((status == 301 || status == 302) && method == "POST")) {
+                method = "GET";
+                body.clear();
+            }
+            url = std::move(nextUrl);
+            continue;
+        }
+
+        response.status_ = static_cast<int>(status);
+        response.body_ = std::move(buffer.data);
         curl_easy_cleanup(h);
-        return ets::Result<ets::HttpClientResponse>::failure(std::move(error));
+        return ets::Result<ets::HttpClientResponse>::success(std::move(response));
     }
-
-    long status = 0;
-    curl_easy_getinfo(h, CURLINFO_RESPONSE_CODE, &status);
-    response.status_ = static_cast<int>(status);
-    response.body_ = std::move(buffer.data);
-    curl_easy_cleanup(h);
-    return ets::Result<ets::HttpClientResponse>::success(std::move(response));
+    return ets::Result<ets::HttpClientResponse>::failure("fetch failed: too many redirects");
 }
 
 }  // namespace

@@ -63,9 +63,15 @@ function pkgConfig(packages: string[], option: string, work: string): string[] {
 }
 
 // Compila las fuentes de una librería a <dir>/lib<nombre>.a, o reutiliza el que ya exista.
-function archive(name: string, target: string, sources: string[], cflags: string[], cxxflags: string[], includes: string[], cc: string, cxx: string): string {
+function archive(name: string, target: string, sources: string[], cflags: string[], cxxflags: string[], includes: string[], includeDirs: string[], cc: string, cxx: string): string {
   let identity: string = "estatic-native-1\n" + name + "\n" + cc + "\n" + cxx + "\n" + cflags.join(" ") + "\n" + cxxflags.join(" ") + "\n" + includes.join(" ") + "\n";
   for (const source of sources) identity = identity + source + "\n" + contentHash(readText(source)) + "\n";
+  for (const dir of includeDirs) {
+    let headers: string[] = [];
+    for (const file of files(dir)) if (file.endsWith(".h") || file.endsWith(".hpp") || file.endsWith(".hh") || file.endsWith(".hxx") || file.endsWith(".inl")) headers.push(file);
+    headers.sort();
+    for (const h of headers) { const full: string = dir + "/" + h; identity = identity + full + "\n" + contentHash(readText(full)) + "\n"; }
+  }
   const directory: string = target + "/.estatic-build/" + contentHash(identity).slice(0, 16);
   const result: string = directory + "/lib" + name + ".a";
   if (exists(result)) return result;
@@ -89,14 +95,32 @@ function archive(name: string, target: string, sources: string[], cflags: string
   return result;
 }
 
+function safeNativeFlag(flag: string): boolean {
+  if (flag == "") return false;
+  if (flag.startsWith("@") || flag.startsWith("-fplugin") || flag.startsWith("-specs=") || flag.startsWith("-wrapper") || flag.startsWith("-B") || flag.startsWith("--sysroot")) return false;
+  return true;
+}
+
+function confinedTo(root: string, path: string): boolean {
+  const normRoot: string = normalizePath(root);
+  const normPath: string = normalizePath(path);
+  return normPath == normRoot || normPath.startsWith(normRoot + "/");
+}
+
 // Prepara el código nativo de una librería (carpeta target con su estatic.config.json).
 // Devuelve false (tras informar) si algo falla.
-export function nativeLibrary(name: string, target: string, cc: string, cxx: string, result: ref<NativeBuild>): boolean {
+export function nativeLibrary(name: string, target: string, cc: string, cxx: string, result: ref<NativeBuild>, trusted: boolean = false): boolean {
   const library: JsonValue = parseConfig(readText(target + "/estatic.config.json"));
   const native: JsonValue = jsonObjectGet(library, "native");
   if (!jsonIsObject(native)) return true;
+  let includeDirs: string[] = [];
   let includes: string[] = [];
-  for (const dir of configStrings(jsonObjectGet(native, "includeDirs"))) includes.push("-I" + joinPath(target, dir));
+  for (const dir of configStrings(jsonObjectGet(native, "includeDirs"))) {
+    const full: string = joinPath(target, dir);
+    if (!trusted && !confinedTo(target, full)) { printError("includeDir fuera de la dependencia '" + name + "': " + dir); return false; }
+    includeDirs.push(full);
+    includes.push("-I" + full);
+  }
   const packages: string[] = configStrings(jsonObjectGet(native, "pkgConfig"));
   let packageLibs: string[] = [];
   if (packages.length > 0) {
@@ -109,21 +133,35 @@ export function nativeLibrary(name: string, target: string, cc: string, cxx: str
   for (const flag of includes) if (!result.includeFlags.includes(flag)) result.includeFlags.push(flag);
   let sources: string[] = [];
   for (const pattern of configStrings(jsonObjectGet(native, "sources"))) for (const source of expandSources(target, pattern)) {
+    if (!trusted && !confinedTo(target, source)) { printError("Fuente nativa fuera de la dependencia '" + name + "': " + source); return false; }
     if (!exists(source)) { printError("Fuente nativa inexistente en " + name + ": " + source); return false; }
     if (!sources.includes(source)) sources.push(source);
   }
+  const cflags: string[] = configStrings(jsonObjectGet(native, "cflags"));
+  const cxxflags: string[] = configStrings(jsonObjectGet(native, "cxxflags"));
+  if (!trusted) {
+    for (const flag of cflags) if (!safeNativeFlag(flag)) { printError("Flag C no permitido en dependencia '" + name + "': " + flag); return false; }
+    for (const flag of cxxflags) if (!safeNativeFlag(flag)) { printError("Flag C++ no permitido en dependencia '" + name + "': " + flag); return false; }
+  }
   if (sources.length > 0) {
-    const built: string = archive(name, target, sources, configStrings(jsonObjectGet(native, "cflags")), configStrings(jsonObjectGet(native, "cxxflags")), includes, cc, cxx);
+    const built: string = archive(name, target, sources, cflags, cxxflags, includes, includeDirs, cc, cxx);
     if (built == "") return false;
     result.archives.push(built);
   }
   const build: JsonValue = jsonObjectGet(native, "build");
   if (jsonIsObject(build)) {
     const outputs: string[] = configStrings(jsonObjectGet(build, "outputs"));
+    for (const output of outputs) {
+      if (!confinedTo(target, joinPath(target, output))) { printError("Salida nativa fuera de la dependencia '" + name + "': " + output); return false; }
+    }
     let missing: boolean = false;
     for (const output of outputs) if (!exists(joinPath(target, output))) missing = true;
     const command: string = jsonAsString(jsonObjectGet(build, "command"));
     if (missing && command != "") {
+      if (!trusted && environment("ESTC_ALLOW_NATIVE_SCRIPTS") != "1") {
+        printError("La dependencia '" + name + "' solicita ejecutar un comando de compilación nativo: " + command + "\nayuda: añade \"" + name + "\" a \"trustedNativeDependencies\" en estatic.config.json o ejecuta con ESTC_ALLOW_NATIVE_SCRIPTS=1");
+        return false;
+      }
       if (!directories(target + "/.estatic-build")) { printError(hostError()); return false; }
       if (run(["sh", "-c", "cd '" + target.replaceAll("'", "'\\''") + "' && " + command], "", target + "/.estatic-build/command.err") != 0) { printError("Falló el build nativo de " + name + " (" + command + "):\n" + readText(target + "/.estatic-build/command.err").trim()); return false; }
     }
@@ -144,10 +182,12 @@ function compilerC(): string { return environment("CC") != "" ? environment("CC"
 export function nativeDependencies(config: JsonValue, base: string, cxx: string): NativeBuild {
   let result = new NativeBuild();
   const dependencies: JsonValue = jsonObjectGet(config, "dependencies");
+  const trustedList: string[] = configStrings(jsonObjectGet(config, "trustedNativeDependencies"));
   for (const name of objectKeys(dependencies)) {
     const target: string = dependencyTarget(config, base, name);
     if (target == "" || !exists(target + "/estatic.config.json")) continue;
-    if (!nativeLibrary(name, target, compilerC(), cxx, result)) { result.failed = true; return result; }
+    const isTrusted: boolean = trustedList.includes(name);
+    if (!nativeLibrary(name, target, compilerC(), cxx, result, isTrusted)) { result.failed = true; return result; }
   }
   return result;
 }
@@ -168,7 +208,7 @@ export function nativeBindings(root: string, moduleFiles: string[], cxx: string)
     if (name == "" || seen.includes(name)) continue; seen.push(name);
     const target: string = normalizePath(root + "/runtime/bindings/" + name);
     if (!exists(target + "/estatic.config.json")) continue;
-    if (!nativeLibrary(name, target, compilerC(), cxx, result)) { result.failed = true; return result; }
+    if (!nativeLibrary(name, target, compilerC(), cxx, result, true)) { result.failed = true; return result; }
   }
   return result;
 }
@@ -190,6 +230,6 @@ export function prepareBindings(root: string, cxx: string): boolean {
   let names: string[] = [];
   for (const file of files(base)) { const parts: string[] = file.split("/"); if (parts.length == 2 && parts[1] == "estatic.config.json") names.push(parts[0]); }
   names.sort();
-  for (const name of names) { const missing: string[] = missingPackages(base + "/" + name); if (missing.length > 0) { print("omitida binding " + name + ": faltan paquetes (" + missing.join(", ") + ")"); continue; } let result = new NativeBuild(); if (!nativeLibrary(name, base + "/" + name, compilerC(), cxx, result)) return false; print("binding " + name + ": " + result.archives.join(" ")); }
+  for (const name of names) { const missing: string[] = missingPackages(base + "/" + name); if (missing.length > 0) { print("omitida binding " + name + ": faltan paquetes (" + missing.join(", ") + ")"); continue; } let result = new NativeBuild(); if (!nativeLibrary(name, base + "/" + name, compilerC(), cxx, result, true)) return false; print("binding " + name + ": " + result.archives.join(" ")); }
   return true;
 }

@@ -272,7 +272,24 @@ export class __UrlState {
   constructor() {}
 }
 
-function parseAuthority(state: rc<__UrlState>, text: string, scheme: string): boolean {
+function isSpecialScheme(scheme: string): boolean {
+  return scheme == "http" || scheme == "https" || scheme == "ws" || scheme == "wss" || scheme == "ftp" || scheme == "file";
+}
+
+function hasForbiddenHostChar(host: string): boolean {
+  for (let k: number = 0; k < host.length; k = k + 1) {
+    const code: number = host.charCodeAt(k);
+    if (code == 0 || code == 9 || code == 10 || code == 13 || code == 32 ||
+        code == 35 || code == 47 || code == 60 || code == 62 || code == 63 ||
+        code == 64 || code == 92 || code == 94 || code == 124) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function parseAuthority(state: rc<__UrlState>, rawText: string, scheme: string): boolean {
+  const text: string = isSpecialScheme(scheme) ? rawText.replaceAll("\\", "/") : rawText;
   const slash: number = text.indexOf("/");
   let host: string = slash < 0 ? text : text.slice(0, slash);
   const path: string = slash < 0 ? "" : text.slice(slash);
@@ -291,13 +308,16 @@ function parseAuthority(state: rc<__UrlState>, text: string, scheme: string): bo
   if (colon >= 0 && host.indexOf("]", colon) < 0) {
     state.port = host.slice(colon + 1);
     host = host.slice(0, colon);
+    let portVal: number = 0;
     for (let k: number = 0; k < state.port.length; k = k + 1) {
       const c: string = state.port.charAt(k);
       if (c < "0" || c > "9") return false;
+      portVal = portVal * 10 + (state.port.charCodeAt(k) - 48);
+      if (portVal > 65535) return false;
     }
   }
   if (state.port == defaultPort(scheme)) state.port = "";
-  if ((host == "" && scheme != "file") || host.includes(" ")) return false;
+  if ((host == "" && scheme != "file") || hasForbiddenHostChar(host)) return false;
   state.hostname = host.toLowerCase();
   state.pathname = path == ""
     ? (defaultPort(scheme) == "" && scheme != "file" ? "" : "/")
@@ -452,6 +472,9 @@ export function fileURLToPath(url: string): Result<string, Error> {
   if (hash >= 0) path = path.slice(0, hash);
   if (path.includes("%2f") || path.includes("%2F")) {
     return resultErr<string, Error>(new TypeError("File URL path must not include encoded / characters"));
+  }
+  if (path.includes("%00")) {
+    return resultErr<string, Error>(new TypeError("File URL path must not include encoded null bytes"));
   }
   return resultOk<string, Error>(nativePercentDecode(path));
 }

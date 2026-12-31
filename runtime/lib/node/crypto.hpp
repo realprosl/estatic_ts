@@ -281,7 +281,9 @@ inline HasherClosure makeHasher(std::string name, bool hasKey, std::string key) 
 }
 
 inline std::string randomBytes(double count) {
-    std::string out(static_cast<std::size_t>(count), '\0');
+    if (!std::isfinite(count) || count < 0.0 || count > 2147483647.0) std::abort();
+    const std::size_t size = static_cast<std::size_t>(count);
+    std::string out(size, '\0');
     for (std::size_t at = 0; at < out.size(); at += 256) if (::getentropy(out.data() + at, std::min<std::size_t>(256, out.size() - at)) != 0) std::abort();
     return out;
 }
@@ -308,7 +310,10 @@ inline ets::Result<std::string> pbkdf2Sync(
     const std::string& password, const std::string& salt,
     double iterations, double keylen, const std::string& digestName) {
     const EVP_MD* md = StreamHashState::resolveMd(digestName);
-    if (!md || iterations < 1 || keylen < 0) {
+    if (!md || !std::isfinite(iterations) || !std::isfinite(keylen) ||
+        iterations < 1.0 || iterations > 2147483647.0 ||
+        keylen < 0.0 || keylen > 2147483647.0 ||
+        password.size() > 2147483647u || salt.size() > 2147483647u) {
         return ets::Result<std::string>::failure("Invalid PBKDF2 arguments");
     }
     const int len = static_cast<int>(keylen);
@@ -325,7 +330,10 @@ inline ets::Result<std::string> pbkdf2Sync(
 inline ets::Result<std::string> scryptSync(
     const std::string& password, const std::string& salt,
     double keylen, double n, double r, double p) {
-    if (keylen < 0) return ets::Result<std::string>::failure("Invalid scrypt keylen");
+    if (!std::isfinite(keylen) || !std::isfinite(n) || !std::isfinite(r) || !std::isfinite(p) ||
+        keylen < 0.0 || keylen > 2147483647.0 || n < 1.0 || r < 1.0 || p < 1.0) {
+        return ets::Result<std::string>::failure("Invalid scrypt arguments");
+    }
     const std::size_t len = static_cast<std::size_t>(keylen);
     std::string out(len, '\0');
     const int ok = ::EVP_PBE_scrypt(
@@ -402,8 +410,8 @@ inline ets::Result<std::string> cipherTransform(
         outLen = len;
     }
     if (isGcm && !encrypt) {
-        if (tag.empty() || ::EVP_CIPHER_CTX_ctrl(guard.ctx, EVP_CTRL_GCM_SET_TAG, static_cast<int>(tag.size()),
-                                                  const_cast<char*>(tag.data())) != 1) {
+        if (tag.size() != 16 || ::EVP_CIPHER_CTX_ctrl(guard.ctx, EVP_CTRL_GCM_SET_TAG, static_cast<int>(tag.size()),
+                                                      const_cast<char*>(tag.data())) != 1) {
             return ets::Result<std::string>::failure("Invalid GCM auth tag");
         }
     }

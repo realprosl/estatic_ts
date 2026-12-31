@@ -577,12 +577,15 @@ class RegexCompiler {
       }
       if (nx >= 49 && nx <= 57) {
         let num: i32 = 0;
+        let overflow: boolean = false;
         while (this.pos < this.len) {
           const d: i32 = i32(this.source.charCodeAt(this.pos));
           if (d < 48 || d > 57) break;
-          num = num * 10 + (d - 48);
+          if (num > 100000) overflow = true;
+          else num = num * 10 + (d - 48);
           this.pos = this.pos + 1;
         }
+        if (overflow) { this.error = "Invalid backreference"; return -1; }
         this.hasBackref = true;
         return this.addNode(AST_BACKREF, num, icase, 0);
       }
@@ -1686,8 +1689,9 @@ function btMatchAt(
   repSlots: i32,
   caps: ref<i32[]>,
   depth: i32,
+  budget: ref<i32[]>,
 ): boolean {
-  if (depth > 32) return false;
+  if (depth > 32) { budget[1] = 1; return false; }
   let emptyPos: i32[] = [];
   for (let i: i32 = 0; i < emptySlots; i = i + 1) emptyPos.push(-1);
   let repCount: i32[] = [];
@@ -1702,11 +1706,11 @@ function btMatchAt(
 
   let pc: i32 = startPc;
   let pos: i32 = startPos;
-  let steps: i32 = 0;
 
   while (true) {
-    steps = steps + 1;
-    if (steps > 2000000) return false;
+    if (budget[1] != 0) return false;
+    budget[0] = budget[0] - 1;
+    if (budget[0] < 0) { budget[1] = 1; return false; }
     const idx: i32 = pc * 3;
     const op: i32 = code[idx];
     let failed: boolean = false;
@@ -1774,11 +1778,14 @@ function btMatchAt(
       for (let s: i32 = 0; s < numSlots; s = s + 1) subCaps.push(caps[s]);
       let matched: boolean = false;
       if (lookKind == 0 || lookKind == 1) {
-        matched = btMatchAt(code, classes, literals, text, len, pc + 1, pos, -1, numSlots, emptySlots, repSlots, ref(subCaps), depth + 1);
+        matched = btMatchAt(code, classes, literals, text, len, pc + 1, pos, -1, numSlots, emptySlots, repSlots, ref(subCaps), depth + 1, budget);
+        if (budget[1] != 0) return false;
       } else {
         for (let lbStart: i32 = pos; lbStart >= 0; lbStart = lbStart - 1) {
           for (let s: i32 = 0; s < numSlots; s = s + 1) subCaps[s] = caps[s];
-          if (btMatchAt(code, classes, literals, text, len, pc + 1, lbStart, pos, numSlots, emptySlots, repSlots, ref(subCaps), depth + 1)) {
+          const hit: boolean = btMatchAt(code, classes, literals, text, len, pc + 1, lbStart, pos, numSlots, emptySlots, repSlots, ref(subCaps), depth + 1, budget);
+          if (budget[1] != 0) return false;
+          if (hit) {
             matched = true; break;
           }
         }
@@ -1843,19 +1850,24 @@ function runBacktrackVM(
   const repSlots: i32 = i32(meta.length) > 8 ? meta[8] : 0;
 
   let caps: i32[] = allocI32(numSlots, i32(-1));
+  let budget: i32[] = [i32(2000000), i32(0)];
 
   if (anchored || anchoredStart) {
     if (anchoredStart && from != i32(0)) return [];
-    return btMatchAt(code, classes, literals, text, len, i32(0), from, i32(-1), numSlots, emptySlots, repSlots, ref(caps), i32(0)) ? caps : [];
+    const ok: boolean = btMatchAt(code, classes, literals, text, len, i32(0), from, i32(-1), numSlots, emptySlots, repSlots, ref(caps), i32(0), ref(budget));
+    return (ok && budget[1] == i32(0)) ? caps : [];
   }
 
   let pos: i32 = from;
   while (pos <= len) {
+    if (budget[1] != i32(0)) return [];
     const cand: i32 = nextCandidate(text, classes, literals, meta, pos, len);
     if (cand < i32(0) || cand > len) return [];
     pos = cand;
     for (let s: i32 = i32(0); s < numSlots; s = s + i32(1)) caps[s] = i32(-1);
-    if (btMatchAt(code, classes, literals, text, len, i32(0), pos, i32(-1), numSlots, emptySlots, repSlots, ref(caps), i32(0))) return caps;
+    const ok: boolean = btMatchAt(code, classes, literals, text, len, i32(0), pos, i32(-1), numSlots, emptySlots, repSlots, ref(caps), i32(0), ref(budget));
+    if (budget[1] != i32(0)) return [];
+    if (ok) return caps;
     pos = pos + i32(1);
   }
   return [];

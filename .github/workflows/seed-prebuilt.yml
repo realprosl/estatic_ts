@@ -31,8 +31,7 @@ on:
       - .github/workflows/seed-prebuilt.yml
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
 
 concurrency:
   group: seed-prebuilt-${{ github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != 'ci-completa' && format('-{0}', github.run_id) || '' }}
@@ -136,14 +135,11 @@ jobs:
   publish:
     # Los binarios NO van a main: se publican en la rama `prebuilt`, que se
     # sobrescribe con un único commit (force-push) para no acumular historial.
-    # native-cpp/fetch-prebuilt.sh la descarga con --depth 1.
-    # También desde las PRs del propio repositorio (#201): se guardan bajo la
-    # huella de sus fuentes, así al fusionar ya hay binario para la versión
-    # nueva. Solo main actualiza además <plataforma>/ (el «último»).
+    # Solo ejecuciones no-PR sobre main tienen permiso de escritura.
     needs: build
-    if: >-
-      (github.event_name != 'pull_request' && github.ref == 'refs/heads/main') ||
-      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
+    permissions:
+      contents: write
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     concurrency:
       group: prebuilt-publish
       cancel-in-progress: false
@@ -167,15 +163,25 @@ jobs:
           fi
           keep=12
           for d in "$RUNNER_TEMP"/seeds/seed-*; do
+            [ -d "$d" ] || continue
             platform="${d##*/seed-}"
-            if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
-              rm -rf "$tree/$platform"
-              mkdir -p "$tree/$platform"
-              cp -R "$d"/. "$tree/$platform/"
-            fi
+            rm -rf "$tree/$platform"
+            mkdir -p "$tree/$platform"
+            cp -R "$d"/. "$tree/$platform/"
             # Por huella de fuentes (la del compilador): fetch-prebuilt.sh baja
             # la que corresponde a cada versión. Se conservan las $keep últimas.
-            inputs="$(cat "$d/compiler/inputs.sha256")"
+            if [ -f "$d/compiler/inputs.sha256" ]; then
+              inputs="$(cat "$d/compiler/inputs.sha256")"
+            elif [ -f "$d/inputs.sha256" ]; then
+              inputs="$(cat "$d/inputs.sha256")"
+            else
+              echo "::warning::Sin inputs.sha256 en $platform; se omite by-inputs"
+              continue
+            fi
+            if ! [[ "$inputs" =~ ^[0-9a-f]{64}$ ]]; then
+              echo "::error::inputs.sha256 inválido en $platform: $inputs"
+              exit 1
+            fi
             store="$tree/by-inputs/$platform"; mkdir -p "$store"
             rm -rf "$store/$inputs"; mkdir -p "$store/$inputs"; cp -R "$d"/. "$store/$inputs/"
             { echo "$inputs"; grep -vx "$inputs" "$store/index.txt" 2>/dev/null || true; } | head -n "$keep" > "$store/index.tmp"
@@ -184,6 +190,7 @@ jobs:
               old="$(basename "$old")"; grep -qx "$old" "$store/index.txt" || rm -rf "$store/$old"
             done
           done
+          (cd "$tree" && find . -type f -name etsc | LC_ALL=C sort | xargs -r sha256sum > SHA256SUMS)
           rm -f "$tree/README.md"
           {
             echo "# Precompilados de etsc"

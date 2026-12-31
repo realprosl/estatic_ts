@@ -5,6 +5,7 @@
 // las cabeceras del programa.
 #include "runtime/ets_http_curl_client.hpp"
 #include <curl/curl.h>
+#include <limits>
 #include <mutex>
 #include <string>
 
@@ -27,13 +28,26 @@ inline void ensureCurlGlobalInit() {
 namespace detail {
 
 // Buffer de escritura que crece con cada llamada al callback.
+#include <limits>
+constexpr size_t kDefaultMaxCurlBodyBytes = 64u * 1024u * 1024u;
 struct WriteBuf {
     std::string data;
+    size_t maxBytes = kDefaultMaxCurlBodyBytes;
+    bool overflow = false;
 };
 inline size_t curlWriteCb(char* p, size_t s, size_t n, void* ud) {
     auto* b = static_cast<WriteBuf*>(ud);
-    b->data.append(p, s * n);
-    return s * n;
+    if (s != 0 && n > std::numeric_limits<size_t>::max() / s) {
+        b->overflow = true;
+        return 0;
+    }
+    const size_t total = s * n;
+    if (total > b->maxBytes || b->data.size() > b->maxBytes - total) {
+        b->overflow = true;
+        return 0;
+    }
+    b->data.append(p, total);
+    return total;
 }
 
 // Header callback: cada header llega como una linea "Name: Value\r\n".

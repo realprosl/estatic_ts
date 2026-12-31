@@ -24,7 +24,12 @@ struct InflateGuard {
     ~InflateGuard() { if (active) ::inflateEnd(&strm); }
 };
 
+constexpr std::size_t kMaxDecompressBytes = 64u * 1024u * 1024u;
+
 inline ets::Result<std::string> compressWithWindow(const std::string& input, int windowBits, int level) {
+    if (input.size() > 0xffffffffu) {
+        return ets::Result<std::string>::failure("zlib input too large");
+    }
     DeflateGuard guard;
     if (::deflateInit2(&guard.strm, level, Z_DEFLATED, windowBits, 8, Z_DEFAULT_STRATEGY) != Z_OK) {
         return ets::Result<std::string>::failure("zlib deflateInit2 failed");
@@ -53,7 +58,10 @@ inline ets::Result<std::string> compressWithWindow(const std::string& input, int
     return ets::Result<std::string>::success(std::move(out));
 }
 
-inline ets::Result<std::string> decompressWithWindow(const std::string& input, int windowBits) {
+inline ets::Result<std::string> decompressWithWindow(const std::string& input, int windowBits, std::size_t maxBytes = kMaxDecompressBytes) {
+    if (input.size() > 0xffffffffu) {
+        return ets::Result<std::string>::failure("zlib input too large");
+    }
     InflateGuard guard;
     if (::inflateInit2(&guard.strm, windowBits) != Z_OK) {
         return ets::Result<std::string>::failure("zlib inflateInit2 failed");
@@ -64,7 +72,8 @@ inline ets::Result<std::string> decompressWithWindow(const std::string& input, i
     guard.strm.avail_in = static_cast<uInt>(input.size());
 
     std::string out;
-    out.reserve(input.size() * 2 + 64);
+    const std::size_t initialCap = input.size() < maxBytes / 2 ? input.size() * 2 + 64 : maxBytes;
+    out.reserve(initialCap < 65536u ? initialCap : 65536u);
     char chunk[16384];
 
     int ret = Z_OK;
@@ -77,7 +86,12 @@ inline ets::Result<std::string> decompressWithWindow(const std::string& input, i
                 guard.strm.msg ? std::string(guard.strm.msg) : "incorrect header check");
         }
         const std::size_t produced = sizeof(chunk) - guard.strm.avail_out;
-        if (produced > 0) out.append(chunk, produced);
+        if (produced > 0) {
+            if (produced > maxBytes || out.size() > maxBytes - produced) {
+                return ets::Result<std::string>::failure("zlib decompressed output exceeds limit");
+            }
+            out.append(chunk, produced);
+        }
         if (ret == Z_BUF_ERROR && produced == 0) {
             return ets::Result<std::string>::failure("unexpected end of file");
         }

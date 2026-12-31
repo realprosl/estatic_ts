@@ -85,10 +85,19 @@ function checkedReference(reference: string): string {
   return reference;
 }
 
+function gitProtocolArgs(url: string): string[] {
+  const isLocal: boolean = url.startsWith("file://") || url.startsWith("/") || url.startsWith("./") || url.startsWith("../");
+  if (isLocal) return ["-c", "protocol.allow=never", "-c", "protocol.file.allow=always"];
+  return ["-c", "protocol.allow=never", "-c", "protocol.https.allow=always", "-c", "protocol.ssh.allow=always"];
+}
+
 function remoteRefs(url: string, kind: string, work: string): string[] {
   checkedUrl(url);
   const file: string = work + "/refs-" + kind.slice(2, kind.length);
-  if (run(["git", "ls-remote", kind, "--", url], file, file + ".err") != 0) packageError("No se puede leer el repositorio " + url + "\nayuda: comprueba la URL, tu conexión y que tengas acceso (git ls-remote " + url + ")");
+  let cmd: string[] = ["git"];
+  for (const a of gitProtocolArgs(url)) cmd.push(a);
+  cmd.push("ls-remote"); cmd.push(kind); cmd.push("--"); cmd.push(url);
+  if (run(cmd, file, file + ".err") != 0) packageError("No se puede leer el repositorio " + url + "\nayuda: comprueba la URL, tu conexión y que tengas acceso (git ls-remote " + url + ")");
   let names: string[] = []; const prefix: string = kind == "--tags" ? "refs/tags/" : "refs/heads/";
   for (const line of readText(file).split("\n")) { const at: number = line.indexOf(prefix, 0); if (at >= 0) { const name: string = line.slice(at + prefix.length, line.length); if (!name.endsWith("^{}") && !names.includes(name)) names.push(name); } }
   return names;
@@ -146,7 +155,11 @@ export function download(url: string, reference: string, destination: string, wa
   }
   if (!directories(destination)) packageError("No se puede crear " + destination + ": " + hostError());
   const staging: string = destination + "/.descarga-" + numberToString(Math.floor(now()));
-  if (run(["git", "-c", "advice.detachedHead=false", "clone", "-q", "--depth", "1", "--branch", reference, "--", url, staging], "", work + "/clone.err") != 0) {
+  let cloneCmd: string[] = ["git"];
+  for (const a of gitProtocolArgs(url)) cloneCmd.push(a);
+  cloneCmd.push("-c"); cloneCmd.push("advice.detachedHead=false");
+  cloneCmd.push("clone"); cloneCmd.push("-q"); cloneCmd.push("--depth"); cloneCmd.push("1"); cloneCmd.push("--branch"); cloneCmd.push(reference); cloneCmd.push("--"); cloneCmd.push(url); cloneCmd.push(staging);
+  if (run(cloneCmd, "", work + "/clone.err") != 0) {
     run(["rm", "-rf", staging]); packageError("No se pudo descargar " + url + " (" + reference + ")\n" + readText(work + "/clone.err").trim());
   }
   run(["git", "-C", staging, "rev-parse", "HEAD"], work + "/commit"); const commit: string = readText(work + "/commit").trim();
