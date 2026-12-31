@@ -11,7 +11,7 @@
       {
         "id": "estatic",
         "aliases": ["Estatic", "estatic"],
-        "extensions": [".ts", ".ets"],
+        "extensions": [".ets"],
         "configuration": "./language-configuration.json"
       }
     ],

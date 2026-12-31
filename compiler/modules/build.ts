@@ -12,9 +12,17 @@ export const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 // La semilla: el compilador nativo que construye el frontend.
 function seedCompiler(): string {
   const seed = process.env.ESTATIC_SEED ?? "";
-  if (seed == "") return "";
-  if (!existsSync(seed)) throw new Error("ESTATIC_SEED no existe: " + seed);
-  return seed;
+  if (seed != "") {
+    if (!existsSync(seed)) throw new Error("ESTATIC_SEED no existe: " + seed);
+    return seed;
+  }
+  const plat = process.platform === "darwin" ? "darwin" : "linux";
+  const arch = process.arch === "arm64" ? "arm64" : "x86_64";
+  const candidate = join(root, "native-cpp", "prebuilt", `${plat}-${arch}`, "etsc");
+  if (existsSync(candidate)) return candidate;
+  const compilerCandidate = join(root, "native-cpp", "prebuilt", `${plat}-${arch}`, "compiler", "etsc");
+  if (existsSync(compilerCandidate)) return compilerCandidate;
+  return "";
 }
 
 // Construye el frontend con el compilador nativo: el analiza y emite el IR,

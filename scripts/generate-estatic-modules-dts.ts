@@ -63,8 +63,28 @@ function splitMembers(body: string): string[] {
   const out: string[] = [];
   let depth = 0;
   let current = "";
+  let quote = "";
   for (let at = 0; at < body.length; at = at + 1) {
     const char = body[at];
+    const next = body[at + 1] ?? "";
+    if (quote != "") {
+      current = current + char;
+      if (char == "\\") { current = current + next; at = at + 1; continue; }
+      if (char == quote) quote = "";
+      continue;
+    }
+    if (char == "/" && next == "/") {
+      while (at < body.length && body[at] != "\n") at = at + 1;
+      current = current + "\n";
+      continue;
+    }
+    if (char == "/" && next == "*") {
+      at = at + 2;
+      while (at < body.length && !(body[at] == "*" && body[at + 1] == "/")) at = at + 1;
+      at = at + 1;
+      continue;
+    }
+    if (char == "\"" || char == "'" || char == "`") { quote = char; current = current + char; continue; }
     if (char == "{") depth = depth + 1;
     if (char == "}") depth = depth - 1;
     if ((char == ";" || char == "}") && depth == 0) {
@@ -108,8 +128,7 @@ function ambientParams(text: string): string {
   }).join(", ");
 }
 
-// Quita los comentarios de línea de un texto, sin tocar los `//` que están
-// dentro de una cadena.
+// Quita los comentarios de línea y de bloque de un texto, sin tocar cadenas.
 function stripComments(text: string): string {
   let out = "";
   let quote = "";
@@ -127,9 +146,36 @@ function stripComments(text: string): string {
       out = out + "\n";
       continue;
     }
+    if (char == "/" && text[at + 1] == "*") {
+      at = at + 2;
+      while (at < text.length && !(text[at] == "*" && text[at + 1] == "/")) at = at + 1;
+      at = at + 1;
+      continue;
+    }
     out = out + char;
   }
   return out;
+}
+
+// Quita el inicializador de nivel superior (`= expr`) sin tocar `=>` ni `=` dentro de paréntesis/genéricos.
+function stripFieldInitializer(rawType: string): string {
+  let depth = 0;
+  let quote = "";
+  for (let at = 0; at < rawType.length; at = at + 1) {
+    const c = rawType[at];
+    if (quote != "") {
+      if (c == "\\") { at = at + 1; continue; }
+      if (c == quote) quote = "";
+      continue;
+    }
+    if (c == "\"" || c == "'" || c == "`") { quote = c; continue; }
+    if (c == "(" || c == "<" || c == "[" || c == "{") depth = depth + 1;
+    else if (c == ")" || (c == ">" && rawType[at - 1] != "=") || c == "]" || c == "}") depth = depth - 1;
+    else if (c == "=" && depth == 0 && rawType[at + 1] != ">" && rawType[at + 1] != "=") {
+      return rawType.slice(0, at).trim();
+    }
+  }
+  return rawType.trim();
 }
 
 // Un miembro de clase: campo, método o constructor -> declaración ambiental.
@@ -140,7 +186,7 @@ function ambientMember(member: string): string | null {
   // asi que se reconoce antes que un metodo.
   const field = /^(static\s+)?([A-Za-z_$][\w$]*)\s*:\s*([^;]+)$/.exec(text);
   if (field) {
-    const type = field[3].replace(/=\s*.+$/, "").trim();
+    const type = stripFieldInitializer(field[3]);
     return "  " + (field[1] ?? "") + field[2] + ": " + type + ";";
   }
   const open = text.indexOf("(");

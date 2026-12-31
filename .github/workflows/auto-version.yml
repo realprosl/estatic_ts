@@ -42,7 +42,7 @@ jobs:
         with:
           submodules: recursive
           ref: main
-          fetch-depth: 50
+          fetch-depth: 200
 
       - name: Bump version on main and tag it
         shell: bash

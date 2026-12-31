@@ -85,10 +85,25 @@ function analyze(file: string, text: string, options: LoaderOptions, infer: bool
   for (const d of project.binding.diagnostics) if (d.file == file) result.remaining.push(new ConvertNote(lineOf(text, byteIndex(text, d.token.offset)), d.code, plainDiagnostic(d.code, d.message)));
   for (const d of project.checked.diagnostics) if (d.file == file) result.remaining.push(new ConvertNote(lineOf(text, byteIndex(text, d.token.offset)), d.code, plainDiagnostic(d.code, d.message)));
   if (!infer) { setInferReturnTypes(false); return result; }
+  const isIdent = (c: number): boolean => (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95 || c == 36;
+  const hasWord = (hay: string, word: string): boolean => {
+    let pos: number = hay.indexOf(word, 0);
+    while (pos >= 0) {
+      const beforeOk: boolean = pos == 0 || !isIdent(hay.charCodeAt(pos - 1));
+      const end: number = pos + word.length;
+      const afterOk: boolean = end >= hay.length || !isIdent(hay.charCodeAt(end));
+      if (beforeOk && afterOk) return true;
+      pos = hay.indexOf(word, pos + 1);
+    }
+    return false;
+  };
   // const n: any = 5 → const n: number = 5. Los demás any se quedan como están.
   for (const sid of project.checked.spared) {
     const symbol = project.binding.symbols[sid]; if (symbol.module != module) continue; const from: number = byteIndex(text, nodes[symbol.node].start.offset); const at: number = text.indexOf(": any", from); const equals: number = text.indexOf("=", from);
-    if (at < 0 || equals < at) continue; const known: string = project.checked.symbolTypes[sid]; edits.push(new ConvertEdit(at + 2, 3, known)); result.changes.push("línea " + numberToString(lineOf(text, at)) + ": " + symbol.name + ": any → " + known);
+    if (at < 0 || equals < at) continue;
+    const afterAt: number = at + 5;
+    if (afterAt < text.length && isIdent(text.charCodeAt(afterAt))) continue;
+    const known: string = project.checked.symbolTypes[sid]; edits.push(new ConvertEdit(at + 2, 3, known)); result.changes.push("línea " + numberToString(lineOf(text, at)) + ": " + symbol.name + ": any → " + known);
   }
   let writer = new TypeWriter(project.graph, project.binding, project.checked);
   for (let id: number = 0; id < nodes.length; id = id + 1) {
@@ -103,7 +118,7 @@ function analyze(file: string, text: string, options: LoaderOptions, infer: bool
     const at: number = afterParameters(text, byteIndex(text, nodes[body].start.offset));
     const name: string = nodes[id].get(AttributeKind.Name);
     // Sin tipo que se pueda escribir, la función se queda como está y sale en el informe (E1002).
-    if (at < 0 || inferred == "" || inferred.indexOf("any") >= 0 || inferred.indexOf("unknown") >= 0) continue;
+    if (at < 0 || inferred == "" || hasWord(inferred, "any") || hasWord(inferred, "unknown")) continue;
     edits.push(new ConvertEdit(at, 0, ": " + inferred));
     result.changes.push("línea " + numberToString(lineOf(text, at)) + ": " + name + "(): " + inferred);
   }

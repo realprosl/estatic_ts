@@ -60,8 +60,12 @@ inline std::string metadata(const std::string& file) {
 #else
     const struct timespec& modified = s.st_mtim; const struct timespec& changed = s.st_ctim;
 #endif
-    return std::to_string(s.st_size)+"|"+std::to_string(modified.tv_sec)+":"+std::to_string(modified.tv_nsec)
-        +"|"+std::to_string(changed.tv_sec)+":"+std::to_string(changed.tv_nsec)
+    auto pad9 = [](long n) {
+        std::string s = std::to_string(n);
+        return s.size() < 9 ? std::string(9 - s.size(), '0') + s : s;
+    };
+    return std::to_string(s.st_size)+"|"+std::to_string(modified.tv_sec)+":"+pad9(modified.tv_nsec)
+        +"|"+std::to_string(changed.tv_sec)+":"+pad9(changed.tv_nsec)
         +"|"+std::to_string(s.st_dev)+"|"+std::to_string(s.st_ino);
 }
 inline std::vector<std::string> readSnapshot(const std::string& file) {

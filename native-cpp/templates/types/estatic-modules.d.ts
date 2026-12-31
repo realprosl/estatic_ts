@@ -15,7 +15,7 @@ declare module "estatic:async" {
   export function retry<T>(factory: () => Promise<T>, times: number, delayMs: number, sentinel: T): Promise<T>;
   export class __AbortListener {
   id: number;
-  fn: ();
+  fn: () => void;
   constructor(id: number, fn: () => void);
   }
   export class __AbortState {
@@ -33,9 +33,7 @@ declare module "estatic:async" {
   constructor(state: rc<__AbortState>);
   get aborted(): boolean;
   get reason(): string | undefined;
-  /** Token nativo para pasar directamente a operaciones cancelables del runtime. */
   token(): CancellationToken;
-  /** Registra un oyente para el evento "abort". Devuelve un id para removeListener. */
   onAbort(listener: () => void): number;
   addEventListener(event: string, listener: () => void): number;
   removeAbortListener(id: number): void;
@@ -167,11 +165,8 @@ declare module "estatic:events" {
     }
     class Performance {
     constructor();
-    /** Milisegundos monotónicos transcurridos desde timeOrigin. */
     now(): number;
-    /** Registra una marca con el instante actual. */
     mark(name: string): PerformanceEntry;
-    /** Mide la duración entre dos marcas(o desde startMark hasta ahora). */
     measure(name: string, startMark?: string, endMark?: string): PerformanceEntry;
     clearMarks(name?: string): void;
     }
@@ -183,7 +178,7 @@ declare module "estatic:events" {
     function retry<T>(factory: () => Promise<T>, times: number, delayMs: number, sentinel: T): Promise<T>;
     class __AbortListener {
     id: number;
-    fn: ();
+    fn: () => void;
     constructor(id: number, fn: () => void);
     }
     class __AbortState {
@@ -201,9 +196,7 @@ declare module "estatic:events" {
     constructor(state: rc<__AbortState>);
     get aborted(): boolean;
     get reason(): string | undefined;
-    /** Token nativo para pasar directamente a operaciones cancelables del runtime. */
     token(): CancellationToken;
-    /** Registra un oyente para el evento "abort". Devuelve un id para removeListener. */
     onAbort(listener: () => void): number;
     addEventListener(event: string, listener: () => void): number;
     removeAbortListener(id: number): void;
@@ -254,7 +247,7 @@ declare module "estatic:events" {
   }
   export class __TargetListener {
   id: number;
-  fn: (event: Event);
+  fn: (event: Event) => void;
   once: boolean;
   constructor(id: number, fn: (event: Event) => void, once: boolean);
   }
@@ -269,7 +262,6 @@ declare module "estatic:events" {
   }
   export class EventTarget {
   constructor();
-  devuelve un identificador para removeListenerById si se desea quitar. */
   addEventListener(type: string, listener: (event: Event) => void, options?: AddEventListenerOptions): number;
   removeEventListener(type: string, id: number): void;
   dispatchEvent(event: Event): boolean;
@@ -311,7 +303,7 @@ declare module "estatic:fetch" {
     function retry<T>(factory: () => Promise<T>, times: number, delayMs: number, sentinel: T): Promise<T>;
     class __AbortListener {
     id: number;
-    fn: ();
+    fn: () => void;
     constructor(id: number, fn: () => void);
     }
     class __AbortState {
@@ -329,9 +321,7 @@ declare module "estatic:fetch" {
     constructor(state: rc<__AbortState>);
     get aborted(): boolean;
     get reason(): string | undefined;
-    /** Token nativo para pasar directamente a operaciones cancelables del runtime. */
     token(): CancellationToken;
-    /** Registra un oyente para el evento "abort". Devuelve un id para removeListener. */
     onAbort(listener: () => void): number;
     addEventListener(event: string, listener: () => void): number;
     removeAbortListener(id: number): void;
@@ -1122,11 +1112,8 @@ declare module "estatic:perf" {
   }
   export class Performance {
   constructor();
-  /** Milisegundos monotónicos transcurridos desde timeOrigin. */
   now(): number;
-  /** Registra una marca con el instante actual. */
   mark(name: string): PerformanceEntry;
-  /** Mide la duración entre dos marcas(o desde startMark hasta ahora). */
   measure(name: string, startMark?: string, endMark?: string): PerformanceEntry;
   clearMarks(name?: string): void;
   }
@@ -1200,9 +1187,11 @@ declare module "estatic:regexp" {
   lastOffsets: i32[];
   lastGroups: string[];
   constructor(pattern: string, flags?: string);
+  static fromCompiled(comp: CompiledRegex): RegExp;
   exec(text: string): string[] | undefined;
   test(text: string): boolean;
-  /** Pares `[inicio, fin]` del último match y cada grupo(equivalente al flag `d` / `indices`). */
+  groupIndex(name: string): number;
+  group(name: string): string;
   lastIndices(): number[];
   toString(): string;
   }
@@ -1221,7 +1210,7 @@ declare module "estatic:stream" {
   errored: boolean;
   errorMessage: string;
   locked: boolean;
-  waiters: (();
+  waiters: (() => void)[];
   constructor();
   }
   export class ReadableStreamDefaultController<T> {
@@ -1255,9 +1244,9 @@ declare module "estatic:stream" {
     abort?: (reason?: string) => void;
   }
   export class __WritableState<T> {
-  onWrite: ((chunk: T);
-  onClose: (();
-  onAbort: ((reason?: string);
+  onWrite: ((chunk: T) => void)[];
+  onClose: (() => void)[];
+  onAbort: ((reason?: string) => void)[];
   closed: boolean;
   locked: boolean;
   constructor();
@@ -1369,7 +1358,7 @@ declare module "estatic:timers" {
     function retry<T>(factory: () => Promise<T>, times: number, delayMs: number, sentinel: T): Promise<T>;
     class __AbortListener {
     id: number;
-    fn: ();
+    fn: () => void;
     constructor(id: number, fn: () => void);
     }
     class __AbortState {
@@ -1387,9 +1376,7 @@ declare module "estatic:timers" {
     constructor(state: rc<__AbortState>);
     get aborted(): boolean;
     get reason(): string | undefined;
-    /** Token nativo para pasar directamente a operaciones cancelables del runtime. */
     token(): CancellationToken;
-    /** Registra un oyente para el evento "abort". Devuelve un id para removeListener. */
     onAbort(listener: () => void): number;
     addEventListener(event: string, listener: () => void): number;
     removeAbortListener(id: number): void;
@@ -1567,14 +1554,10 @@ declare module "estatic:websocket" {
   constructor(connection: rc<WebSocketConnection>);
   send(text: string): Promise<Result<boolean, Error>>;
   sendBytes(data: string): Promise<Result<boolean, Error>>;
-  /** Siguiente mensaje. Si se agota el plazo da error, pero la conexión sigue abierta. */
   receive(timeout?: number): Promise<Result<WebSocketMessage, Error>>;
-  /** Se despide y corta. */
   close(code?: number, reason?: string): Promise<void>;
-  /** Corta sin despedirse: quien espera en receive recibe un error. */
   destroy(): void;
   isOpen(): boolean;
-  /** 0 mientras está abierta. */
   closeCode(): number;
   closeReason(): string;
   }

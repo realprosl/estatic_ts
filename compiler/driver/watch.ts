@@ -69,7 +69,7 @@ function stopProcess(pid: number): void {
 // El valor de las opciones que llevan uno: no puede confundirse con la entrada.
 function takesValue(option: string): number {
   if (option == "--alias") return 2;
-  return ["-o", "--binary", "--from-ir", "--emit-ir", "--config", "--cxx", "--root", "--cache", "--cxx-flag", "--link-flag", "--library", "--jobs"].includes(option) ? 1 : 0;
+  return ["-o", "--binary", "--from-ir", "--emit-ir", "--config", "--cxx", "--root", "--cache", "--cxx-flag", "--link-flag", "--library", "--jobs", "--target", "--max-errors"].includes(option) ? 1 : 0;
 }
 
 export function watchCommand(compiler: string, args: string[]): void {

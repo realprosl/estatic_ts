@@ -469,28 +469,34 @@ declare global {
   }
 
 
-  // El checker también acepta estos nombres planos en firmas ETS.
-  type Request = http.Request;
-  type Response = http.Response;
-  type HttpClientResponse = http.HttpClientResponse;
+  // Tipos de HTTP en el ámbito global (estatic:http los reexporta).
+  interface Request {
+    readonly method: string;
+    readonly path: string;
+    readonly body: string;
+    header(name: string): string;
+    param(name: string): string;
+    query(name: string): string;
+  }
+  interface Response {
+    status(code: number): Response;
+    header(name: string, value: string): Response;
+    send(body: string): void;
+    json(body: string): void;
+  }
+  interface HttpClientResponse {
+    readonly status: number;
+    readonly body: string;
+    header(name: string): string;
+  }
 
-  // Los handlers reciben (req: http.Request, res: http.Response).
-  //
-  // V28: decorator "cpp_drogon" (escribir como @cpp_drogon en el .ets)
-  // para activar el backend Drogon (alto rendimiento) en lugar del
-  // default cpp-httplib. Ejemplo:
-  //   @cpp_drogon
-  //   const api = http.createServer()
-  // El nombre es libre; el tipo Server puede ser explicito o inferido.
-  // Selecciona un backend para todos los Server del programa, no por instancia.
-  // Requiere libdrogon-dev instalado. Compilacion: ver docs §17.
   class Server extends Sealed {
     /** Registra un handler para method + path. path puede tener :params. */
-    get(path: string, handler: (req: http.Request, res: http.Response) => void): void;
-    post(path: string, handler: (req: http.Request, res: http.Response) => void): void;
-    put(path: string, handler: (req: http.Request, res: http.Response) => void): void;
-    patch(path: string, handler: (req: http.Request, res: http.Response) => void): void;
-    delete(path: string, handler: (req: http.Request, res: http.Response) => void): void;
+    get(path: string, handler: (req: Request, res: Response) => void): void;
+    post(path: string, handler: (req: Request, res: Response) => void): void;
+    put(path: string, handler: (req: Request, res: Response) => void): void;
+    patch(path: string, handler: (req: Request, res: Response) => void): void;
+    delete(path: string, handler: (req: Request, res: Response) => void): void;
     /** Arranca el server en 0.0.0.0:port. Bloquea hasta SIGINT. */
     listen(port: number): void;
   }

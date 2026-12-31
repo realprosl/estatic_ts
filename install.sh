@@ -347,7 +347,8 @@ cp "$repo_dir/package.json" "$stage/package.json"
 
 # El compilador instalado usa el compilador que se pidio al instalar.
 if [ -f "$stage/templates/estatic.config.json" ]; then
-  sed "s/\"command\": \"[^\"]*\"/\"command\": \"$cxx\"/" "$stage/templates/estatic.config.json" > "$stage/templates/estatic.config.json.tmp"
+  cxx_esc="$(printf '%s' "$cxx" | sed 's/[&|\\]/\\&/g')"
+  sed "s|\"command\": \"[^\"]*\"|\"command\": \"$cxx_esc\"|" "$stage/templates/estatic.config.json" > "$stage/templates/estatic.config.json.tmp"
   mv "$stage/templates/estatic.config.json.tmp" "$stage/templates/estatic.config.json"
 fi
 
