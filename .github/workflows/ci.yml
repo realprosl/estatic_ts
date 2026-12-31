@@ -365,4 +365,4 @@ jobs:
           compile_case function_arg pass 'function check(s: string): boolean { return s.includes("x"); } print(check("xyz"));'
           compile_case checker_identifier pass 'function validSymbol(part:string):boolean { let valid:boolean=true; const allowedFirst:string="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_"; const allowedRest:string=allowedFirst+"0123456789"; if(!allowedFirst.includes(part.charAt(0))) valid=false; for(let k:number=1;k<part.length;k=k+1){if(!allowedRest.includes(part.charAt(k))) valid=false;} return valid; } print(validSymbol("abc_12"));'
           printf '%s\n' 'import http from "estatic:http"; let server: Server = http.createServer(); print("ok");' > /tmp/estatic-includes/http_global.ts
-          native-cpp/native/etsc build /tmp/estatic-includes/http_global.ts --check --no-progress
+          native-cpp/native/etsc /tmp/estatic-includes/http_global.ts --check --no-progress
