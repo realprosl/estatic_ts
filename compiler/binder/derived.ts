@@ -453,7 +453,8 @@ export class DerivedExpander {
   // La interfaz "Mapped" de esa especificación en el módulo (la misma especificación, el mismo nombre).
   mappedInterface(module: number, spec: string, token: rc<ParserToken>): string {
     const key: string = "Mapped#" + spec + "#"; let h1: number = 0; let h2: number = 2166136261;
-    for (let at: number = 0; at < key.length; at = at + 1) { const ch: number = key.charCodeAt(at); h1 = (h1 * 31 + ch) % 4294967296; h2 = ((h2 ^ ch) * 16777619) % 4294967296; }
+    for (let at: number = 0; at < key.length; at = at + 1) { const ch: number = key.charCodeAt(at); h1 = (h1 * 31 + ch) % 4294967296; h2 = (((h2 ^ ch) >>> 0) * 16777619) % 4294967296; }
+    if (h1 < 0) h1 = h1 + 4294967296; if (h2 < 0) h2 = h2 + 4294967296;
     const name: string = "__Mapped_" + numberToString(h1) + "_" + numberToString(h2);
     const root: number = this.graph.modules[module].cached.result.ast.root;
     for (const edge of this.graph.modules[module].cached.result.ast.nodes[root].edges) {

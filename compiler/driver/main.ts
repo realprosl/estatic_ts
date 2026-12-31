@@ -117,6 +117,15 @@ function envDepsMatch(path:string):boolean{
  }
  return true;
 }
+function embedDepsMatch(path:string):boolean{
+ const snap=readSnapshot(path);if(snap.length<2||snap[1]!=""||snap[0]=="")return true;
+ for(const line of snap[0].split("\n")){
+  if(line=="")continue;const tab=line.indexOf("\t");if(tab<=0)return false;
+  const file=line.slice(0,tab);const expected=line.slice(tab+1,line.length);
+  if(!exists(file)||fileMetadata(file)!=expected)return false;
+ }
+ return true;
+}
 let maxErrorsLimit:number=15;
 let fixMode:boolean=false;
 let fixDryRun:boolean=false;
@@ -210,7 +219,7 @@ function sourceIr(entry:string,options:LoaderOptions,verbose:boolean,needIr:bool
  const irKey=irCacheKey(graph,options);
  // La clave está también aparte, para no leer un IR de cientos de MB que no sirve.
  const keySnapshot=irKey!=""?readSnapshot(irCachePath(options,entry)+".key"):[""];
- if(irKey!=""&&keySnapshot[0]==irKey&&envDepsMatch(irCachePath(options,entry)+".env")){const snapshot=readSnapshot(irCachePath(options,entry));const newline=snapshot.length>=2&&snapshot[1]==""?snapshot[0].indexOf("\n"):-1;
+ if(irKey!=""&&keySnapshot[0]==irKey&&envDepsMatch(irCachePath(options,entry)+".env")&&embedDepsMatch(irCachePath(options,entry)+".embed")){const snapshot=readSnapshot(irCachePath(options,entry));const newline=snapshot.length>=2&&snapshot[1]==""?snapshot[0].indexOf("\n"):-1;
   if(newline>0&&snapshot[0].slice(0,newline)==irKey){const cachedProfile=profileBegin();progressDetail("Sin cambios en las fuentes: se reutiliza el IR verificado");const text=snapshot[0].slice(newline+1,snapshot[0].length);
    // Solo comprobar (--check): no hace falta reconstruir el IR, basta su texto.
    if(environment("ESTATIC_VERIFY_CACHE")=="1"){formattedIr=text;let reused=new IrProject();verifyCachedResult(entry,options,reused);}
@@ -227,6 +236,11 @@ function sourceIr(entry:string,options:LoaderOptions,verbose:boolean,needIr:bool
   if(warnings.length>0)writeText(irCachePath(options,entry)+".avisos",irKey);
   if(project.checked.envDeps.length>0)publishRecord(irCachePath(options,entry)+".env",project.checked.envDeps.join("\n"));
   else if(exists(irCachePath(options,entry)+".env"))remove(irCachePath(options,entry)+".env");
+  if(project.checked.embeddedFiles.length>0){
+   let embedLines:string[]=[];
+   for(const ef of project.checked.embeddedFiles){const c=canonicalFile(ef);const p=c!=""?c:ef;embedLines.push(p+"\t"+fileMetadata(p));}
+   publishRecord(irCachePath(options,entry)+".embed",embedLines.join("\n"));
+  }else if(exists(irCachePath(options,entry)+".embed"))remove(irCachePath(options,entry)+".embed");
   // Al construir no hace falta el texto: un proceso hijo lo escribe en la caché
   // mientras este genera y compila el C++ (finishIrCache lo espera al final).
   if(needIr)irWriter=forkWorker();
@@ -908,7 +922,7 @@ function main():void{
   let nativeRoots:string[]=libraryRoots.slice(0,libraryRoots.length);for(const alias of options.aliases)if(!nativeRoots.includes(alias.target))nativeRoots.push(alias.target);
   for(const library of nativeRoots){keyArgs.push("library "+library);if(exists(library+"/estatic.config.json"))keyArgs.push("library-config "+contentHash(readText(library+"/estatic.config.json")));for(const file of files(library+"/native"))keyArgs.push("library-native "+file+" "+contentHash(readText(library+"/native/"+file)));}
   if(directories(options.cacheDirectory)){fingerprintPath=options.cacheDirectory+"/build-fingerprint";fingerprintKey=buildKey(keyArgs,configText,root,cxx,options.cacheDirectory+"/build-fingerprint");}
-  if(fingerprintPath!=""&&fingerprintCurrent(fingerprintPath,fingerprintKey)&&envDepsMatch(irCachePath(options,entry)+".env")){
+  if(fingerprintPath!=""&&fingerprintCurrent(fingerprintPath,fingerprintKey)&&envDepsMatch(irCachePath(options,entry)+".env")&&embedDepsMatch(irCachePath(options,entry)+".embed")){
    if(watchList!="")for(const line of readText(fingerprintPath).split("\n"))if(line.startsWith("in\t"))analyzedFiles.push(line.split("\t")[1]);
    publishWatchList(binary);progressStart("Sin cambios: se reutiliza el binario");progressSummary(output,binary);if(warnSlow)warnUnoptimized();
    if(run){let command:string[]=[normalizePath(binary)];for(const arg of programArgs)command.push(arg);exitProcess(execute(command));}

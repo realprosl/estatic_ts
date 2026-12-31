@@ -105,8 +105,9 @@ test("runtime leaks: ChildProcess, readline, node:http y ~LibuvEventLoop rompen 
   const rl = readFileSync("runtime/lib/node/readline.ts", "utf8");
   assert.match(rl, /state\.lines\s*=\s*\[\];\s*state\.ends\s*=\s*\[\]/);
   const http = readFileSync("runtime/lib/node/http.ts", "utf8");
-  // Como en Node, ni el cuerpo, ni las conexiones, ni lo que tarda una respuesta tienen un tope propio.
-  assert.doesNotMatch(http, /bodyLimit|maxConnections|refuse\(connection, (413|503)\)|checks\s*>=/);
+  // Ni las conexiones ni lo que tarda una respuesta tienen un tope fijo; el límite de cuerpo es configurable (maxBodyBytes, desactivable con 0).
+  assert.doesNotMatch(http, /maxConnections|refuse\(connection, 503\)|checks\s*>=/);
+  assert.match(http, /maxBodyBytes/);
   assert.match(http, /state\.handlers\s*=\s*\[\];\s*state\.asyncHandlers\s*=\s*\[\]/);
   const uv = readFileSync("runtime/runtime_ets_libuv.cpp", "utf8");
   const dtor = uv.slice(uv.indexOf("LibuvEventLoop::~LibuvEventLoop()"), uv.indexOf("LibuvEventLoop::TimerEntry*"));

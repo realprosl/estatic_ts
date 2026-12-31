@@ -112,10 +112,10 @@ declare global {
 
   /** Simbolo fantasma que, al aparecer en la firma de un tipo, hace que
    *  TS rechace cualquier intento de extends. NO se puede importar. */
-  declare const __noExtend: unique symbol;
+  const __noExtend: unique symbol;
   /** Simbolo fantasma que, al aparecer en la firma de un tipo, hace que
    *  TS rechace cualquier intento de 'throw new X()'. NO se puede importar. */
-  declare const __noThrow: unique symbol;
+  const __noThrow: unique symbol;
 
   // Helper para que las clases declaradas mas abajo (Map, Set, Optional,
   // Result, Promise, Task) sean sealed. El type-checker de Estatic ya

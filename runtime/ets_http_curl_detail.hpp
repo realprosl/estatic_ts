@@ -28,7 +28,6 @@ inline void ensureCurlGlobalInit() {
 namespace detail {
 
 // Buffer de escritura que crece con cada llamada al callback.
-#include <limits>
 constexpr size_t kDefaultMaxCurlBodyBytes = 64u * 1024u * 1024u;
 struct WriteBuf {
     std::string data;

@@ -435,8 +435,11 @@ class WasmGenerator {
       bAdapt.u8(OP_CALL_INDIRECT); bAdapt.u32(adaptTypeIdx); bAdapt.u32(0);
       this.mod.setFuncBody(fnCallAdapt, noLoc, bAdapt);
       this.mod.addExport("__ets_call_adapt", EXPORT_FUNC, fnCallAdapt);
-
-      const fnExcTake: number = this.mod.reserveFunc(noParams, rI32);
+    }
+    if (this.rt.globExcActive >= 0) {
+      let rI32Exc: number[] = [VAL_I32];
+      let noLocExc: number[] = [];
+      const fnExcTake: number = this.mod.reserveFunc(noParams, rI32Exc);
       let bExc: ByteBuf = new ByteBuf();
       bExc.globalGet(this.rt.globExcActive);
       bExc.u8(OP_IF); bExc.u8(VAL_I32);
@@ -445,7 +448,7 @@ class WasmGenerator {
       bExc.u8(OP_ELSE);
         bExc.i32Const(0);
       bExc.u8(OP_END);
-      this.mod.setFuncBody(fnExcTake, noLoc, bExc);
+      this.mod.setFuncBody(fnExcTake, noLocExc, bExc);
       this.mod.addExport("__ets_exc_take", EXPORT_FUNC, fnExcTake);
     }
 
@@ -2097,6 +2100,20 @@ class WasmGenerator {
       code.localGet(st.placeLocal[pIdx]);
       return;
     }
+    if (pl.kind == "index") {
+      const baseType: number = this.layouts.unwrapMemory(st.fn.places[pl.base].typeId);
+      if (this.layouts.of(baseType).isString) {
+        this.emitLoadPlace(st, code, pl.base);
+        const idxType: number = st.fn.values[pl.index];
+        this.emitGetValue(st, code, pl.index);
+        this.emitToI32(code, idxType);
+        code.localTee(st.tmpI32B);
+        code.localGet(st.tmpI32B);
+        code.i32Const(1); code.u8(OP_I32_ADD);
+        code.call(this.rt.fnStrSlice);
+        return;
+      }
+    }
     this.emitPlaceAddr(st, code, pIdx);
     this.layouts.emitLoad(code, pl.typeId, 0);
   }
@@ -2250,6 +2267,9 @@ class WasmGenerator {
     if (op == "cell") {
       // Aloja una celda compartida en heap y guarda su puntero i32 en placeCellLocal[ins.place].
       const pl: rc<IrPlace> = st.fn.places[ins.place];
+      if (st.funcKind != 0 && pl.parameter && ins.place < st.cellFrameOff.length && st.cellFrameOff[ins.place] >= 0 && ins.text != "copy") {
+        return;
+      }
       const cellLoc: number = st.placeCellLocal[ins.place];
       const tl: WasmTypeLayout = this.layouts.of(pl.typeId);
       const sz: number = tl.slotSize > 8 ? tl.slotSize : 8;
@@ -2979,7 +2999,7 @@ class WasmGenerator {
         if (ins.operands.length > 0) {
           const srcTid: number = this.layouts.unwrapMemory(st.fn.values[ins.operands[0]]);
           const srcDef: rc<IrType> = this.layouts.shape(srcTid);
-          if (srcDef.kind == "Array" && srcDef.arguments.length > 0) {
+          if (srcDef.kind == "array" && srcDef.arguments.length > 0) {
             const elemTid: number = this.layouts.unwrapMemory(srcDef.arguments[0]);
             const elemL: WasmTypeLayout = this.layouts.of(elemTid);
             const srcLoc: number = st.allocLocal(VAL_I32);
@@ -3050,7 +3070,7 @@ class WasmGenerator {
         if (ins.operands.length > 0) {
           const srcTid: number = this.layouts.unwrapMemory(st.fn.values[ins.operands[0]]);
           const srcDef: rc<IrType> = this.layouts.shape(srcTid);
-          if (srcDef.kind == "Array") {
+          if (srcDef.kind == "array") {
             const srcLoc: number = st.allocLocal(VAL_I32);
             const nLoc: number = st.allocLocal(VAL_I32);
             const iLoc: number = st.allocLocal(VAL_I32);

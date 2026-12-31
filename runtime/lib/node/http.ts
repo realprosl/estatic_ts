@@ -97,6 +97,7 @@ export interface ListenOptions { port: number; host?: string }
 export class __ServerState {
   handlers: RequestListener[] = []; asyncHandlers: AsyncRequestListener[] = []; errorHandlers: ((error: NodeError) => void)[] = []; listenHandlers: (() => void)[] = []; closeHandlers: (() => void)[] = [];
   listener: TcpListener[] = []; stop: CancellationSource = createCancellation(); idle: rc<IdleConnection>[] = []; open: number = 0; closing: boolean = false;
+  maxBodyBytes: number = 67108864;
   constructor() { }
 }
 export class IdleConnection { connection: TcpConnection; waiting: boolean = true; constructor(connection: TcpConnection) { this.connection = connection; } }
@@ -104,6 +105,8 @@ export class Server {
   __state: rc<__ServerState>;
   constructor(state: rc<__ServerState>) { this.__state = state; }
   __share(): Server { return new Server(this.__state); }
+  get maxBodyBytes(): number { return this.__state.maxBodyBytes; }
+  set maxBodyBytes(value: number) { this.__state.maxBodyBytes = value; }
   on(event: "request", handler: RequestListener): Server { this.__state.handlers.push(handler); return this.__share(); }
   on(event: "error", handler: (error: NodeError) => void): Server { this.__state.errorHandlers.push(handler); return this.__share(); }
   on(event: "listening", handler: () => void): Server { this.__state.listenHandlers.push(handler); return this.__share(); }
@@ -154,7 +157,6 @@ function closed(state: rc<__ServerState>): void {
 }
 
 const headLimit: number = 65536;
-const bodyLimit: number = 67108864;
 function isValidHeaderName(name: string): boolean {
   if (name == "") return false;
   for (let i: number = 0; i < name.length; i = i + 1) {
@@ -193,7 +195,7 @@ async function serveConnection(state: rc<__ServerState>, connection: TcpConnecti
     if (!alive) break; place.waiting = false;
     const head: ParsedHead = parseHead(pending.slice(0, end)); pending = pending.slice(end + 4); if (!head.valid) { await refuse(connection, 400); break; }
     const lengthText: string | undefined = head.headers["content-length"]; const coding: string | undefined = head.headers["transfer-encoding"]; const wanted: string | undefined = head.headers["connection"]; const expects: string | undefined = head.headers["expect"];
-    let body: string = ""; let broken: boolean = false; let tooLarge: boolean = false; if (expects !== undefined) await nativeWrite(connection, "HTTP/1.1 100 Continue\r\n\r\n");
+    let body: string = ""; let broken: boolean = false; let tooLarge: boolean = false; const maxBody: number = state.maxBodyBytes; if (expects !== undefined) await nativeWrite(connection, "HTTP/1.1 100 Continue\r\n\r\n");
     if (coding !== undefined) {
       if (coding.toLowerCase() != "chunked" || lengthText !== undefined) { await refuse(connection, 400); break; }
       let parts: string[] = []; let totalSize: number = 0;
@@ -201,7 +203,7 @@ async function serveConnection(state: rc<__ServerState>, connection: TcpConnecti
         let line: number = pending.indexOf("\r\n"); while (line < 0 && pending.length < 4096) { const more: Result<string, string> = await nativeRead(connection, 65536, 60000, token); if (!more.isOk() || more.value() == "") break; pending = pending + more.value(); line = pending.indexOf("\r\n"); }
         if (line < 0) { broken = true; break; }
         const mark: string = pending.slice(0, line); const semi: number = mark.indexOf(";"); const size: number = nativeFromHex((semi < 0 ? mark : mark.slice(0, semi)).trim()); if (size < 0) { broken = true; break; }
-        if (size > bodyLimit || totalSize + size > bodyLimit) { tooLarge = true; break; }
+        if (maxBody > 0 && (size > maxBody || totalSize + size > maxBody)) { tooLarge = true; break; }
         pending = pending.slice(line + 2);
         if (pending.length < size + 2) {
           let chunkParts: string[] = [pending]; let got: number = pending.length;
@@ -216,7 +218,7 @@ async function serveConnection(state: rc<__ServerState>, connection: TcpConnecti
     } else if (lengthText !== undefined) {
       let length: number = lengthText == "" || lengthText.length > 12 ? -1 : 0; for (let at: number = 0; at < lengthText.length && length >= 0; at = at + 1) { const digit: number = lengthText.charCodeAt(at) - 48; length = digit < 0 || digit > 9 ? -1 : length * 10 + digit; }
       if (length < 0) { await refuse(connection, 400); break; }
-      if (length > bodyLimit) { await refuse(connection, 413); break; }
+      if (maxBody > 0 && length > maxBody) { await refuse(connection, 413); break; }
       let parts: string[] = [pending]; let got: number = pending.length;
       while (got < length) { const more: Result<string, string> = await nativeRead(connection, 65536, 60000, token); if (!more.isOk() || more.value() == "") { broken = true; break; } parts.push(more.value()); got = got + more.value().length; }
       const whole: string = parts.join(""); body = whole.slice(0, length); pending = whole.slice(length);
