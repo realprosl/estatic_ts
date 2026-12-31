@@ -7,19 +7,20 @@ cambios por versión en [`CHANGELOG.md`](./CHANGELOG.md).
 ## Objetivo
 
 Este repositorio implementa **Estatic**, un lenguaje de sintaxis inspirada en TypeScript
-que se transpila a C++20. No pretende aceptar TypeScript arbitrario: prioriza
-tipado estático, ownership explícito, RAII y costes visibles.
+que compila a **C++20** y **WebAssembly 1.0** (`--target wasm`). No pretende aceptar
+TypeScript arbitrario: prioriza tipado estático, ownership explícito, RAII y costes visibles.
 
 Principios que deben conservarse:
 
-- Sin excepciones en el código generado; los errores recuperables usan
-  `Result<T>`.
-- Clases por valor y composición, sin herencia ni vtables implícitas.
+- Por defecto sin excepciones en el código generado; los errores recuperables usan
+  `Result<T>` (con modo opt-in `--exceptions`).
+- Por defecto clases por valor y composición, sin herencia ni vtables implícitas
+  (con modos opt-in `--ref-objects` y `--inheritance`).
 - `T` significa valor; `ptr<T>` ownership exclusivo; `ref<T>` y
   `constRef<T>` préstamos.
 - El grafo de módulos y los backends utilizados se resuelven durante la
   compilación.
-- El runtime se compila con C++20 y `-fno-exceptions`.
+- El runtime C++ se compila con C++20 y `-fno-exceptions`.
 - El compilador no necesita Node.js; solo lo usan las pruebas.
 
 ## Requisitos
@@ -40,6 +41,12 @@ La instalación se explica en [`INSTALL.md`](./INSTALL.md). `compiler/ast`,
 # Ejecutar la suite declarada por el proyecto
 npm test
 
+# Suite rápida de verificación local
+npm run test:fast
+
+# Pruebas del backend WebAssembly 1.0
+npm run test:wasm
+
 # Pruebas nativas de memoria (requieren libuv y sanitizers)
 npm run test:memory
 
@@ -59,21 +66,21 @@ la configuración del proyecto.
 | Área | Ruta | Responsabilidad |
 |---|---|---|
 | Lexer | `compiler/lexer/` | Texto a tokens |
-| Parser y AST | `compiler/parser/` | Tokens a árbol sintáctico |
-| Módulos y símbolos | `compiler/modules/`, `compiler/binder/` | Grafo, visibilidad e identidad |
-| Semántica | `compiler/checker/` | Tipos, moves, préstamos, efectos y comptime |
+| Parser y AST | `compiler/ast/`, `compiler/parser/` | Vocabulario del AST y tokens a árbol sintáctico |
+| Módulos y símbolos | `compiler/modules/`, `compiler/binder/` | Grafo, visibilidad e identidad de símbolos |
+| Semántica | `compiler/checker/` | Tipos, moves, préstamos, efectos y `comptime` |
 | IR | `compiler/ir/` | AST comprobado a `ets-ir-2` verificado |
-| Codegen | `compiler/backend/cpp/` | IR a C++20 |
-| Build y CLI | `compiler/driver/` | Caché, compilación nativa y UX |
-| Semilla | `native-cpp/` | C++ con el que se construye el compilador |
+| Codegen C++ | `compiler/backend/cpp/` | IR a C++20 |
+| Codegen WASM | `compiler/wasm/` | IR a WebAssembly 1.0 nativo (`.wasm` + `.mjs`) |
+| Build y CLI | `compiler/driver/` | Caché, compilación nativa, `--fix`, `fmt`, `watch` y UX |
+| Semilla | `native-cpp/` | C++ en punto fijo con el que se construye el compilador |
 | Runtime | `runtime/` | Tipos y operaciones usadas por el C++ generado |
 | Pruebas | `test/` | Unitarias, integración, E2E y regresiones |
 
-El pipeline actual combina los AST de los módulos antes del análisis
-semántico. Es una implementación funcional, pero no debe confundirse con un
-sistema de símbolos completamente aislado por módulo. La evolución prevista
-es resolución de nombres por identidad de símbolo y una IR tipada antes del
-backend C++.
+El pipeline actual es completamente modular y autoalojado: cada módulo se resuelve por
+identidad de símbolo (`compiler/binder/`), pasa por el comprobador semántico nativo
+(`compiler/checker/`), baja a la IR tipada y verificada `ets-ir-2` (`compiler/ir/`) y
+genera código mediante el backend seleccionado (`compiler/backend/cpp/` o `compiler/wasm/`).
 
 ## Flujo para un cambio
 

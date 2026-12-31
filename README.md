@@ -1,8 +1,8 @@
-# Estatic TS → C++
+# Estatic TS → C++ / WebAssembly
 
 Compilador de **Estatic**, un lenguaje con sintaxis de TypeScript, tipado
-estático y salida C++20. El compilador (`etsc`) está escrito en el propio
-dialecto y no necesita Node.
+estático y salida a **C++20** o **WebAssembly 1.0** (`--target wasm`). El
+compilador (`etsc`) está escrito en el propio dialecto y no necesita Node.
 
 Qué no se soporta: [`LIMITATIONS.md`](./LIMITATIONS.md).
 
@@ -189,6 +189,8 @@ error: no se pudo compilar por un error
 ```
 
 - `etsc --explain E3003` explica un código con más detalle.
+- `etsc --fix src/main.ts` aplica automáticamente los arreglos seguros sugeridos por el compilador (cambiar `const` por `let`, añadir `async`, añadir imports faltantes…); `--dry-run` solo previsualiza el diff y `--unsafe` incluye sugerencias menos estrictas. Los diagnósticos muestran líneas de contexto, spans multilínea, diffs de tipos y líneas de tiempo de moves/préstamos.
+- `etsc --max-errors N` limita los errores impresos (`0` muestra todos; por defecto `15`).
 - `ESTC_LANG=en etsc build` muestra los mensajes en inglés (por defecto, español).
 - Sin terminal, o con `NO_COLOR`, no se usan colores.
 - La etiqueta de cada paso (`[install]`, `[update]`, `[build]`, `[etsc]`…) es el indicador de progreso. En un terminal con color un destello morado la recorre de izquierda a derecha y vuelta (como el Coche Fantástico) mientras el paso trabaja; al terminar queda verde si salió bien o roja si falló, sin marca aparte. Sin color (tubería, CI, `NO_COLOR`, `--no-progress`) no hay animación y la marca `✓`/`!`/`✗` se queda, con la duración. Sin mascota. El instalador no muestra la salida de git al descargar los submódulos (solo si falla).
@@ -469,10 +471,13 @@ y se importan por su nombre. Cada versión es una etiqueta git:
 ## Lenguaje
 
 Tipos de TypeScript con comprobación estática (incluidos genéricos, uniones,
-`keyof`, condicionales, mapped y plantillas) y enteros con tamaño (`i64`…).
-Clases por valor, interfaces estructurales con `extends`, closures, `function*`,
-`async`/`await`, `switch`, `match`, destructuring, template literals y
-`comptime`. Guía: [`docs/TUTORIAL.md`](./docs/TUTORIAL.md).
+`keyof`, condicionales, mapped y plantillas), `bigint` y enteros con tamaño (`i64`…).
+Clases por valor (y herencia con `--inheritance`), interfaces estructurales con `extends`,
+closures, `function*`, `async`/`await`, `switch`, `match`, `do…while`, `using`,
+destructuring (incluidos `for…of`/`for…in`/`for await` con o sin `const`/`let`),
+template literals y metaprogramación en compilación (`comptime`, `if comptime (…)`,
+`@derive(…)`, `@etsgen` y [`estatic:meta`](./docs/meta.md), además de
+[`estatic:test`](./docs/test.md) para pruebas nativas). Guía: [`docs/TUTORIAL.md`](./docs/TUTORIAL.md).
 
 ```typescript
 interface Named { name(): string; }
@@ -1429,6 +1434,27 @@ print(await esperar(10));
 - Si ya nadie puede llamar a `resolve`, el programa termina igual, como en Node. Si la
   espera un `await` del nivel superior, avisa y sale con 13.
 
+## Backend WebAssembly (`--target wasm`)
+
+`etsc` incluye un backend nativo **WebAssembly 1.0** sin herramientas ni dependencias
+externas (`emscripten`, `binaryen` o LLVM no hacen falta): emite directamente el
+módulo binario `.wasm` y su cargador JavaScript `.mjs` (`loadWasm`), con soporte para
+Node y navegador.
+
+```bash
+etsc build app.ts --target wasm -o app.wasm   # genera app.wasm + app.mjs
+etsc run app.ts --target wasm                 # compila y ejecuta en Node
+```
+
+También se puede fijar en `estatic.config.json` con `"target": "wasm"`.
+
+Soporta aritmética/bitwise, strings UTF-8, clases y herencia (`--inheritance --ref-objects`),
+interfaces con despacho dinámico, arrays y métodos de orden superior, `Map`/`Set`,
+`Optional`/`Result`, closures, excepciones (`--exceptions`), `estatic:json`,
+`estatic:regexp`, generadores (`function*`), `async`/`await`, `Promise` e
+interoperabilidad JS async desde el `.mjs` generado. Límites propios de WASM en
+[`LIMITATIONS.md`](./LIMITATIONS.md#webassembly---target-wasm).
+
 ## Editor
 
 `editors/neovim`, `editors/vscode` y `editors/tree-sitter-estatic`; cada una con
@@ -1442,6 +1468,8 @@ Arquitectura y pruebas en [`PROJECT.md`](./PROJECT.md) y
 
 ```bash
 npm test
+npm run test:fast
+npm run test:wasm
 npm run test:e2e
 ```
 

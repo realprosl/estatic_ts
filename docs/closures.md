@@ -26,8 +26,10 @@ cuenta();
 ```
 
 Solo cuesta memoria aparte cuando hace falta: si la closure sale de la función, si se usa a
-sí misma o si varias modifican a la vez la misma variable. Una closure que se guarda a sí
-misma y además sale de la función no se libera nunca, porque es un ciclo.
+sí misma o si varias modifican a la vez la misma variable. Una closure `const` que solo se
+llama a sí misma usa captura propia (`Fn::self` / `self_fn`) y se libera al dejar de usarse;
+si hay un ciclo entre varias closures o variables compartidas que salen de la función, no se
+libera hasta terminar el programa.
 
 Lo que una closure solo **lee** se copia al crearla: si la variable cambia después, no lo ve.
 
