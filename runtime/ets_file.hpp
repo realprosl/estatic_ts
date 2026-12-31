@@ -168,7 +168,7 @@ class FileReader {
                 if (bufferEnd_ >= n) return true;
                 continue;
             }
-            if (received == 0) { eof_ = true; return false; }
+            if (received == 0) { eof_ = true; return bufferEnd_ > 0; }
             if (errno == EINTR) continue;
             error = ets::file_detail::systemError("Error durante la lectura", "<FileReader>");
             return false;

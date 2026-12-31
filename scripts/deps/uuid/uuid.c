@@ -9,12 +9,19 @@
 #include <sys/random.h>
 #endif
 
+#include <errno.h>
+#include <stdlib.h>
+
 static void random_bytes(unsigned char *out, size_t n) {
   size_t done = 0;
 #if defined(__linux__)
   while (done < n) {
     ssize_t got = getrandom(out + done, n - done, 0);
-    if (got <= 0) break;
+    if (got < 0) {
+      if (errno == EINTR) continue;
+      break;
+    }
+    if (got == 0) break;
     done += (size_t)got;
   }
 #endif
@@ -22,14 +29,17 @@ static void random_bytes(unsigned char *out, size_t n) {
     int fd = open("/dev/urandom", O_RDONLY | O_CLOEXEC);
     while (fd >= 0 && done < n) {
       ssize_t got = read(fd, out + done, n - done);
-      if (got <= 0) break;
+      if (got < 0) {
+        if (errno == EINTR) continue;
+        break;
+      }
+      if (got == 0) break;
       done += (size_t)got;
     }
     if (fd >= 0) close(fd);
   }
-  if (done < n) { /* sin fuente de entropia: no devolver ceros */
-    unsigned long long x = (unsigned long long)(size_t)out ^ (unsigned long long)getpid() * 6364136223846793005ULL;
-    for (; done < n; done++) { x = x * 6364136223846793005ULL + 1442695040888963407ULL; out[done] = (unsigned char)(x >> 56); }
+  if (done < n) {
+    abort();
   }
 }
 

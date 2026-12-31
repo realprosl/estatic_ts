@@ -112,14 +112,21 @@ export class LayoutTable {
     return cur;
   }
 
-  classifySlot(id: number): WasmTypeLayout {
+  classifySlot(id: number, depth: number = 0): WasmTypeLayout {
     let layout: WasmTypeLayout = new WasmTypeLayout(id);
+    if (depth > 32) {
+      layout.wasmType = VAL_I32; layout.slotSize = 4; layout.slotAlign = 4;
+      return layout;
+    }
     const name: string = this.project.types[id];
     const def: rc<IrType> = this.project.typeDefinitions[id];
     const kind: string = def.kind;
 
     if (kind == "readonly" && def.arguments.length > 0) {
-      return this.classifySlot(def.arguments[0]);
+      return this.classifySlot(def.arguments[0], depth + 1);
+    }
+    if (kind == "literal" && def.discriminatorType >= 0 && def.discriminatorType < this.project.typeDefinitions.length) {
+      return this.classifySlot(def.discriminatorType, depth + 1);
     }
     if (name == "void" || name == "never" || kind == "void" || kind == "never") {
       layout.wasmType = 0;
@@ -223,11 +230,14 @@ export class LayoutTable {
     return layout;
   }
 
-  computeBody(id: number): void {
+  computeBody(id: number, depth: number = 0): void {
+    if (depth > 32 || this.layouts[id].bodySize > 0) return;
     const def: rc<IrType> = this.project.typeDefinitions[id];
     const kind: string = def.kind;
     if (kind == "readonly" && def.arguments.length > 0) {
-      const inner: WasmTypeLayout = this.layouts[def.arguments[0]];
+      const innerId: number = def.arguments[0];
+      this.computeBody(innerId, depth + 1);
+      const inner: WasmTypeLayout = this.layouts[innerId];
       this.layouts[id].bodySize = inner.bodySize;
       this.layouts[id].fieldOffsets = inner.fieldOffsets;
       return;
@@ -237,7 +247,7 @@ export class LayoutTable {
       this.layouts[id].bodySize = 16;
       return;
     }
-    if (kind == "record") {
+    if (kind == "record" || kind == "variant" || kind == "intersection") {
       let off: number = 0;
       let offsets: number[] = [];
       for (let k: number = 0; k < def.fields.length; k = k + 1) {
@@ -281,7 +291,7 @@ export class LayoutTable {
       this.layouts[id].bodySize = alignUp(8 + payload, 8);
       return;
     }
-    if (kind == "sum" || kind == "interface") {
+    if (kind == "sum" || kind == "union" || kind == "interface") {
       // [tag: i32][pad: 4][payload en offset 8]
       let payload: number = 8;
       for (let k: number = 0; k < def.variants.length; k = k + 1) {

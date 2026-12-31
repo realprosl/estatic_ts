@@ -14,20 +14,24 @@ export class DerivedExpander {
     this.graph.diagnostics.push(diagnosticAt("binder", message, this.graph.modules[module].file, this.graph.modules[module].cached.result.ast.nodes[node]));
   }
   // Declaración de nivel superior con ese nombre (en foundModule/foundNode).
-  find(module: number, name: string): boolean {
+  find(module: number, name: string, depth: number = 0): boolean {
+    if (depth > 64) return false;
+    const findKey: string = "find:" + numberToString(module) + ":" + name;
+    if (this.active.has(findKey)) return false;
+    this.active.add(findKey);
     const root: number = this.graph.modules[module].cached.result.ast.root;
     for (const edge of this.graph.modules[module].cached.result.ast.nodes[root].edges) {
       const node: rc<AstNode> = this.graph.modules[module].cached.result.ast.nodes[edge.node];
-      if ((node.kind == NodeKind.InterfaceDeclaration || node.kind == NodeKind.ClassDeclaration || node.kind == NodeKind.EnumDeclaration || node.kind == NodeKind.TypeAliasDeclaration) && node.get(AttributeKind.Name) == name) { this.foundModule = module; this.foundNode = edge.node; return true; }
+      if ((node.kind == NodeKind.InterfaceDeclaration || node.kind == NodeKind.ClassDeclaration || node.kind == NodeKind.EnumDeclaration || node.kind == NodeKind.TypeAliasDeclaration) && node.get(AttributeKind.Name) == name) { this.foundModule = module; this.foundNode = edge.node; this.active.delete(findKey); return true; }
       // export default class X.
-      if (node.kind == NodeKind.ExportDefaultDeclaration) for (const inner of node.edges) if (inner.role == EdgeRole.Declaration && this.nodeAt(module, inner.node).kind == NodeKind.ClassDeclaration && (name == "default" || this.nodeAt(module, inner.node).get(AttributeKind.Name) == name)) { this.foundModule = module; this.foundNode = inner.node; return true; }
+      if (node.kind == NodeKind.ExportDefaultDeclaration) for (const inner of node.edges) if (inner.role == EdgeRole.Declaration && this.nodeAt(module, inner.node).kind == NodeKind.ClassDeclaration && (name == "default" || this.nodeAt(module, inner.node).get(AttributeKind.Name) == name)) { this.foundModule = module; this.foundNode = inner.node; this.active.delete(findKey); return true; }
     }
     for (const request of this.graph.modules[module].requests) {
       const node: rc<AstNode> = this.graph.modules[module].cached.result.ast.nodes[request.node]; if (node.kind != NodeKind.ImportDeclaration) continue;
       for (const edge of node.edges) if (edge.role == EdgeRole.Specifiers) {
         const specifier: rc<AstNode> = this.graph.modules[module].cached.result.ast.nodes[edge.node];
         if (specifier.get(AttributeKind.Local) != name || specifier.get(AttributeKind.Form) == "namespace") continue;
-        for (let at: number = 0; at < this.graph.modules.length; at = at + 1) if (this.graph.modules[at].file == request.dependency) return this.find(at, specifier.get(AttributeKind.Imported));
+        for (let at: number = 0; at < this.graph.modules.length; at = at + 1) if (this.graph.modules[at].file == request.dependency) { const hit: boolean = this.find(at, specifier.get(AttributeKind.Imported), depth + 1); this.active.delete(findKey); return hit; }
       }
     }
     // export { X } from "./otro" y export * from "./otro".
@@ -38,9 +42,10 @@ export class DerivedExpander {
         const specifier: rc<AstNode> = this.graph.modules[module].cached.result.ast.nodes[edge.node]; const shown: string = specifier.get(AttributeKind.Alias) == "" ? specifier.get(AttributeKind.Name) : specifier.get(AttributeKind.Alias); if (shown == name) wanted = specifier.get(AttributeKind.Name);
       }
       if (wanted != "" && !this.searching.has(module)) {
-        for (let at: number = 0; at < this.graph.modules.length; at = at + 1) if (this.graph.modules[at].file == request.dependency) { this.searching.add(module); const found: boolean = this.find(at, wanted); this.searching.delete(module); if (found) return true; }
+        for (let at: number = 0; at < this.graph.modules.length; at = at + 1) if (this.graph.modules[at].file == request.dependency) { this.searching.add(module); const found: boolean = this.find(at, wanted, depth + 1); this.searching.delete(module); if (found) { this.active.delete(findKey); return true; } }
       }
     }
+    this.active.delete(findKey);
     return false;
   }
   // Como find, y además los nombres del preludio (Error, ErrorOptions…), que no se importan.
@@ -50,14 +55,18 @@ export class DerivedExpander {
     return false;
   }
   // La declaración con campos de un tipo, siguiendo alias (en foundModule/foundNode).
-  shape(module: number, text: string): boolean {
+  shape(module: number, text: string, depth: number = 0): boolean {
+    if (depth > 64) return false;
     let name: string = text; const open: number = name.indexOf("<", 0); if (open > 0) name = name.slice(0, open);
-    if (!this.findGlobal(module, name)) return false;
+    const shapeKey: string = "shape:" + numberToString(module) + ":" + name;
+    if (this.active.has(shapeKey)) return false;
+    this.active.add(shapeKey);
+    if (!this.findGlobal(module, name)) { this.active.delete(shapeKey); return false; }
     const where: number = this.foundModule; const at: number = this.foundNode; const node: rc<AstNode> = this.graph.modules[where].cached.result.ast.nodes[at];
-    if (node.kind == NodeKind.EnumDeclaration) return false;
-    if (node.kind == NodeKind.TypeAliasDeclaration) return this.shape(where, node.get(AttributeKind.Type));
+    if (node.kind == NodeKind.EnumDeclaration) { this.active.delete(shapeKey); return false; }
+    if (node.kind == NodeKind.TypeAliasDeclaration) { const res: boolean = this.shape(where, node.get(AttributeKind.Type), depth + 1); this.active.delete(shapeKey); return res; }
     if (node.get(AttributeKind.Underlying) != "") this.expand(where, at);
-    this.inherit(where, at); this.foundModule = where; this.foundNode = at; return true;
+    this.inherit(where, at); this.foundModule = where; this.foundNode = at; this.active.delete(shapeKey); return true;
   }
   expand(module: number, id: number): void {
     const key: string = numberToString(module) + ":" + numberToString(id);
@@ -372,12 +381,19 @@ export class DerivedExpander {
   // Con keyof X (homomórfico) cada campo hereda opcional y readonly de X salvo que
   // los modificadores digan otra cosa (dígitos: 0 igual, 1 añade, 2 quita).
   // Las claves de un enum o de un alias de literales ([K in Estado]); [] si no lo es.
-  keyNames(module: number, name: string): string[] {
+  keyNames(module: number, name: string, depth: number = 0): string[] {
+    if (depth > 64) return [];
+    const keyId: string = "keys:" + numberToString(module) + ":" + name;
+    if (this.active.has(keyId)) return [];
+    this.active.add(keyId);
     let keys: string[] = [];
-    if (name.startsWith("$lit:string=")) { for (const part of name.split("|")) if (part.trim().startsWith("$lit:string=")) keys.push(part.trim().slice(12, part.trim().length)); return keys; }
-    if (!this.find(module, name)) return []; const where: number = this.foundModule; const node: rc<AstNode> = this.nodeAt(where, this.foundNode);
-    if (node.kind == NodeKind.TypeAliasDeclaration) return this.keyNames(where, node.get(AttributeKind.Type).trim()); if (node.kind != NodeKind.EnumDeclaration) return [];
-    for (const edge of node.edges) if (edge.role == EdgeRole.Members) for (const inner of this.nodeAt(where, edge.node).edges) if (inner.role == EdgeRole.Value) keys.push(this.nodeAt(where, inner.node).get(AttributeKind.Value)); return keys;
+    if (name.startsWith("$lit:string=")) { for (const part of name.split("|")) if (part.trim().startsWith("$lit:string=")) keys.push(part.trim().slice(12, part.trim().length)); this.active.delete(keyId); return keys; }
+    if (!this.find(module, name)) { this.active.delete(keyId); return []; } const where: number = this.foundModule; const node: rc<AstNode> = this.nodeAt(where, this.foundNode);
+    if (node.kind == NodeKind.TypeAliasDeclaration) { const res: string[] = this.keyNames(where, node.get(AttributeKind.Type).trim(), depth + 1); this.active.delete(keyId); return res; }
+    if (node.kind != NodeKind.EnumDeclaration) { this.active.delete(keyId); return []; }
+    for (const edge of node.edges) if (edge.role == EdgeRole.Members) for (const inner of this.nodeAt(where, edge.node).edges) if (inner.role == EdgeRole.Value) keys.push(this.nodeAt(where, inner.node).get(AttributeKind.Value));
+    this.active.delete(keyId);
+    return keys;
   }
   mapped(module: number, id: number, spec: string): void {
     const pieces: string[] = spec.split("~"); if (pieces.length < 3) return;
@@ -436,11 +452,14 @@ export class DerivedExpander {
   }
   // La interfaz "Mapped" de esa especificación en el módulo (la misma especificación, el mismo nombre).
   mappedInterface(module: number, spec: string, token: rc<ParserToken>): string {
-    const key: string = "Mapped#" + spec + "#"; let hash: number = 0;
-    for (let at: number = 0; at < key.length; at = at + 1) hash = (hash * 31 + key.charCodeAt(at)) % 4294967296;
-    const name: string = "__Mapped_" + numberToString(hash);
+    const key: string = "Mapped#" + spec + "#"; let h1: number = 0; let h2: number = 2166136261;
+    for (let at: number = 0; at < key.length; at = at + 1) { const ch: number = key.charCodeAt(at); h1 = (h1 * 31 + ch) % 4294967296; h2 = ((h2 ^ ch) * 16777619) % 4294967296; }
+    const name: string = "__Mapped_" + numberToString(h1) + "_" + numberToString(h2);
     const root: number = this.graph.modules[module].cached.result.ast.root;
-    for (const edge of this.graph.modules[module].cached.result.ast.nodes[root].edges) if (this.graph.modules[module].cached.result.ast.nodes[edge.node].get(AttributeKind.Name) == name) return name;
+    for (const edge of this.graph.modules[module].cached.result.ast.nodes[root].edges) {
+      const existing = this.graph.modules[module].cached.result.ast.nodes[edge.node];
+      if (existing.get(AttributeKind.Name) == name && existing.get(AttributeKind.Underlying) == key) return name;
+    }
     let declaration: rc<AstNode> = new AstNode(NodeKind.InterfaceDeclaration, token, token);
     declaration.attributes.push(new AstAttribute(AttributeKind.Name, name)); declaration.attributes.push(new AstAttribute(AttributeKind.Underlying, key));
     ownModule(this.graph, module); this.graph.modules[module].cached.result.ast.nodes.push(declaration);

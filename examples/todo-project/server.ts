@@ -11,7 +11,6 @@ resetRepository();
 createTodo("review memory ownership", Priority.High);
 createTodo("benchmark drogon backend", Priority.Medium);
 
-@cpp_drogon
 let server: Server = http.createServer();
 
 server.get("/health", (req: Request, res: Response): void => {

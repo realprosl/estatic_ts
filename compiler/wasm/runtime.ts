@@ -5,7 +5,7 @@ import {
   OP_UNREACHABLE, OP_BLOCK, OP_LOOP, OP_IF, OP_ELSE, OP_END, OP_BR, OP_BR_IF, OP_RETURN, OP_DROP,
   OP_MEMORY_SIZE, OP_MEMORY_GROW,
   OP_I32_LOAD, OP_I32_LOAD8_U, OP_I32_STORE, OP_I32_STORE8,
-  OP_I32_EQZ, OP_I32_EQ, OP_I32_NE, OP_I32_LT_S, OP_I32_LT_U, OP_I32_GT_S, OP_I32_LE_S, OP_I32_GE_S, OP_I32_GE_U,
+  OP_I32_EQZ, OP_I32_EQ, OP_I32_NE, OP_I32_LT_S, OP_I32_LT_U, OP_I32_GT_S, OP_I32_GT_U, OP_I32_LE_S, OP_I32_GE_S, OP_I32_GE_U,
   OP_I32_ADD, OP_I32_SUB, OP_I32_MUL, OP_I32_DIV_S, OP_I32_REM_S, OP_I32_AND, OP_I32_OR, OP_I32_SHL,
   OP_I64_EQZ, OP_I64_LT_S, OP_I64_SUB, OP_I64_DIV_U, OP_I64_REM_U, OP_I32_WRAP_I64,
 } from "./binary";
@@ -118,6 +118,8 @@ export class WasmRuntime {
   stringOffsets: Map<string, number>;
   dataBytes: number[];
   dataBase: number;
+  stackBottom: number;
+  stackTop: number;
   strTruePtr: number;
   strFalsePtr: number;
   strEmptyPtr: number;
@@ -157,7 +159,9 @@ export class WasmRuntime {
     this.fnBlockClone = -1;
     this.stringOffsets = new Map<string, number>();
     this.dataBytes = [];
-    this.dataBase = 16; // 0..15 reservado (null)
+    this.stackBottom = 16; // 0..15 reservado (null)
+    this.stackTop = 1048576; // 1 MiB de shadow stack debajo de .data
+    this.dataBase = this.stackTop + 16;
     this.strTruePtr = 0; this.strFalsePtr = 0; this.strEmptyPtr = 0; this.strNullPtr = 0; this.strUndefinedPtr = 0;
   }
 
@@ -323,14 +327,12 @@ export class WasmRuntime {
       mod.addData(this.dataBase, this.dataBytes);
     }
     const dataEnd: number = this.dataBase + this.dataBytes.length;
-    // Alinear a 16 bytes, reservar 64 KB para shadow stack y empezar el heap ahí
-    const stackBottom: number = dataEnd + ((16 - (dataEnd % 16)) % 16);
-    const stackTop: number = stackBottom + 65536;
-    const heapBase: number = stackTop;
+    // Shadow stack (1 MiB) vive debajo de .data; el heap empieza alineado justo encima de .data.
+    const heapBase: number = dataEnd + ((16 - (dataEnd % 16)) % 16);
     const neededPages: number = Math.floor((heapBase + 65535) / 65536) + 2;
     if (neededPages > mod.memoryInitialPages) mod.memoryInitialPages = neededPages;
 
-    mod.setGlobalI32(this.globSp, stackTop);
+    mod.setGlobalI32(this.globSp, this.stackTop);
     mod.setGlobalI32(this.globHp, heapBase);
 
     this.emitAlloc(mod);
@@ -354,15 +356,28 @@ export class WasmRuntime {
   emitAlloc(mod: ref<WasmModule>): void {
     // params: 0=size; locals: 1=ptr, 2=end, 3=curBytes
     let body: ByteBuf = new ByteBuf();
+    // Rechazar tamaños negativos o cercanos al overflow de alineación (evita wrap-around 32-bit)
+    body.localGet(0); body.i32Const(0); body.u8(OP_I32_LT_S);
+    body.u8(OP_IF); body.u8(BLOCK_VOID);
+      body.u8(OP_UNREACHABLE);
+    body.u8(OP_END);
+    body.localGet(0); body.i32Const(0x7ffffff0); body.u8(OP_I32_GT_U);
+    body.u8(OP_IF); body.u8(BLOCK_VOID);
+      body.u8(OP_UNREACHABLE);
+    body.u8(OP_END);
     body.localGet(0); body.i32Const(1); body.u8(OP_I32_LT_S);
     body.u8(OP_IF); body.u8(BLOCK_VOID);
       body.i32Const(8); body.localSet(0);
     body.u8(OP_END);
     body.localGet(0); body.i32Const(7); body.u8(OP_I32_ADD); body.i32Const(-8); body.u8(OP_I32_AND); body.localSet(0);
 
-    // ptr = $hp; end = ptr + size
+    // ptr = $hp; end = ptr + size (con comprobación de overflow unsigned)
     body.globalGet(this.globHp); body.localTee(1);
     body.localGet(0); body.u8(OP_I32_ADD); body.localSet(2);
+    body.localGet(2); body.localGet(1); body.u8(OP_I32_LT_U);
+    body.u8(OP_IF); body.u8(BLOCK_VOID);
+      body.u8(OP_UNREACHABLE);
+    body.u8(OP_END);
 
     // curBytes = memory.size << 16
     body.u8(OP_MEMORY_SIZE); body.u8(0); body.i32Const(16); body.u8(OP_I32_SHL); body.localSet(3);
@@ -723,6 +738,8 @@ export class WasmRuntime {
       b.u8(OP_IF); b.u8(BLOCK_VOID); b.i32Const(this.strEmptyPtr); b.u8(OP_RETURN); b.u8(OP_END);
       b.localGet(0); b.mem(OP_I32_LOAD, 2, 0); b.localTee(2);
       b.u8(OP_I32_EQZ); b.u8(OP_IF); b.u8(BLOCK_VOID); b.i32Const(this.strEmptyPtr); b.u8(OP_RETURN); b.u8(OP_END);
+      b.localGet(1); b.i32Const(0x7ffffff0); b.localGet(2); b.u8(OP_I32_DIV_S); b.u8(OP_I32_GT_S);
+      b.u8(OP_IF); b.u8(BLOCK_VOID); b.u8(OP_UNREACHABLE); b.u8(OP_END);
       b.localGet(2); b.localGet(1); b.u8(OP_I32_MUL); b.localTee(3);
       b.i32Const(5); b.u8(OP_I32_ADD); b.call(this.fnAlloc); b.localSet(4);
       b.localGet(4); b.localGet(3); b.mem(OP_I32_STORE, 2, 0);
@@ -1044,6 +1061,11 @@ export class WasmRuntime {
       b.localGet(2); b.localGet(0); b.mem(OP_I32_STORE, 2, 4); // cap = cap
       b.localGet(0); b.i32Const(0); b.u8(OP_I32_GT_S);
       b.u8(OP_IF); b.u8(BLOCK_VOID);
+        b.localGet(1); b.i32Const(0); b.u8(OP_I32_GT_S);
+        b.u8(OP_IF); b.u8(BLOCK_VOID);
+          b.localGet(0); b.i32Const(0x7ffffff0); b.localGet(1); b.u8(OP_I32_DIV_S); b.u8(OP_I32_GT_S);
+          b.u8(OP_IF); b.u8(BLOCK_VOID); b.u8(OP_UNREACHABLE); b.u8(OP_END);
+        b.u8(OP_END);
         b.localGet(0); b.localGet(1); b.u8(OP_I32_MUL); b.call(this.fnAlloc); b.localSet(3);
       b.u8(OP_ELSE);
         b.i32Const(0); b.localSet(3);
@@ -1240,9 +1262,16 @@ export class WasmRuntime {
       b.i32Const(16); b.call(this.fnAlloc); b.localSet(3);
       b.localGet(3); b.i32Const(0); b.mem(OP_I32_STORE, 2, 0);
       b.localGet(3); b.localGet(0); b.mem(OP_I32_STORE, 2, 4);
+      b.localGet(1); b.i32Const(0); b.u8(OP_I32_GT_S);
+      b.u8(OP_IF); b.u8(BLOCK_VOID);
+        b.localGet(0); b.i32Const(0x7ffffff0); b.localGet(1); b.u8(OP_I32_DIV_S); b.u8(OP_I32_GT_S);
+        b.u8(OP_IF); b.u8(BLOCK_VOID); b.u8(OP_UNREACHABLE); b.u8(OP_END);
+      b.u8(OP_END);
       b.localGet(3); b.localGet(0); b.localGet(1); b.u8(OP_I32_MUL); b.call(this.fnAlloc); b.mem(OP_I32_STORE, 2, 8);
       b.localGet(2); b.i32Const(0); b.u8(OP_I32_GT_S);
       b.u8(OP_IF); b.u8(BLOCK_VOID);
+        b.localGet(0); b.i32Const(0x7ffffff0); b.localGet(2); b.u8(OP_I32_DIV_S); b.u8(OP_I32_GT_S);
+        b.u8(OP_IF); b.u8(BLOCK_VOID); b.u8(OP_UNREACHABLE); b.u8(OP_END);
         b.localGet(3); b.localGet(0); b.localGet(2); b.u8(OP_I32_MUL); b.call(this.fnAlloc); b.mem(OP_I32_STORE, 2, 12);
       b.u8(OP_ELSE);
         b.localGet(3); b.i32Const(0); b.mem(OP_I32_STORE, 2, 12);

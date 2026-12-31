@@ -653,7 +653,7 @@ inline void any_set(const Any& object, const std::string& key, const Any& value)
             if (const AnyMethod* setter = member ? nullptr : it.type->members().method("set " + key)) { const Any alive(it); setter->call(alive, &value, 1); return; }
             if (!member) any_no_field(it, key);
         member->store(static_cast<char*>(it.body()) + member->offset, value, key); return; }
-        case Tag::Array: if (key == "length") { const std::size_t size = it.type->size(it.body()); const double wanted = any_number(value); if (wanted <= static_cast<double>(size) && it.type->splice) it.type->splice(it.body(), static_cast<std::size_t>(wanted), size - static_cast<std::size_t>(wanted), nullptr, 0); else { if (it.type != &list_type) any_error("un array con tipo no puede tener huecos");
+        case Tag::Array: if (key == "length") { const std::size_t size = it.type->size(it.body()); const double wanted = any_number(value); if (!std::isfinite(wanted) || wanted < 0.0 || wanted > 4294967295.0 || std::floor(wanted) != wanted) any_error("RangeError: Invalid array length"); if (wanted <= static_cast<double>(size) && it.type->splice) it.type->splice(it.body(), static_cast<std::size_t>(wanted), size - static_cast<std::size_t>(wanted), nullptr, 0); else { if (it.type != &list_type) any_error("un array con tipo no puede tener huecos");
         as_list(it).items.resize(static_cast<std::size_t>(wanted)); } return; }
             if (any_index_key(key, at)) { it.type->put(it.body(), at, value); return; } any_no_field(it, key);
         case Tag::Undefined: case Tag::Null: any_error("Cannot set properties of " + std::string(it.tag() == Tag::Null ? "null" : "undefined") + " (setting '" + key + "')");

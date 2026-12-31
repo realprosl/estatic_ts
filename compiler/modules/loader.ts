@@ -353,12 +353,13 @@ function readAdapted(file: string, graph: ref<ModuleGraph>, cache: ref<SyntaxCac
 }
 // El modo forma parte de lo que se analiza; sin excepciones ni --ref-objects, la clave es la de siempre.
 function exceptionsKey(options: constRef<LoaderOptions>): string {
-  let key: string = options.exceptions ? "|exceptions" : ""; for (let at: number = 0; at < options.dependencies.length; at = at + 1) if (options.dependencyExceptions[at]) key = key + "|exceptions " + options.dependencies[at];
-  if (options.refObjects) key = key + "|ref-objects"; for (let at: number = 0; at < options.dependencyRefObjects.length; at = at + 1) if (options.dependencyRefObjects[at]) key = key + "|ref-objects " + options.dependencies[at];
-  if (options.inheritance) key = key + "|inheritance"; for (let at: number = 0; at < options.dependencyInheritance.length; at = at + 1) if (options.dependencyInheritance[at]) key = key + "|inheritance " + options.dependencies[at];
-  if (options.anyValues) key = key + "|any"; for (let at: number = 0; at < options.dependencyAny.length; at = at + 1) if (options.dependencyAny[at]) key = key + "|any " + options.dependencies[at];
-  if (options.unknownValues) key = key + "|unknown"; for (let at: number = 0; at < options.dependencyUnknown.length; at = at + 1) if (options.dependencyUnknown[at]) key = key + "|unknown " + options.dependencies[at];
-  if (options.nodeImports) key = key + "|node-imports"; for (let at: number = 0; at < options.dependencyNodeImports.length; at = at + 1) if (options.dependencyNodeImports[at]) key = key + "|node-imports " + options.dependencies[at]; return key;
+  let key: string = options.exceptions ? "|exceptions" : ""; for (let at: number = 0; at < options.dependencies.length; at = at + 1) key = key + "|exceptions=" + (options.dependencyExceptions[at] ? "1" : "0") + " " + options.dependencies[at];
+  if (options.refObjects) key = key + "|ref-objects"; for (let at: number = 0; at < options.dependencies.length && at < options.dependencyRefObjects.length; at = at + 1) key = key + "|ref-objects=" + (options.dependencyRefObjects[at] ? "1" : "0") + " " + options.dependencies[at];
+  if (options.inheritance) key = key + "|inheritance"; for (let at: number = 0; at < options.dependencies.length && at < options.dependencyInheritance.length; at = at + 1) key = key + "|inheritance=" + (options.dependencyInheritance[at] ? "1" : "0") + " " + options.dependencies[at];
+  if (options.anyValues) key = key + "|any"; for (let at: number = 0; at < options.dependencies.length && at < options.dependencyAny.length; at = at + 1) key = key + "|any=" + (options.dependencyAny[at] ? "1" : "0") + " " + options.dependencies[at];
+  if (options.unknownValues) key = key + "|unknown"; for (let at: number = 0; at < options.dependencies.length && at < options.dependencyUnknown.length; at = at + 1) key = key + "|unknown=" + (options.dependencyUnknown[at] ? "1" : "0") + " " + options.dependencies[at];
+  if (options.nodeImports) key = key + "|node-imports"; for (let at: number = 0; at < options.dependencies.length && at < options.dependencyNodeImports.length; at = at + 1) key = key + "|node-imports=" + (options.dependencyNodeImports[at] ? "1" : "0") + " " + options.dependencies[at];
+  return key;
 }
 // ¿Se deducen los tipos de retorno que faltan en este fichero? En estatic:* y en el preludio, nunca.
 function moduleInferReturns(file: string, options: constRef<LoaderOptions>): boolean {
@@ -368,7 +369,7 @@ function moduleInferReturns(file: string, options: constRef<LoaderOptions>): boo
   return mode;
 }
 function inferReturnsKey(options: constRef<LoaderOptions>): string {
-  let key: string = options.inferReturns ? "|infer-returns" : ""; for (let at: number = 0; at < options.dependencies.length; at = at + 1) if (options.dependencyInferReturns[at]) key = key + "|infer-returns " + options.dependencies[at]; return key;
+  let key: string = options.inferReturns ? "|infer-returns" : ""; for (let at: number = 0; at < options.dependencies.length && at < options.dependencyInferReturns.length; at = at + 1) key = key + "|infer-returns=" + (options.dependencyInferReturns[at] ? "1" : "0") + " " + options.dependencies[at]; return key;
 }
 // Lee un módulo con el modo que le toca. El modo cambia lo que analiza el parser: forma parte de
 // la clave de la caché de sintaxis.

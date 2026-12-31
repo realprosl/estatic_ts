@@ -67,8 +67,8 @@ export class __Response {
   __head(length: number): void {
     if (this.headersSent) return; const empty: boolean = this.statusCode == 204 || this.statusCode == 304 || this.statusCode < 200;
     const sized: boolean = this.__find("content-length") >= 0 || this.__find("transfer-encoding") >= 0; if (this.__old && !sized) this.__keepAlive = false;
-    let lines: string[] = ["HTTP/1.1 " + `${this.statusCode}` + " " + (this.statusMessage == "" ? __statusText(this.statusCode) : this.statusMessage)];
-    for (let at: number = 0; at < this.__names.length; at = at + 1) lines.push(this.__names[at] + ": " + __headerText(this.__values[at]));
+    let lines: string[] = ["HTTP/1.1 " + `${this.statusCode}` + " " + __headerText(this.statusMessage == "" ? __statusText(this.statusCode) : this.statusMessage)];
+    for (let at: number = 0; at < this.__names.length; at = at + 1) lines.push(__headerText(this.__names[at]) + ": " + __headerText(this.__values[at]));
     if (this.__find("date") < 0) lines.push("Date: " + nativeDate());
     const connection: string | undefined = this.getHeader("connection"); if (connection !== undefined) { if (connection.toLowerCase() == "close") this.__keepAlive = false; }
     else if (this.__keepAlive) { lines.push("Connection: keep-alive"); lines.push("Keep-Alive: timeout=5"); } else lines.push("Connection: close");
@@ -154,14 +154,25 @@ function closed(state: rc<__ServerState>): void {
 }
 
 const headLimit: number = 65536;
+const bodyLimit: number = 67108864;
+function isValidHeaderName(name: string): boolean {
+  if (name == "") return false;
+  for (let i: number = 0; i < name.length; i = i + 1) {
+    const c: number = name.charCodeAt(i);
+    if (c <= 32 || c >= 127 || c == 58) return false;
+  }
+  return true;
+}
 class ParsedHead { method: string = ""; url: string = ""; version: string = ""; headers: IncomingHttpHeaders = new Map<string, string>(); valid: boolean = false; constructor() { } }
 function parseHead(text: string): ParsedHead {
   let head: ParsedHead = new ParsedHead(); const lines: string[] = text.split("\r\n"); const first: string[] = lines[0].split(" ");
   if (first.length != 3 || first[0] == "" || first[1] == "" || !first[2].startsWith("HTTP/1.")) return head;
   head.method = first[0]; head.url = first[1]; head.version = first[2].slice(5);
   for (let at: number = 1; at < lines.length; at = at + 1) {
-    const colon: number = lines[at].indexOf(":"); if (colon <= 0 || lines[at].slice(0, colon).includes(" ")) return head;
-    const name: string = lines[at].slice(0, colon).toLowerCase(); const value: string = lines[at].slice(colon + 1).trim();
+    const colon: number = lines[at].indexOf(":"); if (colon <= 0) return head;
+    const rawName: string = lines[at].slice(0, colon);
+    if (!isValidHeaderName(rawName)) return head;
+    const name: string = rawName.toLowerCase(); const value: string = lines[at].slice(colon + 1).trim();
     const before: string | undefined = head.headers[name]; if (before === undefined) head.headers[name] = value; else if (name == "content-length" || name == "host" || name == "transfer-encoding") return head; else head.headers[name] = before + (name == "cookie" ? "; " : ", ") + value;
   }
   head.valid = true; return head;
@@ -182,14 +193,15 @@ async function serveConnection(state: rc<__ServerState>, connection: TcpConnecti
     if (!alive) break; place.waiting = false;
     const head: ParsedHead = parseHead(pending.slice(0, end)); pending = pending.slice(end + 4); if (!head.valid) { await refuse(connection, 400); break; }
     const lengthText: string | undefined = head.headers["content-length"]; const coding: string | undefined = head.headers["transfer-encoding"]; const wanted: string | undefined = head.headers["connection"]; const expects: string | undefined = head.headers["expect"];
-    let body: string = ""; let broken: boolean = false; if (expects !== undefined) await nativeWrite(connection, "HTTP/1.1 100 Continue\r\n\r\n");
+    let body: string = ""; let broken: boolean = false; let tooLarge: boolean = false; if (expects !== undefined) await nativeWrite(connection, "HTTP/1.1 100 Continue\r\n\r\n");
     if (coding !== undefined) {
       if (coding.toLowerCase() != "chunked" || lengthText !== undefined) { await refuse(connection, 400); break; }
-      let parts: string[] = [];
+      let parts: string[] = []; let totalSize: number = 0;
       while (true) {
         let line: number = pending.indexOf("\r\n"); while (line < 0 && pending.length < 4096) { const more: Result<string, string> = await nativeRead(connection, 65536, 60000, token); if (!more.isOk() || more.value() == "") break; pending = pending + more.value(); line = pending.indexOf("\r\n"); }
         if (line < 0) { broken = true; break; }
         const mark: string = pending.slice(0, line); const semi: number = mark.indexOf(";"); const size: number = nativeFromHex((semi < 0 ? mark : mark.slice(0, semi)).trim()); if (size < 0) { broken = true; break; }
+        if (size > bodyLimit || totalSize + size > bodyLimit) { tooLarge = true; break; }
         pending = pending.slice(line + 2);
         if (pending.length < size + 2) {
           let chunkParts: string[] = [pending]; let got: number = pending.length;
@@ -198,16 +210,18 @@ async function serveConnection(state: rc<__ServerState>, connection: TcpConnecti
           pending = chunkParts.join("");
         }
         if (pending.slice(size, size + 2) != "\r\n") { broken = true; break; }
-        parts.push(pending.slice(0, size)); pending = pending.slice(size + 2); if (size == 0) break;
+        parts.push(pending.slice(0, size)); totalSize = totalSize + size; pending = pending.slice(size + 2); if (size == 0) break;
       }
       body = parts.join("");
     } else if (lengthText !== undefined) {
       let length: number = lengthText == "" || lengthText.length > 12 ? -1 : 0; for (let at: number = 0; at < lengthText.length && length >= 0; at = at + 1) { const digit: number = lengthText.charCodeAt(at) - 48; length = digit < 0 || digit > 9 ? -1 : length * 10 + digit; }
       if (length < 0) { await refuse(connection, 400); break; }
+      if (length > bodyLimit) { await refuse(connection, 413); break; }
       let parts: string[] = [pending]; let got: number = pending.length;
       while (got < length) { const more: Result<string, string> = await nativeRead(connection, 65536, 60000, token); if (!more.isOk() || more.value() == "") { broken = true; break; } parts.push(more.value()); got = got + more.value().length; }
       const whole: string = parts.join(""); body = whole.slice(0, length); pending = whole.slice(length);
     }
+    if (tooLarge) { await refuse(connection, 413); break; }
     if (broken) { await refuse(connection, 400); break; }
     const asked: string = wanted === undefined ? "" : wanted.toLowerCase(); const keep: boolean = head.version == "1.1" ? asked != "close" : asked == "keep-alive";
     const req: rc<__Request> = new __Request(head.method, head.url, head.version, head.headers, { remoteAddress: peer[0], remotePort: __toNumber(peer[2]) }); req.__body = body;

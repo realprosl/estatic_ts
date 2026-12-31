@@ -112,15 +112,9 @@ inline bool required(bool present, const char* message) {
 // Variable compartida entre una función y las closures que le sobreviven: copiar la celda
 // copia la referencia. Sin ETS_ATOMIC_REFS evita atómicas y cabe en un único puntero.
 template<class T> struct CellBox {
-#ifdef ETS_ATOMIC_REFS
     std::atomic<std::uint32_t> refs{1};
     void up() noexcept { refs.fetch_add(1, std::memory_order_relaxed); }
     bool down() noexcept { return refs.fetch_sub(1, std::memory_order_acq_rel) == 1; }
-#else
-    std::uint32_t refs{1};
-    void up() noexcept { ++refs; }
-    bool down() noexcept { return --refs == 0; }
-#endif
     Slot<T> slot;
     CellBox() = default;
     explicit CellBox(const Slot<T>& other) : slot(other) {}

@@ -1714,6 +1714,12 @@ class WasmGenerator {
       code.i32Const(st.frameSize);
       code.u8(OP_I32_SUB);
       code.localTee(st.framePtrLocal);
+      code.i32Const(this.rt.stackBottom);
+      code.u8(OP_I32_LT_U);
+      code.u8(OP_IF); code.u8(BLOCK_VOID);
+        code.u8(OP_UNREACHABLE);
+      code.u8(OP_END);
+      code.localGet(st.framePtrLocal);
       code.globalSet(this.rt.globSp);
       for (let p: number = 0; p < fn.places.length; p = p + 1) {
         if (st.placeFrameOff[p] >= 0 && st.placeParamWasm[p] >= 0) {
@@ -2258,13 +2264,13 @@ class WasmGenerator {
             this.layouts.emitLoad(code, pl.typeId, 0);
             this.layouts.emitStore(code, pl.typeId, 0);
           code.u8(OP_ELSE);
-            if (st.placeParamWasm[ins.place] >= 0) {
+            if (st.funcKind == 0 && st.placeParamWasm[ins.place] >= 0) {
               code.localGet(st.tmpI32A);
               code.localGet(st.placeParamWasm[ins.place]);
               this.layouts.emitStore(code, pl.typeId, 0);
             }
           code.u8(OP_END);
-        } else if (st.placeParamWasm[ins.place] >= 0) {
+        } else if (st.funcKind == 0 && st.placeParamWasm[ins.place] >= 0) {
           code.localGet(st.tmpI32A);
           code.localGet(st.placeParamWasm[ins.place]);
           this.layouts.emitStore(code, pl.typeId, 0);
@@ -2309,7 +2315,8 @@ class WasmGenerator {
       const effSrcId: number = needDeref ? this.layouts.unwrapMemory(srcId) : srcId;
       // Conversión de un valor concreto a una unión (sum)
       if (dstDef.kind == "sum" && this.layouts.shape(effSrcId).kind != "sum") {
-        const tag: number = indexOfNum(dstDef.variants, effSrcId);
+        const tagList: number[] = dstDef.variants.length > 0 ? dstDef.variants : dstDef.arguments;
+        const tag: number = indexOfNum(tagList, effSrcId);
         code.i32Const(dstL.bodySize); code.call(this.rt.fnAlloc); code.localSet(st.tmpI32A);
         code.localGet(st.tmpI32A); code.i32Const(tag >= 0 ? tag : 0); code.mem(OP_I32_STORE, 2, 0);
         code.localGet(st.tmpI32A);
@@ -2697,6 +2704,19 @@ class WasmGenerator {
         return;
       }
       // Array o string indexado
+      const innerBaseTid: number = this.layouts.unwrapMemory(baseOpTid);
+      if (this.layouts.of(innerBaseTid).isString) {
+        this.emitGetValue(st, code, ins.operands[0]);
+        this.emitDerefToInner(code, baseOpTid);
+        this.emitGetValue(st, code, ins.operands[1]);
+        this.emitToI32(code, st.fn.values[ins.operands[1]]);
+        code.localTee(st.tmpI32B);
+        code.localGet(st.tmpI32B);
+        code.i32Const(1); code.u8(OP_I32_ADD);
+        code.call(this.rt.fnStrSlice);
+        code.localSet(resLoc);
+        return;
+      }
       this.emitGetValue(st, code, ins.operands[0]);
       this.emitDerefToInner(code, baseOpTid);
       this.emitGetValue(st, code, ins.operands[1]);
@@ -2734,7 +2754,8 @@ class WasmGenerator {
       const innerTid: number = this.layouts.unwrapMemory(opTid);
       const innerDef: rc<IrType> = this.layouts.shape(innerTid);
       if (innerDef.kind == "sum") {
-        const expectedTag: number = indexOfNum(innerDef.variants, ins.signature);
+        const tagList: number[] = innerDef.variants.length > 0 ? innerDef.variants : innerDef.arguments;
+        const expectedTag: number = indexOfNum(tagList, ins.signature);
         this.emitGetValue(st, code, ins.operands[0]);
         if (rawKind == "ref" || rawKind == "constRef") code.mem(OP_I32_LOAD, 2, 0);
         code.mem(OP_I32_LOAD, 2, 0);
@@ -5112,7 +5133,8 @@ class WasmGenerator {
     lines.push("  const { instance } = await WebAssembly.instantiate(bytes, imports);");
     lines.push("  rawExports = instance.exports;");
     lines.push("  mem = rawExports.memory;");
-    lines.push("  const api = { memory: mem, raw: rawExports, main: () => { mainPromId = 0; rawExports.ets_main(); if (mainPromId > 0) return unwrapProm(mainPromId, 'void'); } };");
+    lines.push("  const checkExc = () => { if (!rawExports.__ets_exc_take) return; const e = rawExports.__ets_exc_take(); if (e) { const v = new DataView(mem.buffer); const msgPtr = v.getInt32(e, true) || e; throw new Error(readStr(msgPtr)); } };");
+    lines.push("  const api = { memory: mem, raw: rawExports, main: () => { mainPromId = 0; rawExports.ets_main(); checkExc(); if (mainPromId > 0) return unwrapProm(mainPromId, 'void'); } };");
     for (let k: number = 0; k < this.exportedFuncs.length; k = k + 1) {
       const ex: WasmExportedFunc = this.exportedFuncs[k];
       let argNames: string[] = [];
@@ -5126,13 +5148,13 @@ class WasmGenerator {
         else callArgs.push(an);
       }
       const invoke: string = "rawExports[\"" + ex.wasmName + "\"](" + callArgs.join(", ") + ")";
-      let retExpr: string = invoke;
+      let retExpr: string = "r";
       if (ex.returnType.startsWith("promise:")) {
         const innerKind: string = ex.returnType.slice(8, ex.returnType.length);
-        retExpr = "unwrapProm(" + invoke + ", \"" + innerKind + "\")";
-      } else if (ex.returnType == "string") retExpr = "readStr(" + invoke + ")";
-      else if (ex.returnType == "boolean") retExpr = "(" + invoke + " !== 0)";
-      lines.push("  api[\"" + ex.name + "\"] = (" + argNames.join(", ") + ") => " + retExpr + ";");
+        retExpr = "unwrapProm(r, \"" + innerKind + "\")";
+      } else if (ex.returnType == "string") retExpr = "readStr(r)";
+      else if (ex.returnType == "boolean") retExpr = "(r !== 0)";
+      lines.push("  api[\"" + ex.name + "\"] = (" + argNames.join(", ") + ") => { const r = " + invoke + "; checkExc(); return " + retExpr + "; };");
     }
     lines.push("  return api;");
     lines.push("}");

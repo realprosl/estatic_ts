@@ -132,9 +132,16 @@ ETS_API bool ets_json_parser::consume(char c) {
         error = std::string("expected '") + c + "'";
         return false;
     }
+static thread_local int g_ets_json_depth = 0;
+struct JsonDepthGuard {
+    JsonDepthGuard() { ++g_ets_json_depth; }
+    ~JsonDepthGuard() { --g_ets_json_depth; }
+};
 ETS_API ets_json_value ets_json_parser::parseAny() {
         skipWhitespace();
         if (pos >= input.size()) { error = "unexpected end of input"; return ets_json_value(); }
+        if (g_ets_json_depth >= 512) { error = "JSON nesting depth limit exceeded"; return ets_json_value(); }
+        JsonDepthGuard guard;
         char c = input[pos];
         if (c == '{') return parseObject();
         if (c == '[') return parseArray();
@@ -388,7 +395,7 @@ ETS_API std::string ets_json::stringifyValue(const ets_json_value::Storage& stor
             else if constexpr (std::is_same_v<T, ets_json_value::Object>) {
                 std::string out = "{";
                 bool first = true;
-                for (const auto& [k, v] : arg) { if (!first) out += ","; out += "\"" + k + "\":" + stringifyValue(v.storage); first = false; }
+                for (const auto& [k, v] : arg) { if (!first) out += ","; out += stringifyValue(ets_json_value::Storage(k)) + ":" + stringifyValue(v.storage); first = false; }
                 out += "}";
                 return out;
             }

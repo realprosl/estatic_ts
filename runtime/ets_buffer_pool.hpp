@@ -64,8 +64,9 @@ public:
     // Devuelve un buffer al pool. Si el bucket ya tiene MAX_FREE,
     // el buffer se destruye (libera memoria).
     void release(std::string buf) {
-        if (buf.empty()) return;
         const std::size_t cap = buf.capacity();
+        if (cap == 0) return;
+        buf.clear();
         const int idx = bucketIndex(cap);
         if (idx < 0 || idx >= static_cast<int>(BUCKET_COUNT)) return;
         auto& free_list = free_[idx];

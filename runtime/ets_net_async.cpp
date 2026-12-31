@@ -39,16 +39,16 @@ ETS_API Task<Result<std::string>> readTcp(TcpConnection connection, double reque
     // porque el caller recibe por valor y debe poder mantener el string
     // tras la siguiente llamada a readTcp).
     std::string buffer = ets::BufferPool::instance().acquire(size);
-    const std::size_t capacity = buffer.capacity();
+    buffer.resize(size);
     for (;;) {
-        const ssize_t received = ::recv(connection.fd(), buffer.data(), capacity, 0);
+        const ssize_t received = ::recv(connection.fd(), buffer.data(), size, 0);
         if (received >= 0) {
-            std::string result(received, '\0');
-            std::memcpy(result.data(), buffer.data(), static_cast<std::size_t>(received));
-            ets::BufferPool::instance().release(std::move(buffer));
+            buffer.resize(static_cast<std::size_t>(received));
+            std::string result = std::move(buffer);
             co_return Result<std::string>::success(std::move(result));
         }
         if (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) {
+            buffer.clear();
             ets::BufferPool::instance().release(std::move(buffer));
             co_return Result<std::string>::failure(socketError("Error leyendo conexión"));
         }

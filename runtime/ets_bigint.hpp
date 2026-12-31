@@ -36,7 +36,8 @@ public:
             const int radix = (clean[1] == 'x' || clean[1] == 'X') ? 16 : (clean[1] == 'o' || clean[1] == 'O') ? 8 : 2;
             for (std::size_t k = 2; k < clean.size(); k = k + 1) {
                 const char c = clean[k];
-                const int digit = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c - 'A' + 10;
+                const int digit = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+                if (digit < 0 || digit >= radix) { std::fprintf(stderr, "SyntaxError: Cannot convert %s to a BigInt\n", text.c_str()); std::exit(1); }
                 multiplySmall(static_cast<std::uint32_t>(radix)); addSmall(static_cast<std::uint32_t>(digit));
             }
         } else {
