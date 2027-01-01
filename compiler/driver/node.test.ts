@@ -56,3 +56,17 @@ test("WeakMap y WeakSet rechazan claves primitivas con --node", () => {
   assert.notEqual(ran.status, 0);
   assert.match(ran.stderr + ran.stdout, /La clave de WeakSet tiene que ser un objeto o clase/);
 });
+test("varianza: estricta por defecto y con --ref-objects, estilo Node solo con --node", () => {
+  const project = join(directory, "varianza"); mkdirSync(project, { recursive: true });
+  const file = join(project, "cov.ts");
+  writeFileSync(file, `interface Animal { name: string; }\nclass Dog { name: string = "Toby"; bark(): string { return this.name; } }\ninterface Holder { pet: Animal; }\nclass DogHolder { pet: Dog = new Dog(); }\nconst dogs: Dog[] = [new Dog()];\nconst animals: Animal[] = dogs;\nconst holder: Holder = new DogHolder();\nconsole.log(animals[0].name, holder.pet.name);\n`);
+  assert.notEqual(run([file, "--check", "--no-progress"]).status, 0);
+  const strictRef = run([file, "--check", "--ref-objects", "--inheritance", "--no-progress"]);
+  assert.notEqual(strictRef.status, 0);
+  assert.match(strictRef.stderr + strictRef.stdout, /E3001/);
+  assert.equal(run([file, "--check", "--node", "--no-progress"]).status, 0);
+  writeFileSync(join(project, "estatic.config.json"), JSON.stringify({ entry: "cov.ts", compiler: { refObjects: true, inheritance: true } }));
+  assert.notEqual(run(["--check", "--no-progress"], project).status, 0);
+  writeFileSync(join(project, "estatic.config.json"), JSON.stringify({ entry: "cov.ts", compiler: { node: true } }));
+  assert.equal(run(["--check", "--no-progress"], project).status, 0);
+});

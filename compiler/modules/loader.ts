@@ -28,10 +28,12 @@ export class LoaderOptions {
   anyValues: boolean; dependencyAny: boolean[]; unknownValues: boolean; dependencyUnknown: boolean[];
   // --node-imports: los imports de Node ("node:fs") van a su librería (node-imports.ts). También por proyecto o librería.
   nodeImports: boolean; dependencyNodeImports: boolean[];
+  // --node: activa además la varianza estilo Node/TypeScript sobre contenedores e interfaces Ref.
+  nodeMode: boolean; dependencyNodeMode: boolean[];
   // --infer-returns: el tipo de retorno que falta se deduce. Igual que el de excepciones: el del
   // proyecto y, por carpeta, el de cada dependencia.
   inferReturns: boolean; dependencyInferReturns: boolean[];
-  constructor() { this.anyValues = false; this.dependencyAny = []; this.unknownValues = false; this.dependencyUnknown = []; this.inheritance = false; this.dependencyInheritance = []; this.refObjects = false; this.dependencyRefObjects = []; this.nodeImports = false; this.dependencyNodeImports = []; this.inferReturns = false; this.dependencyInferReturns = []; this.exceptions = false; this.dependencies = []; this.dependencyExceptions = []; this.verbose = false; this.roots = []; this.aliases = []; this.cacheDirectory = ""; this.syntaxKey = ""; this.prelude = []; this.library = ""; }
+  constructor() { this.anyValues = false; this.dependencyAny = []; this.unknownValues = false; this.dependencyUnknown = []; this.inheritance = false; this.dependencyInheritance = []; this.refObjects = false; this.dependencyRefObjects = []; this.nodeImports = false; this.dependencyNodeImports = []; this.nodeMode = false; this.dependencyNodeMode = []; this.inferReturns = false; this.dependencyInferReturns = []; this.exceptions = false; this.dependencies = []; this.dependencyExceptions = []; this.verbose = false; this.roots = []; this.aliases = []; this.cacheDirectory = ""; this.syntaxKey = ""; this.prelude = []; this.library = ""; }
 }
 export class ModuleRequest {
   specifier: string; node: number; kind: string; typeOnly: boolean; dependency: string;
@@ -42,9 +44,9 @@ export class ModuleRequest {
 }
 export class LoadedFile {
   // El árbol se comparte entre las copias del grafo (rc): para modificarlo, ownModule.
-  file: string; cached: rc<CachedSource>; requests: ModuleRequest[]; dependencies: string[]; state: number; cursor: number; owner: number; exceptions: boolean; refObjects: boolean; inheritance: boolean; anyValues: boolean; unknownValues: boolean;
+  file: string; cached: rc<CachedSource>; requests: ModuleRequest[]; dependencies: string[]; state: number; cursor: number; owner: number; exceptions: boolean; refObjects: boolean; inheritance: boolean; anyValues: boolean; unknownValues: boolean; nodeMode: boolean;
   constructor(file: string, cached: rc<CachedSource>) {
-    this.anyValues = false; this.unknownValues = false; this.inheritance = false; this.refObjects = false; this.exceptions = false; this.file = file; this.cached = cached; this.requests = []; this.dependencies = []; this.state = 1; this.cursor = 0; this.owner = 0;
+    this.nodeMode = false; this.anyValues = false; this.unknownValues = false; this.inheritance = false; this.refObjects = false; this.exceptions = false; this.file = file; this.cached = cached; this.requests = []; this.dependencies = []; this.state = 1; this.cursor = 0; this.owner = 0;
     if (cached.result.success) {
       // Only direct program declarations create graph edges. Symbol aliases stay
       // in the syntax arena for the later binder; type-only edges still load.
@@ -346,6 +348,12 @@ function moduleNodeImports(file: string, options: constRef<LoaderOptions>): bool
   for (let at: number = 0; at < options.dependencies.length && at < options.dependencyNodeImports.length; at = at + 1) if (options.dependencies[at].length > length && file.startsWith(options.dependencies[at]+"/")) { mode = options.dependencyNodeImports[at]; length = options.dependencies[at].length; }
   return mode;
 }
+function moduleNodeMode(file: string, options: constRef<LoaderOptions>, prelude: string[]): boolean {
+  if (prelude.includes(file) || (options.library != "" && file.startsWith(options.library+"/"))) return false;
+  let mode: boolean = options.nodeMode; let length: number = 0;
+  for (let at: number = 0; at < options.dependencies.length; at = at + 1) if (options.dependencies[at].length > length && file.startsWith(options.dependencies[at]+"/")) { mode = at < options.dependencyNodeMode.length && options.dependencyNodeMode[at]; length = options.dependencies[at].length; }
+  return mode;
+}
 // Lee un módulo y, con --node-imports, ajusta su árbol (la caché guarda el original).
 function readAdapted(file: string, graph: ref<ModuleGraph>, cache: ref<SyntaxCache>, options: constRef<LoaderOptions>): LoadedFile {
   const loaded: LoadedFile = readWithMode(file, graph, cache, options); if (file.endsWith(".json") || graph.prelude.includes(file) || !moduleNodeImports(file, options)) return loaded;
@@ -359,6 +367,7 @@ function exceptionsKey(options: constRef<LoaderOptions>): string {
   if (options.anyValues) key = key + "|any"; for (let at: number = 0; at < options.dependencies.length && at < options.dependencyAny.length; at = at + 1) key = key + "|any=" + (options.dependencyAny[at] ? "1" : "0") + " " + options.dependencies[at];
   if (options.unknownValues) key = key + "|unknown"; for (let at: number = 0; at < options.dependencies.length && at < options.dependencyUnknown.length; at = at + 1) key = key + "|unknown=" + (options.dependencyUnknown[at] ? "1" : "0") + " " + options.dependencies[at];
   if (options.nodeImports) key = key + "|node-imports"; for (let at: number = 0; at < options.dependencies.length && at < options.dependencyNodeImports.length; at = at + 1) key = key + "|node-imports=" + (options.dependencyNodeImports[at] ? "1" : "0") + " " + options.dependencies[at];
+  if (options.nodeMode) key = key + "|node"; for (let at: number = 0; at < options.dependencies.length && at < options.dependencyNodeMode.length; at = at + 1) key = key + "|node=" + (options.dependencyNodeMode[at] ? "1" : "0") + " " + options.dependencies[at];
   return key;
 }
 // ¿Se deducen los tipos de retorno que faltan en este fichero? En estatic:* y en el preludio, nunca.
@@ -423,6 +432,7 @@ export class ModuleLoader {
         if (this.options.anyValues || this.options.dependencies.length > 0) discovered[index].anyValues = moduleDynamic(discovered[index].file, this.options, graph.prelude, this.options.anyValues, this.options.dependencyAny);
         if (this.options.unknownValues || this.options.dependencies.length > 0) discovered[index].unknownValues = moduleDynamic(discovered[index].file, this.options, graph.prelude, this.options.unknownValues, this.options.dependencyUnknown);
         if (this.options.exceptions || this.options.dependencies.length > 0) discovered[index].exceptions = moduleExceptions(discovered[index].file, this.options, graph.prelude);
+        if (this.options.nodeMode || this.options.dependencies.length > 0) discovered[index].nodeMode = moduleNodeMode(discovered[index].file, this.options, graph.prelude);
         graph.modules.push(discovered[index]); stack.pop();
       } else {
         let request: ModuleRequest = discovered[index].requests[discovered[index].cursor]; discovered[index].cursor = discovered[index].cursor + 1;

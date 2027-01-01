@@ -20,7 +20,7 @@ function run(file: string, flags: string[]): string {
   const base = join(directory, `b${count++}`); const built = etscRun([file, "--build", "--no-progress", "-o", base + ".cpp", "--binary", base, ...flags]); assert.equal(built.status, 0, built.stderr + built.stdout);
   const ran = spawnSync(base, [], { encoding: "utf8", timeout: 60000, env }); assert.equal(ran.status, 0, ran.stderr); return ran.stdout;
 }
-const mode = ["--ref-objects", "--inheritance"]; const all = [...mode, "--exceptions", "--node-imports", "--infer-returns"]; const sanitize = ["--cxx-flag", "-fsanitize=address,undefined"];
+const mode = ["--ref-objects", "--inheritance"]; const all = ["--node"]; const sanitize = ["--cxx-flag", "-fsanitize=address,undefined"];
 function rejects(source: string, pattern: RegExp, flags: string[] = mode) { const checked = etscRun([write(source), "--check", "--no-progress", ...flags]); assert.notEqual(checked.status, 0, source); assert.match(checked.stderr + checked.stdout, pattern); }
 const programs = ["abstracta", "asincrona", "basica", "cierres", "coleccion", "cuentas", "errores", "estado", "genericos", "impresion", "interfaces", "juego", "lista", "mezcla", "modulos/main", "progreso", "tareas", "uniones", "valores"];
 const release = ["--release", "--tree", "--auto-ref"];
@@ -82,10 +82,11 @@ test("ciclos y tipos que no encajan", () => {
   rejects("interface I { a: number; }\nclass B extends I { }", /E4506.*tiene que ser una clase/);
   rejects(A + "class B extends A { }\nclass C extends A { c: number = 1; }\nconst c: C = new B();", /E3001/);
   rejects(A + "class B extends A { b: number = 1; }\nconst c: B = new A();", /E3001/);
+  rejects("class P { v: number = 1; } class D extends P { d: number = 2; }\nconst ds: D[] = [new D()]; const ps: P[] = ds;", /E3001/);
 });
-test("un Animal[] que guarda un gato en un Dog[] termina con un mensaje al leerlo", () => {
+test("con --node un Animal[] que guarda un gato en un Dog[] termina con un mensaje al leerlo", () => {
   const base = join(directory, "cov"); const file = write("class P { v: number = 1; } class D extends P { d: number = 2; } class C extends P { }\nconst ds: D[] = [new D()]; const ps: P[] = ds; ps.push(new C()); print(ds[1].v); print(ds[1].d);");
-  assert.equal(etscRun([file, "--build", "--no-progress", "-o", base + ".cpp", "--binary", base, ...mode, ...sanitize]).status, 0); const ran = spawnSync(base, [], { encoding: "utf8", env }); assert.notEqual(ran.status, 0); assert.match(ran.stderr, /otra clase/);
+  assert.equal(etscRun([file, "--build", "--no-progress", "-o", base + ".cpp", "--binary", base, "--node", ...sanitize]).status, 0); const ran = spawnSync(base, [], { encoding: "utf8", env }); assert.notEqual(ran.status, 0); assert.match(ran.stderr, /otra clase/);
 });
 // Cada módulo con su modo: una librería que comparte objetos, sin herencia, y otra que copia.
 test("la clase padre puede ser de una librería con refObjects; de una que copia, es un error", () => {

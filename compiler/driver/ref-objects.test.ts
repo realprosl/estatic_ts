@@ -26,10 +26,11 @@ const sanitize = ["--cxx-flag", "-fsanitize=address,undefined"]; const release =
 const fixtures = join(root, "test/ref-objects");
 for (const name of readdirSync(fixtures).filter((file) => file.endsWith(".ts")).sort()) for (const flags of ["alias.ts", "interfaces.ts", "closures.ts"].includes(name) ? [sanitize, release] : [sanitize]) test(`--ref-objects: ${name} hace lo mismo que Node (${flags[0]})`, () => {
   const file = join(fixtures, name); const node = spawnSync(process.execPath, ["--experimental-transform-types", "--no-warnings", file], { encoding: "utf8", timeout: 30000 }); assert.equal(node.status, 0, node.stderr);
-  const ran = execute(file, "--ref-objects", "--exceptions", ...flags); assert.equal(ran.stdout, node.stdout, ran.stderr); assert.equal(ran.status, 0, ran.stderr);
+  const modeFlags = name === "interfaces.ts" ? ["--node"] : ["--ref-objects", "--exceptions"];
+  const ran = execute(file, ...modeFlags, ...flags); assert.equal(ran.stdout, node.stdout, ran.stderr); assert.equal(ran.status, 0, ran.stderr);
 });
 test("frontera: un módulo con el modo usa una librería que copia", () => {
-  const ran = execute(join(fixtures, "frontera/main.ts"), "--config", join(fixtures, "frontera/estatic.config.json"), ...sanitize);
+  const ran = execute(join(fixtures, "frontera/main.ts"), "--config", join(fixtures, "frontera/estatic.config.json"), "--node", ...sanitize);
   assert.equal(ran.stdout, "5 2 hola true\n3\n2 2,4,9,1\n13 6\n5\n4\n3 9 5\n8 true\n5\n2\n4 25\n", ran.stderr); assert.equal(ran.status, 0, ran.stderr);
 });
 test("frontera: un módulo que copia usa una clase de una librería con el modo", () => {
@@ -46,16 +47,17 @@ const d = new Dog(); console.log(d); console.log([d.owner, d.owner]); console.lo
 interface Cfg { host: string; ports: number[]; next?: Cfg; } const c = JSON.parse<Cfg>('{"host":"h","ports":[1,2],"next":{"host":"i","ports":[]}}').value(); const p = c.ports; p.push(3); console.log(c);`, ...sanitize),
     "Dog {\n  name: 'Toby',\n  tags: [ 'a', 'b' ],\n  owner: Owner { n: 2 },\n  me: undefined\n}\n[ Owner { n: 2 }, Owner { n: 2 } ]\n{ a: 1, c: { d: 'x' } }\nMap(1) { 'k' => Owner { n: 2 } }\n{\"name\":\"Toby\",\"tags\":[\"a\",\"b\"],\"owner\":{\"n\":2}}\n<ref *1> Dog {\n  name: 'Toby',\n  tags: [ 'a', 'b' ],\n  owner: Owner { n: 2 },\n  me: [Circular *1]\n}\n{ host: 'h', ports: [ 1, 2, 3 ], next: { host: 'i', ports: [] } }\n");
 });
-test("lo que TypeScript no comprueba termina con un mensaje, nunca con memoria inválida", () => {
+test("lo que TypeScript no comprueba (con --node) termina con un mensaje, nunca con memoria inválida", () => {
   const cat = execute(write(`interface Animal { name: string; } class Cat { name: string = "c"; } class Dog { name: string = "d"; bark(): string { return "guau " + this.name; } }
-const dogs: Dog[] = [new Dog()]; const animals: Animal[] = dogs; animals.push(new Cat()); console.log(dogs[0].bark()); console.log(dogs[1].bark());`), "--ref-objects", ...sanitize);
+const dogs: Dog[] = [new Dog()]; const animals: Animal[] = dogs; animals.push(new Cat()); console.log(dogs[0].bark()); console.log(dogs[1].bark());`), "--node", ...sanitize);
   assert.equal(cat.stdout, "guau d\n"); assert.equal(cat.status, 1); assert.match(cat.stderr, /otra clase/);
   const gone = execute(write(`class A { n: number = 1; } class H { a: A | undefined = new A(); drop(): void { this.a = undefined; } } const h = new H(); if (h.a !== undefined) { h.drop(); console.log("antes"); console.log(h.a.n); }`), "--ref-objects", ...sanitize);
   assert.equal(gone.stdout, "antes\n"); assert.equal(gone.status, 1); assert.match(gone.stderr, /ahora es undefined/);
 });
-test("errores al compilar", () => {
+test("errores al compilar (invarianza estricta sin --node)", () => {
   rejects("class A { n: number = 1; }\nfunction f(a: ref<A>): void { a.n = 2; }", /E4211/);
   rejects("const a: number[] = [1];\nconst b: (number | string)[] = a;", /E3001/);
+  rejects("interface Animal { name: string; } class Dog { name: string = \"d\"; }\nconst dogs: Dog[] = [new Dog()]; const animals: Animal[] = dogs;", /E3001/);
 });
 test("una lista larga se libera sin agotar la pila, y lo que no forma un ciclo se libera", { skip: process.platform !== "linux" }, () => {
   const file = write(`class N { next: N | undefined = undefined; t: string = "un texto largo que va al heap"; } function f(): number { let h = new N(); for (let i = 0; i < 300000; i++) { const n = new N(); n.next = h; h = n; } return h.t.length; } print(f());`); const binary = file + ".bin";
